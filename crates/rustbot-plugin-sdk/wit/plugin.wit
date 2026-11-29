@@ -1,0 +1,51 @@
+/// The interface between RustBot Creator and a plugin (D-016, D-189–D-193). A plugin is
+/// one component, built with `cargo build --target wasm32-wasip2`, that adds node types
+/// and makes the Rust code of its nodes. It gets no capabilities.
+package rustbot:plugin@0.1.0;
+
+interface types {
+    /// A crates.io crate that a bot gets when it uses one of the plugin's nodes (D-191).
+    record crate-dependency {
+        name: string,
+        /// The exact version, e.g. `2.3.0`. The bot pins it as `=2.3.0`.
+        version: string,
+        features: list<string>,
+    }
+
+    /// What a plugin adds.
+    record about {
+        /// Lower-case letters, digits and `_`: the first part of its node types' ids,
+        /// `<id>.<name>`, and of the variables they give.
+        id: string,
+        name: string,
+        version: string,
+        /// Its node types, each a rustbot-core `NodeType` as JSON (D-052). Each is an
+        /// action with the pins `run`, `then` and `error`.
+        nodes: list<string>,
+        /// Fluent texts by language, e.g. `("en", "node-example-shout = Shout\n")`.
+        texts: list<tuple<string, string>>,
+        crates: list<crate-dependency>,
+    }
+
+    /// A node of a graph to make code for.
+    record node {
+        /// Its node type, `<id>.<name>`.
+        kind: string,
+        /// Each prop as the Rust expression code generation made from it: text as a
+        /// `&str` or a `String`, a number as an `f64`, a toggle as a `bool`, and a choice
+        /// as a `&str`.
+        props: list<tuple<string, string>>,
+    }
+}
+
+world plugin {
+    use types.{about, node};
+
+    /// What the plugin adds.
+    export describe: func() -> about;
+
+    /// The Rust expression that runs `node`: a future whose output is
+    /// `Result<T, djs_rs::HandlerError>`. `T` is `String` when the node gives text, `f64`
+    /// when it gives a number, and `()` when it gives nothing. Or why it cannot be made.
+    export generate: func(node: node) -> result<string, string>;
+}

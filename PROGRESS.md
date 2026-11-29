@@ -392,9 +392,37 @@ section. What only a live account can show:
   `setInactivityTimeout` is only called when the runtime has it;
 - that the gateway WebSocket holds.
 
-- **Next:** the owner's live checks are listed below. Of the phases, only the "Later"
-  items in ROADMAP remain, in an order still to be decided, so ask the owner which
-  comes first (D-043).
+
+Phase 11 (WASM plugins) was planned 2026-11-29 (D-188–D-193):
+- a plugin is one `wasm32-wasip2` component that adds nodes and returns their Rust code;
+- it gets WASI with no grants;
+- the interface is a WIT world;
+- a node may add pinned crates.io dependencies, shown at install;
+- it is installed from a file in Settings.
+- Step 1 is ✅ done:
+  - `crates/rustbot-plugin-sdk/wit/plugin.wit` defines the world `plugin` with
+    `describe() -> about` and `generate(node) -> result<string, string>`;
+  - per D-052, node types cross the boundary as rustbot-core `NodeType` JSON;
+  - a plugin node is an action with `run`, `then` and `error`, and its `provides` names
+    the variable it gives;
+  - `generate` returns a Rust future expression with the output
+    `Result<String | f64 | (), djs_rs::HandlerError>`, built from props that code
+    generation has already made into Rust expressions;
+  - the SDK puts the bindings in `bindings` (`export!(Example)` works);
+  - `examples/plugins/example` ("Shout", and "Roll" with `fastrand`) builds with
+    `cargo build --release --target wasm32-wasip2` to a 161 KB component;
+  - `rust-toolchain.toml` now lists the `wasm32-wasip2` target.
+- **Next, step 2:** `crates/rustbot-plugin-host`. Add the workspace deps:
+  - `wasmtime = "51"` with `default-features = false` and the features `cranelift`,
+    `runtime`, `component-model`, `std`, `parallel-compilation`;
+  - `wasmtime-wasi = "51"`.
+
+  Then `wasmtime::component::bindgen!` on the SDK's `wit/`, a store with an empty
+  WASI context (no preopens, network, env or args), fuel and a memory limit, `load`
+  (describe, then parse each node as `NodeType` and check the id prefix), and
+  `generate`. Test it with the example built by a nested `cargo build --target
+  wasm32-wasip2` into a temporary target folder. Steps 3 (registry and codegen) and 4
+  (the app) follow ROADMAP phase 11.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

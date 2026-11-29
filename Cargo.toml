@@ -27,6 +27,8 @@ serde_json = "1.0.154"
 lsp-types = "0.97.0"
 # Seals GitHub Actions secrets as libsodium sealed boxes (D-186).
 crypto_box = { version = "0.9.1", features = ["seal"] }
+# WASM plugins (D-016, D-190, D-193): bindings for authors, and the host that runs them.
+wit-bindgen = "0.63.0"
 toml = "1.2.1"
 # The project id (D-050).
 uuid = { version = "1.29.3", features = ["v4", "serde"] }

@@ -154,8 +154,18 @@ layer, before the scope widens.
 
 ---
 
+## Phase 11 — WASM plugins (D-016, D-034, D-188–D-193)
+- [x] The WIT world and `rustbot-plugin-sdk` (wit-bindgen), with an example plugin
+- [ ] `rustbot-plugin-host`: wasmtime and WASI with no grants; a plugin describes its
+      nodes and generates their code
+- [ ] Plugin nodes in the registry and in code generation, with their crates.io
+      dependencies only when used
+- [ ] The app: "Install from file…" in Settings with the warning, the plugins list, and
+      the plugins' English and Polish texts
+
 # Later (order still to be decided)
-- WASM plugins (D-016, D-034), and a marketplace of templates, plugins and themes
+- A marketplace of templates, plugins and themes, plugin panels and integrations with
+  capability grants (D-189)
 - Other Linux distributions and packages: AUR, openSUSE, tarball (D-009, D-025)
 - Cloudflare Workers (D-013), on djs-rs 0.1.0-alpha.2's `http-interactions` and wasm32
   support ([djs-rs#3](https://github.com/kotoanidev/djs-rs/issues/3), fixed)

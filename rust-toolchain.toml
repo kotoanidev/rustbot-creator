@@ -2,3 +2,5 @@
 [toolchain]
 channel = "stable"
 components = ["rustfmt", "clippy"]
+# Plugins are built as components for this target (D-193).
+targets = ["wasm32-wasip2"]

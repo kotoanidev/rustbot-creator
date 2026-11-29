@@ -1652,6 +1652,55 @@ alternatives that were considered, and why.
 - **Alternatives:** ask for `workflow` only when Cloudflare deploys are set up, with a
   second sign-in then.
 
+### D-188 — WASM plugins come next
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** With phases 2–10 done in code, the next work is the WASM plugins of
+  D-016 and D-034, the ground for the marketplace. They are planned in detail first
+  (D-043).
+- **Alternatives:** Cloudflare Workers bots; other Linux distributions; a review and
+  clean-up round first.
+
+### D-189 — The first plugins add nodes, with no capabilities
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** A plugin adds node types: their pins, fields and English and Polish
+  texts. During code generation it returns the Rust code of its nodes. It gets no
+  capabilities, so no network and no files: it is a pure function of what the app gives
+  it. Panels and integrations come later.
+- **Alternatives:** nodes and declared panels; all of D-016 at once, with capability
+  grants.
+
+### D-190 — Plugins use the WebAssembly Component Model and WIT
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** The plugin interface is a WIT world, as Zed's extensions use. Authors
+  build components with `wit-bindgen` in Rust or another language, and the types are
+  checked on both sides.
+- **Alternatives:** core modules passing JSON through memory; Extism.
+
+### D-191 — A plugin node may add crates.io dependencies to the bot
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** A plugin declares the crates its nodes need, from crates.io only and with
+  pinned versions. They are shown when the plugin is installed. They go into
+  `generated/Cargo.toml` only when the project uses one of its nodes.
+- **Alternatives:** no extra dependencies, so nodes only use djs-rs, tokio and
+  serde_json.
+
+### D-192 — A plugin is one `.wasm` file, installed from Settings
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** A plugin is a single `.wasm` component that describes its own nodes, so it
+  needs no archive format. Settings has "Install from file…", which warns that the
+  plugin's code goes into the bots. A marketplace comes later.
+- **Alternatives:** an index of plugins in a GitHub repository from the start, which
+  needs a decision on signing.
+
+### D-193 — Plugins target `wasm32-wasip2`, and the host gives them WASI with no grants
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** An author builds a plugin with `cargo build --target wasm32-wasip2`, which
+  makes a component directly. `rustbot-plugin-host` runs it in wasmtime with
+  `wasmtime-wasi` (the same project and version), set up with nothing: no files, no
+  network, no environment. That is how D-189's "no capabilities" holds.
+- **Alternatives:** `wasm32-unknown-unknown` with `wasm-tools component new`, so the host
+  needs no WASI, but authors lose most of std and need one more tool.
+
 ---
 
 ## Defaults chosen by Claude (reviewable)
@@ -2571,8 +2620,8 @@ The agenda for detailed planning. Each one becomes a `D-NNN` once the owner answ
 
 - **Project format details** (D-019, D-040): the JSON schema of graphs, and migrations
   between schema versions.
-- **Plugins** (D-016): what they may extend, the capability list, plugin API versioning and
-  stability, distribution (a registry?), and signing.
+- **Plugins** (D-016, D-189–D-192): panels and integrations with capability grants,
+  plugin API versioning and stability, a marketplace, and signing.
 - **Themes:** importing VS Code themes.
 - **Toolchain details** (D-017, D-039): CMake for `voice`, toolchain updates, and build
   caching to make the first build faster.
