@@ -286,7 +286,7 @@ fn crates(plugin: &rustbot_plugin_host::Plugin) -> String {
         .join(", ")
 }
 
-fn install_title(
+pub(crate) fn install_title(
     plugins: &crate::plugins::Plugins,
     plugin: &rustbot_plugin_host::Plugin,
 ) -> String {
@@ -307,7 +307,7 @@ fn install_title(
 }
 
 /// The warning before a plugin is installed, with what it adds to the bots.
-fn install_detail(plugin: &rustbot_plugin_host::Plugin) -> String {
+pub(crate) fn install_detail(plugin: &rustbot_plugin_host::Plugin) -> String {
     let nodes: Vec<String> = plugin
         .nodes
         .iter()

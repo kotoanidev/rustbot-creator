@@ -149,6 +149,15 @@ pub(crate) fn inspect(plugins: &Plugins, path: &Path) -> Result<(Vec<u8>, Plugin
     read(host, path)
 }
 
+/// The plugin `bytes` are, e.g. a download, without installing it.
+pub(crate) fn inspect_bytes(plugins: &Plugins, bytes: &[u8]) -> Result<Plugin, String> {
+    let host = plugins
+        .host
+        .as_ref()
+        .ok_or_else(|| crate::i18n::t("plugin-no-host"))?;
+    host.load(bytes).map_err(|e| e.to_string())
+}
+
 /// Copies the plugin into the folder, replacing one with its id, and uses it.
 pub(crate) fn install(bytes: &[u8], plugin: Plugin, cx: &mut App) -> Result<(), String> {
     let now = current(cx);

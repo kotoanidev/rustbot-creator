@@ -2552,6 +2552,40 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-048 — How the marketplace works in the app
+- **Date:** 2026-11-29
+- **Choice:**
+  - **The index:** it is read from
+    `raw.githubusercontent.com/kotoanidev/rustbot-marketplace/main/index.json` as
+    `{ "schema": 1, "items": [...] }`, at most 4 MB.
+    - An item has `kind` (`plugin`, `template` or `theme`), `id`, `name`, `author`,
+      `version`, `description` (by language, `en` always), `url`, `sha256` and `size`.
+    - An item this app cannot read, e.g. of a later kind, or one that breaks the rules
+      is left out, so old apps keep working when the index grows. Unknown fields are
+      ignored.
+    - A schema other than 1 asks for a newer app.
+  - **Files:** a file is allowed only at
+    `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>` or
+    `https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>`, with no `..`,
+    query or user part (D-203). It must have exactly `size` bytes and the `sha256`.
+    Plugins may be up to 64 MB, and templates and themes up to 1 MB.
+  - **Installing:**
+    - a plugin gets the same warning as "Install from file…", and its id must be the
+      entry's;
+    - a template must parse (D-201) with the entry's id, and goes to
+      `<data dir>/templates/<id>.json`;
+    - a theme must parse as gpui-kit's theme set, and goes to
+      `<config dir>/themes/<id>.json`, where the theme watcher picks it up.
+
+    `<data dir>/market.json` keeps each installed item's kind, id, version and SHA-256.
+  - **Status:** "Installed" when the item is there with the index's SHA-256; "Update"
+    when it is there but recorded otherwise, e.g. older or installed from a file;
+    "Install" when it is not there.
+  - **The tab:** "Marketplace" opens from the status bar and the welcome screen. It
+    fetches the index when it is first made and on "Refresh", never at start (D-200).
+    It has filters, a search over name, author, id and description, and one
+    Install or Remove at a time.
+
 ### C-047 — How the app keeps plugins
 - **Date:** 2026-11-29
 - **Choice:**

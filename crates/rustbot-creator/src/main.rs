@@ -15,6 +15,7 @@ mod host;
 mod i18n;
 mod install;
 mod lsp;
+mod market;
 mod measure;
 mod panels;
 mod plugins;

@@ -466,20 +466,20 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     `$tpl-…` exists in English;
   - `downloaded()` reads `<data dir>/templates/*.json`, and "New project" shows them
     after the built-in cards, made with `create_from_file`.
-- **Next, step 2:** `market.rs`.
-  - Fetch `https://raw.githubusercontent.com/kotoanidev/rustbot-marketplace/main/index.json`
-    (ureq) only when the tab opens or on Refresh.
-  - Check each entry: kind `plugin`/`template`/`theme`, id, name, author, version,
-    `description` en/pl, `url`, `sha256`, `size`. The `url` must be
-    `https://github.com/<o>/<r>/releases/download/…` or
-    `https://raw.githubusercontent.com/…` (D-203).
-  - Download within `size`, check `sha256` with `sha2` (D-199).
-  - Install:
-    - a plugin through `plugins::install`, its id the entry's;
-    - a template into `templates::folder()`;
-    - a theme into `<config>/themes/<id>.json`, checked as JSON.
-  - Record installed entries in `<data dir>/market.json` (kind, id, version, sha256),
-    for "Update".
+- Steps 2 and 3 are ✅ done (C-048).
+  - `market.rs` has `parse_index`, `on_github`, `download` (size and SHA-256),
+    `Folders` (templates, themes, `market.json`) and `status`.
+  - `panels/market.rs` is the tab, with a stand-in source in its test.
+  - The workspace opens it from the status bar ("status-market") and the welcome screen
+    ("open-market"). Settings and the marketplace share one `over_welcome` screen.
+- **Next, step 4:** create `kotoanidev/rustbot-marketplace` (D-204), public, `MIT OR
+  Apache-2.0`, with:
+  - a README;
+  - `CONTRIBUTING.md`, the authors' guide (D-201's template format and the index
+    entry);
+  - `index.json` with the example plugin, its file in `items/plugins/example/`;
+  - a CI workflow, with actions pinned by SHA, that checks each entry's address, size
+    and SHA-256 with a stdlib-only Python script.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

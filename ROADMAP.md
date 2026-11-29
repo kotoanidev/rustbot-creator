@@ -166,9 +166,9 @@ layer, before the scope widens.
 
 ## Phase 14 — Marketplace (D-196–D-204)
 - [x] The template file format (D-201): reading, checking, and "New project" from it
-- [ ] `market.rs`: the index, downloads only from GitHub with their SHA-256, and
-      installing, updating and removing plugins, templates and themes
-- [ ] The "Marketplace" tab (D-202), from the status bar and the welcome screen
+- [x] `market.rs`: the index, downloads only from GitHub with their SHA-256, and
+      installing, updating and removing plugins, templates and themes (C-048)
+- [x] The "Marketplace" tab (D-202), from the status bar and the welcome screen
 - [ ] `kotoanidev/rustbot-marketplace` with the index, the authors' guide and CI (D-204)
 
 # Later (order still to be decided)

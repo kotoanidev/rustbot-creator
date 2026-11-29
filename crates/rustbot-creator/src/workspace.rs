@@ -17,7 +17,8 @@ use rustbot_core::Project;
 use crate::guide::{Close, Guide};
 use crate::i18n::{t, t_with};
 use crate::panels::{
-    CodePanel, Editor, Logs, OpenWizard, Problems, ProjectTree, Properties, SettingsPanel,
+    CodePanel, Editor, Logs, MarketPanel, OpenWizard, Problems, ProjectTree, Properties,
+    SettingsPanel,
 };
 use crate::run::Run;
 use crate::state::AppState;
@@ -32,9 +33,12 @@ pub(crate) struct Workspace {
     /// read when it opens.
     downloaded: Vec<crate::templates::TemplateFile>,
     /// Settings (D-130), made when first opened: a tab of the dock, or the whole window
-    /// before a project is open (`showing_settings`).
+    /// before a project is open (`over_welcome`).
     settings: Option<Entity<SettingsPanel>>,
-    showing_settings: bool,
+    /// The marketplace (D-202), made when first opened, shown as Settings is.
+    market: Option<Entity<MarketPanel>>,
+    /// What covers the welcome screen before a project is open.
+    over_welcome: Option<Over>,
     /// The first-run wizard (D-128), over everything while it is open.
     wizard: Option<Entity<Wizard>>,
     /// The Developer Portal guide (D-129), over the project while it is open.
@@ -43,6 +47,13 @@ pub(crate) struct Workspace {
     guide_next: bool,
     /// The code tabs made so far, by file (D-177); a closed one opens again as it was.
     code: std::collections::BTreeMap<PathBuf, Entity<CodePanel>>,
+}
+
+/// A panel shown over the welcome screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Over {
+    Settings,
+    Market,
 }
 
 impl Workspace {
@@ -77,7 +88,8 @@ impl Workspace {
             choosing: false,
             downloaded: Vec::new(),
             settings: None,
-            showing_settings: false,
+            market: None,
+            over_welcome: None,
             wizard: None,
             guide: None,
             guide_next: false,
@@ -189,7 +201,7 @@ impl Workspace {
         cx.subscribe(&wizard, |this, _, done: &Done, cx| {
             crate::settings::change(cx, |settings| settings.first_run_done = true);
             this.wizard = None;
-            this.showing_settings = false;
+            this.over_welcome = None;
             this.choosing = done.choose_template && this.open.is_none();
             this.downloaded = crate::templates::downloaded();
             this.guide_next = this.choosing;
@@ -256,13 +268,95 @@ impl Workspace {
             self.settings = Some(panel.clone());
             panel
         };
-        match &self.open {
-            Some((_, dock)) => dock.update(cx, |dock, cx| {
-                dock.add_panel_view(panel_handle(panel), DockPlacement::Center, None, window, cx);
-            }),
-            None => self.showing_settings = true,
+        self.show_panel(panel_handle(panel), Over::Settings, window, cx);
+    }
+
+    /// Opens the marketplace: as a tab in the dock's centre, or over the welcome screen.
+    /// It fetches the index when it is made (D-200).
+    fn open_market(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let panel = if let Some(panel) = &self.market {
+            panel.clone()
+        } else {
+            let panel = cx.new(|cx| MarketPanel::new(window, cx));
+            self.market = Some(panel.clone());
+            panel
+        };
+        self.show_panel(panel_handle(panel), Over::Market, window, cx);
+    }
+
+    /// A tab in the dock's centre, or with no project open, `over` the welcome screen.
+    fn show_panel(
+        &mut self,
+        panel: std::sync::Arc<dyn gpui_kit::component::dock::BasePanelView>,
+        over: Over,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some((_, dock)) = &self.open {
+            dock.update(cx, |dock, cx| {
+                dock.add_panel_view(panel, DockPlacement::Center, None, window, cx);
+            });
+        } else {
+            self.over_welcome = Some(over);
         }
         cx.notify();
+    }
+
+    /// The welcome screen, before a project is open.
+    fn welcome(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap(px(16.))
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .child(div().text_2xl().child("RustBot Creator"))
+            .child(
+                div()
+                    .text_color(theme.muted_foreground)
+                    .child(t("welcome-tagline")),
+            )
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .child(
+                        Button::new("new-project")
+                            .primary()
+                            .label(t("new-project"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.choosing = true;
+                                this.downloaded = crate::templates::downloaded();
+                                this.error = None;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("open-project")
+                            .label(t("open-project"))
+                            .on_click(
+                                cx.listener(|_, _, window, cx| Self::pick_folder(window, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("open-market")
+                            .label(t("market"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_market(window, cx);
+                            })),
+                    )
+                    .child(Button::new("open-settings").label(t("settings")).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.open_settings(window, cx);
+                        }),
+                    )),
+            )
+            .children(
+                self.error
+                    .clone()
+                    .map(|error| div().text_color(theme.danger).child(error)),
+            )
     }
 
     fn pick_folder(window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -377,10 +471,7 @@ fn template_cards(
 }
 
 /// Settings over the welcome screen, before a project is open (D-130).
-fn settings_screen(
-    panel: Entity<SettingsPanel>,
-    cx: &mut Context<'_, Workspace>,
-) -> impl IntoElement {
+fn settings_screen(panel: gpui_kit::AnyView, cx: &mut Context<'_, Workspace>) -> impl IntoElement {
     v_flex()
         .size_full()
         .bg(cx.theme().background)
@@ -392,7 +483,7 @@ fn settings_screen(
                     Button::new("settings-back")
                         .label(t("back"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.showing_settings = false;
+                            this.over_welcome = None;
                             cx.notify();
                         })),
                 ),
@@ -411,58 +502,20 @@ impl Render for Workspace {
         if self.open.is_none() && self.choosing {
             return template_cards(&self.downloaded, cx).into_any_element();
         }
-        if let (None, true, Some(panel)) = (&self.open, self.showing_settings, &self.settings) {
-            return settings_screen(panel.clone(), cx).into_any_element();
+        if self.open.is_none() {
+            let over: Option<gpui_kit::AnyView> = match self.over_welcome {
+                Some(Over::Settings) => self.settings.clone().map(Into::into),
+                Some(Over::Market) => self.market.clone().map(Into::into),
+                None => None,
+            };
+            if let Some(panel) = over {
+                return settings_screen(panel, cx).into_any_element();
+            }
         }
-        let theme = cx.theme();
         let Some((state, dock)) = &self.open else {
-            return v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap(px(16.))
-                .bg(theme.background)
-                .text_color(theme.foreground)
-                .child(div().text_2xl().child("RustBot Creator"))
-                .child(
-                    div()
-                        .text_color(theme.muted_foreground)
-                        .child(t("welcome-tagline")),
-                )
-                .child(
-                    h_flex()
-                        .gap(px(8.))
-                        .child(
-                            Button::new("new-project")
-                                .primary()
-                                .label(t("new-project"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.choosing = true;
-                                    this.downloaded = crate::templates::downloaded();
-                                    this.error = None;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            Button::new("open-project")
-                                .label(t("open-project"))
-                                .on_click(
-                                    cx.listener(|_, _, window, cx| Self::pick_folder(window, cx)),
-                                ),
-                        )
-                        .child(Button::new("open-settings").label(t("settings")).on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.open_settings(window, cx);
-                            }),
-                        )),
-                )
-                .children(
-                    self.error
-                        .clone()
-                        .map(|error| div().text_color(theme.danger).child(error)),
-                )
-                .into_any_element();
+            return self.welcome(cx).into_any_element();
         };
+        let theme = cx.theme();
         v_flex()
             .size_full()
             .bg(theme.background)
@@ -484,6 +537,15 @@ impl Render for Workspace {
                             .gap(px(16.))
                             .child(format!("Rust {}", rustbot_core::RUST_VERSION))
                             .child(t("status-language"))
+                            .child(
+                                Button::new("status-market")
+                                    .ghost()
+                                    .xsmall()
+                                    .label(t("market"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.open_market(window, cx);
+                                    })),
+                            )
                             .child(
                                 Button::new("status-settings")
                                     .ghost()
@@ -631,7 +693,8 @@ mod tests {
         });
         cx.read(|cx| {
             let workspace = workspace.read(cx);
-            assert!(workspace.showing_settings && workspace.settings.is_some());
+            assert_eq!(workspace.over_welcome, Some(super::Over::Settings));
+            assert!(workspace.settings.is_some());
         });
         let root = dir.path().join("bot");
         super::new_project(&root).unwrap();
