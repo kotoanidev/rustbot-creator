@@ -10,6 +10,13 @@ use serde_json::Value;
 
 /// The Workers runtime the Worker is written for.
 const COMPATIBILITY_DATE: &str = "2026-11-01";
+/// The actions and wrangler the workflow runs with the repository's secrets, pinned to
+/// exact commits and versions so a moved tag cannot reach them. Update them on purpose,
+/// in an app release.
+const CHECKOUT: &str = "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0";
+const WRANGLER_ACTION: &str =
+    "cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0";
+const WRANGLER: &str = "4.169.1";
 /// The first line of every file made here.
 const MADE: &str =
     "Made by RustBot Creator at every send to GitHub (D-185): do not edit, it is replaced.";
@@ -40,12 +47,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: cloudflare/wrangler-action@v3
+      - uses: {CHECKOUT}
+      - uses: {WRANGLER_ACTION}
         with:
           apiToken: ${{{{ secrets.CLOUDFLARE_API_TOKEN }}}}
           accountId: ${{{{ secrets.CLOUDFLARE_ACCOUNT_ID }}}}
-          wranglerVersion: "4"
+          wranglerVersion: "{WRANGLER}"
           secrets: |
             DISCORD_TOKEN
         env:
@@ -222,6 +229,18 @@ mod tests {
         assert!(workflow.contains("branches: [\"main\"]"), "{workflow}");
         assert!(
             workflow.contains("${{ secrets.DISCORD_TOKEN }}"),
+            "{workflow}"
+        );
+        // Every action the secrets reach is pinned to a commit, and wrangler to a version.
+        for line in workflow.lines().filter(|l| l.contains("uses:")) {
+            let sha = line.split('@').nth(1).unwrap().split(' ').next().unwrap();
+            assert!(
+                sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
+                "{line}"
+            );
+        }
+        assert!(
+            workflow.contains("wranglerVersion: \"4.169.1\""),
             "{workflow}"
         );
         let dockerfile = text("Dockerfile");

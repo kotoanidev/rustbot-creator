@@ -2543,8 +2543,10 @@ alternatives that were considered, and why.
     `CLOUDFLARE_ACCOUNT_ID` and `DISCORD_TOKEN`. The Cloudflare token is not kept on
     the PC. "Stop deploys" leaves the bot running on Cloudflare.
   - **The files a send carries** (D-185):
-    - `.github/workflows/cloudflare.yml`: `cloudflare/wrangler-action@v3` with wrangler
-      4, on each push to the default branch;
+    - `.github/workflows/cloudflare.yml`: `cloudflare/wrangler-action` v3.15.0 with
+      wrangler 4.169.1, on each push to the default branch. The actions are pinned to
+      full commit SHAs and wrangler to an exact version, since they get the
+      repository's secrets. They are updated on purpose in app releases;
     - a root `Dockerfile`: `rust:<RUST_VERSION>-trixie` builds `generated/`, with CMake
       for `voice`, and `debian:trixie-slim` runs it;
     - a root `wrangler.jsonc`: one `lite` container at most, a SQLite Durable Object,
