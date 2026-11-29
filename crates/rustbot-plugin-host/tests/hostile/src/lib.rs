@@ -37,6 +37,10 @@ impl Guest for Hostile {
                     n = std::hint::black_box(n.wrapping_add(1));
                 }
             }
+            "sleep" => {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+                Ok("slept".to_owned())
+            }
             "memory" => {
                 let big = vec![1_u8; 1 << 30];
                 Ok(std::hint::black_box(big).len().to_string())

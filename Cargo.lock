@@ -6739,6 +6739,7 @@ version = "0.1.0"
 dependencies = [
  "rustbot-core",
  "serde_json",
+ "smol",
  "tempfile",
  "thiserror 2.0.21",
  "wasmtime",

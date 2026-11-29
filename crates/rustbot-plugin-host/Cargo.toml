@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 rustbot-core = { path = "../rustbot-core" }
 serde_json.workspace = true
+smol.workspace = true
 thiserror.workspace = true
 wasmtime.workspace = true
 wasmtime-wasi.workspace = true

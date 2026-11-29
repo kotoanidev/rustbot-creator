@@ -37,6 +37,8 @@ wasmtime = { version = "51.0.0", default-features = false, features = [
     "parallel-compilation",
 ] }
 wasmtime-wasi = { version = "51.0.0", default-features = false, features = ["p2"] }
+# Already in gpui-kit's tree (D-041): the plugin host's time limit.
+smol = "2.0.2"
 toml = "1.2.1"
 # The project id (D-050).
 uuid = { version = "1.29.3", features = ["v4", "serde"] }

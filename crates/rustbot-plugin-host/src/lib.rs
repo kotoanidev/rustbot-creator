@@ -2,25 +2,33 @@
 //! world in `rustbot-plugin-sdk/wit`, which add node types and make their Rust code.
 //!
 //! A plugin gets WASI with nothing in it: no files, no network, no environment, no
-//! arguments and no stdio (D-193). Each call runs in a fresh store with a fuel and a
-//! memory limit, so a plugin that loops or grows forever is stopped.
+//! arguments and no stdio (D-193). Each call runs in a fresh store with fuel, memory and
+//! time limits, so a plugin that loops, grows or waits forever is stopped.
 
 use rustbot_core::registry::{Category, DataType, Direction, NodeType, Pin, PinKind, PropKind};
+use std::time::Duration;
+
 use wasmtime::component::{Component, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 #[allow(missing_docs, clippy::pedantic)]
 mod bindings {
-    wasmtime::component::bindgen!({ world: "plugin", path: "../rustbot-plugin-sdk/wit" });
+    wasmtime::component::bindgen!({
+        world: "plugin",
+        path: "../rustbot-plugin-sdk/wit",
+        exports: { default: async },
+    });
 }
 
 use bindings::rustbot::plugin::types;
 
 /// The instructions one call may run, about a second of work.
 const FUEL: u64 = 2_000_000_000;
-/// The memory one call may use.
+/// The memory one call may use: one linear memory of this size.
 const MEMORY: usize = 64 << 20;
+/// How long one call may take, waiting included, which fuel does not count.
+const TIME: Duration = Duration::from_secs(3);
 /// The longest Rust code one node may get.
 const CODE: usize = 1 << 20;
 
@@ -116,7 +124,7 @@ impl Host {
         config.consume_fuel(true);
         let engine = Engine::new(&config).map_err(failed)?;
         let mut linker = Linker::new(&engine);
-        wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(failed)?;
+        wasmtime_wasi::p2::add_to_linker_async(&mut linker).map_err(failed)?;
         Ok(Self { engine, linker })
     }
 
@@ -127,7 +135,9 @@ impl Host {
     pub fn load(&self, wasm: &[u8]) -> Result<Plugin, Error> {
         let component =
             Component::new(&self.engine, wasm).map_err(|e| Error::NotAPlugin(format!("{e:#}")))?;
-        let about = self.call(&component, |plugin, store| plugin.call_describe(store))?;
+        let about = self.call(&component, async |plugin, store| {
+            plugin.call_describe(store).await
+        })?;
         let (nodes, crates) = check(&about)?;
         Ok(Plugin {
             id: about.id,
@@ -156,7 +166,9 @@ impl Host {
             props: props.to_vec(),
         };
         let code = self
-            .call(&plugin.component, |p, store| p.call_generate(store, &node))?
+            .call(&plugin.component, async |p, store| {
+                p.call_generate(store, &node).await
+            })?
             .map_err(Error::Refused)?;
         if code.len() > CODE {
             return Err(Error::Invalid(format!(
@@ -166,11 +178,11 @@ impl Host {
         Ok(code)
     }
 
-    /// Runs one export in a fresh store.
+    /// Runs one export in a fresh store, and drops it when it takes too long.
     fn call<T>(
         &self,
         component: &Component,
-        run: impl FnOnce(&bindings::Plugin, &mut Store<State>) -> wasmtime::Result<T>,
+        run: impl AsyncFnOnce(&bindings::Plugin, &mut Store<State>) -> wasmtime::Result<T>,
     ) -> Result<T, Error> {
         let wasi = WasiCtx::builder()
             .allow_tcp(false)
@@ -180,14 +192,36 @@ impl Host {
         let state = State {
             wasi,
             table: ResourceTable::new(),
-            limits: StoreLimitsBuilder::new().memory_size(MEMORY).build(),
+            // A component has several core instances and tables, but needs one memory.
+            limits: StoreLimitsBuilder::new()
+                .memory_size(MEMORY)
+                .memories(1)
+                .instances(16)
+                .tables(16)
+                .table_elements(100_000)
+                .build(),
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|state| &mut state.limits);
         store.set_fuel(FUEL).map_err(failed)?;
-        let plugin = bindings::Plugin::instantiate(&mut store, component, &self.linker)
-            .map_err(|e| Error::NotAPlugin(format!("{e:#}")))?;
-        run(&plugin, &mut store).map_err(failed)
+        // Busy code yields now and then, so the time limit holds for it too.
+        store
+            .fuel_async_yield_interval(Some(10_000_000))
+            .map_err(failed)?;
+        let work = async {
+            let plugin = bindings::Plugin::instantiate_async(&mut store, component, &self.linker)
+                .await
+                .map_err(|e| Error::NotAPlugin(format!("{e:#}")))?;
+            run(&plugin, &mut store).await.map_err(failed)
+        };
+        let late = async {
+            smol::Timer::after(TIME).await;
+            Err(Error::Failed(format!(
+                "it took longer than {} seconds",
+                TIME.as_secs()
+            )))
+        };
+        wasmtime_wasi::runtime::in_tokio(smol::future::or(work, late))
     }
 }
 

@@ -1701,6 +1701,15 @@ alternatives that were considered, and why.
 - **Alternatives:** `wasm32-unknown-unknown` with `wasm-tools component new`, so the host
   needs no WASI, but authors lose most of std and need one more tool.
 
+### D-194 — A project does not record its plugins
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** The project format does not change. The graphs already name a plugin
+  node's type, e.g. `example.shout`. When its plugin is not installed, Problems say so
+  and name the plugin. A plugin's version is not recorded; a change in its code shows in
+  the diff of `generated/`.
+- **Alternatives:** a `[plugins]` table in `project.toml` with each plugin's version,
+  so Problems could also warn about another installed version.
+
 ---
 
 ## Defaults chosen by Claude (reviewable)
@@ -2467,10 +2476,17 @@ alternatives that were considered, and why.
 - **Date:** 2026-11-29
 - **Choice:**
   - **Every call runs in a fresh store:** a new instance with an empty WASI, where TCP,
-    UDP and name lookup are switched off too. It gets 2·10⁹ units of fuel (about a
-    second) and 64 MiB of memory. A plugin that loops or grows forever fails with
-    "the plugin failed". The compiled component is kept, so a call costs one
-    instantiation.
+    UDP and name lookup are switched off too. The compiled component is kept, so a
+    call costs one instantiation. The store's limits are:
+    - 2·10⁹ units of fuel, about a second;
+    - one linear memory of at most 64 MiB, with 16 instances and 16 tables of
+      100 000 elements;
+    - 3 seconds in all, waiting included, since fuel does not count a WASI sleep.
+
+    The call runs on async wasmtime, so on the time limit it is dropped together with
+    whatever it waits on. Busy code yields every 10⁷ units of fuel, so the limit holds
+    for it too. A plugin that loops, grows or waits forever fails with "the plugin
+    failed". The timer is `smol`'s, already in the tree (D-041).
   - **`describe` is checked before anything else uses it.**
     - The id is lower-case letters, digits and `_`, and `core` is taken.
     - Each node type is `<id>.<name>`, an action with exactly the pins `run`, `then`
@@ -2483,8 +2499,8 @@ alternatives that were considered, and why.
     `generated/Cargo.toml`.
   - **Code** from `generate` is at most 1 MiB.
   - **Tests:** the host's tests build the example and a hostile plugin. The hostile one
-    tries to read, write, connect, read the environment, loop and take 1 GiB, and
-    must fail at each. CI installs `wasm32-wasip2` for them.
+    tries to read, write, connect, read the environment, loop, take 1 GiB and sleep
+    for an hour, and must fail at each. CI installs `wasm32-wasip2` for them.
 
 ### C-045 — How Cloudflare deploys are made
 - **Date:** 2026-11-29

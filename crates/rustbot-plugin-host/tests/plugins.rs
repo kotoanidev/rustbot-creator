@@ -96,14 +96,21 @@ fn a_plugin_reaches_no_files_network_or_environment() {
 }
 
 #[test]
-fn a_plugin_that_runs_or_grows_forever_is_stopped() {
+fn a_plugin_that_runs_grows_or_waits_forever_is_stopped() {
     let host = Host::new().unwrap();
     let plugin = host.load(hostile()).unwrap();
-    for kind in ["loop", "memory"] {
+    let start = std::time::Instant::now();
+    for kind in ["loop", "memory", "sleep"] {
         let result = host.generate(&plugin, kind, &[]);
         assert!(
             matches!(result, Err(Error::Failed(_))),
             "{kind}: {result:?}"
         );
     }
+    assert!(start.elapsed().as_secs() < 30);
+    let slept = host
+        .generate(&plugin, "sleep", &[])
+        .unwrap_err()
+        .to_string();
+    assert!(slept.contains("took longer than 3 seconds"), "{slept}");
 }

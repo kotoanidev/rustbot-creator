@@ -432,9 +432,8 @@ Phase 11 (WASM plugins) was planned 2026-11-29 (D-188–D-193):
   - The plugin's crates go into `generated/Cargo.toml` as `name = { version =
     "=<v>", features = [...] }`, only when a graph uses one of its nodes. They are
     refused when they collide with the bot's own dependencies.
-  - The project should record which plugins (id and version) it needs, so a project
-    opened without them shows a Problem rather than failing. That is a project format
-    change, so ask the owner (D-006).
+  - The project records no plugins (D-194). A graph node whose type is unknown and
+    not `core.` gets a Problem that names the plugin, i.e. the part before the `.`.
 
   Step 4, the app, follows in ROADMAP phase 11.
 
