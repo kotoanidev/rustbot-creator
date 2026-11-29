@@ -1,0 +1,16 @@
+# A plugin that tries what a plugin must not be able to do (D-193), for the host's tests.
+[package]
+name = "rustbot-hostile-plugin"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rustbot-plugin-sdk = { path = "../../../rustbot-plugin-sdk" }
+
+# Its own workspace: it is built for wasm32-wasip2 alone.
+[workspace]

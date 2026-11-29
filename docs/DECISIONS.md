@@ -2463,6 +2463,29 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-046 — What the plugin host allows
+- **Date:** 2026-11-29
+- **Choice:**
+  - **Every call runs in a fresh store:** a new instance with an empty WASI, where TCP,
+    UDP and name lookup are switched off too. It gets 2·10⁹ units of fuel (about a
+    second) and 64 MiB of memory. A plugin that loops or grows forever fails with
+    "the plugin failed". The compiled component is kept, so a call costs one
+    instantiation.
+  - **`describe` is checked before anything else uses it.**
+    - The id is lower-case letters, digits and `_`, and `core` is taken.
+    - Each node type is `<id>.<name>`, an action with exactly the pins `run`, `then`
+      and `error`.
+    - Its props are text, numbers, switches or choices.
+    - It gives at most one variable, a text or number named `<id>.<name>`.
+    - Its intents are upper-case names, and it asks for no permission (yet).
+  - **Crates (D-191)** need a crates.io name, an exact semver version and plain
+    feature names, so nothing a plugin says can reach outside its line of
+    `generated/Cargo.toml`.
+  - **Code** from `generate` is at most 1 MiB.
+  - **Tests:** the host's tests build the example and a hostile plugin. The hostile one
+    tries to read, write, connect, read the environment, loop and take 1 GiB, and
+    must fail at each. CI installs `wasm32-wasip2` for them.
+
 ### C-045 — How Cloudflare deploys are made
 - **Date:** 2026-11-29
 - **Choice:**

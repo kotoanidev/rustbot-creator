@@ -412,17 +412,31 @@ Phase 11 (WASM plugins) was planned 2026-11-29 (D-188–D-193):
   - `examples/plugins/example` ("Shout", and "Roll" with `fastrand`) builds with
     `cargo build --release --target wasm32-wasip2` to a 161 KB component;
   - `rust-toolchain.toml` now lists the `wasm32-wasip2` target.
-- **Next, step 2:** `crates/rustbot-plugin-host`. Add the workspace deps:
-  - `wasmtime = "51"` with `default-features = false` and the features `cranelift`,
-    `runtime`, `component-model`, `std`, `parallel-compilation`;
-  - `wasmtime-wasi = "51"`.
+- Step 2 is ✅ done (C-046). `rustbot-plugin-host` provides:
+  - `Host::new()`, then `load(&wasm)`, which checks `describe`;
+  - a `Plugin` with `id`, `nodes` (as `NodeType`), `texts` and `crates`;
+  - `generate(&plugin, kind, &props)`, which returns the node's Rust expression.
 
-  Then `wasmtime::component::bindgen!` on the SDK's `wit/`, a store with an empty
-  WASI context (no preopens, network, env or args), fuel and a memory limit, `load`
-  (describe, then parse each node as `NodeType` and check the id prefix), and
-  `generate`. Test it with the example built by a nested `cargo build --target
-  wasm32-wasip2` into a temporary target folder. Steps 3 (registry and codegen) and 4
-  (the app) follow ROADMAP phase 11.
+  Its tests build the example and `tests/hostile` (both with `--locked`) into
+  `target/tmp/plugins`.
+- **Next, step 3:** plugin nodes in the registry and in code generation.
+  - Register each plugin's `nodes` in the `Registry` that the app builds.
+  - Hand `rustbot-codegen` a way to ask for a node's code that does not make it
+    depend on wasmtime: a trait the app implements over `Host`.
+  - Codegen turns each prop into a Rust expression, as for "Custom code" (text →
+    `self.template`, number → `self.number`, bool, choice as a `&str`).
+  - It then parses the plugin's answer as a `TokenStream`, refusing it if it does not
+    parse. It emits `match (<code>).await { Ok(v) => then, Err(error) => log + error }`,
+    like `custom_code`. The variable is bound as `<id>_<name>`, and
+    `code_result`-like scope code makes `{<id>.<name>}` usable after it.
+  - The plugin's crates go into `generated/Cargo.toml` as `name = { version =
+    "=<v>", features = [...] }`, only when a graph uses one of its nodes. They are
+    refused when they collide with the bot's own dependencies.
+  - The project should record which plugins (id and version) it needs, so a project
+    opened without them shows a Problem rather than failing. That is a project format
+    change, so ask the owner (D-006).
+
+  Step 4, the app, follows in ROADMAP phase 11.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with
