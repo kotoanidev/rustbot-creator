@@ -169,7 +169,8 @@ layer, before the scope widens.
 - [x] `market.rs`: the index, downloads only from GitHub with their SHA-256, and
       installing, updating and removing plugins, templates and themes (C-048)
 - [x] The "Marketplace" tab (D-202), from the status bar and the welcome screen
-- [ ] `kotoanidev/rustbot-marketplace` with the index, the authors' guide and CI (D-204)
+- [x] `kotoanidev/rustbot-marketplace` with the index, the authors' guide and CI (D-204)
+- [ ] The owner's live check: install the example plugin from the Marketplace tab
 
 # Later (order still to be decided)
 - Paid marketplace items through RustBot Cloud (D-197); plugin panels and integrations

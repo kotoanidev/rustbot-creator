@@ -19,6 +19,8 @@ tried against the real GitHub.
 not yet tried on a real Cloudflare account.
 **Phase 13 — WASM plugins: ✅ done in code 2026-11-29** (D-188–D-195, C-046, C-047);
 not yet tried live.
+**Phase 14 — Marketplace: ✅ done in code 2026-11-29** (D-196–D-204, C-048); the index
+repository is live, and the app's tab is not yet tried live.
 **Phase 10 — Public Linux release: packaging ready 2026-11-24; publishing waits for the
 owner's live tests and one-time setup (D-150).** The phase order changed after phase 3 to
 follow the incubation timeline (D-123–D-125): 5 → 6 → 7 → a public Linux release →
@@ -472,14 +474,21 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - `panels/market.rs` is the tab, with a stand-in source in its test.
   - The workspace opens it from the status bar ("status-market") and the welcome screen
     ("open-market"). Settings and the marketplace share one `over_welcome` screen.
-- **Next, step 4:** create `kotoanidev/rustbot-marketplace` (D-204), public, `MIT OR
-  Apache-2.0`, with:
-  - a README;
-  - `CONTRIBUTING.md`, the authors' guide (D-201's template format and the index
-    entry);
-  - `index.json` with the example plugin, its file in `items/plugins/example/`;
-  - a CI workflow, with actions pinned by SHA, that checks each entry's address, size
-    and SHA-256 with a stdlib-only Python script.
+- Step 4 is ✅ done. https://github.com/kotoanidev/rustbot-marketplace is public, and
+  its local clone is `../rustbot-marketplace`. It has:
+  - `index.json` with the example plugin, its file in `items/plugins/example/0.1.0/`;
+  - `scripts/check.py`, which follows C-048's rules, reads this repository's own files
+    from the checkout, and refuses unnamed files under `items/`;
+  - a CI workflow with checkout pinned by SHA, green on its first run;
+  - the README and `CONTRIBUTING.md`, the authors' guide.
+
+  The ignored `the_real_marketplace_reads` test fetched the real index, downloaded the
+  example with its SHA-256, and loaded it in the plugin host.
+- **Phase 14 is done in code.** The owner's checks:
+  - open "Marketplace" in the app and install "Example";
+  - review the pull requests to the index from now on. Its branch rules are
+    repository settings, so they are the owner's to choose (D-006).
+- **Next:** ask the owner what comes after phase 14 (D-043).
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

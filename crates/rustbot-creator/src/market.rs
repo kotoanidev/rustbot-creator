@@ -346,6 +346,23 @@ mod tests {
         })
     }
 
+    /// The real index on GitHub reads, and each of its files is the reviewed one; a plugin
+    /// also loads in the plugin host.
+    #[test]
+    #[ignore = "reads kotoanidev/rustbot-marketplace on GitHub"]
+    fn the_real_marketplace_reads() {
+        let items = super::fetch_index(&super::get).unwrap();
+        assert_ne!(items, Vec::new());
+        let host = rustbot_plugin_host::Host::new().unwrap();
+        for item in &items {
+            let bytes = super::download(item, &super::get).unwrap();
+            if item.kind == Kind::Plugin {
+                assert_eq!(host.load(&bytes).unwrap().id, item.id);
+            }
+            eprintln!("{:?} {} {}: ok", item.kind, item.id, item.version);
+        }
+    }
+
     #[test]
     fn only_github_files_are_allowed() {
         for good in [
