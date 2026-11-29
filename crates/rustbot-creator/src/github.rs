@@ -42,6 +42,9 @@ impl GitHub {
 pub(crate) struct Link {
     pub(crate) repository: Repository,
     pub(crate) sent: Option<String>,
+    /// Each send also deploys the bot to Cloudflare (D-183).
+    #[serde(default)]
+    pub(crate) cloudflare: bool,
 }
 
 fn link_path(state: &AppState) -> Option<PathBuf> {
@@ -234,6 +237,11 @@ fn fail(state: &mut AppState, error: &Error, cx: &mut gpui_kit::Context<'_, AppS
             t("github-signed-out")
         }
         Error::Changed => t("github-changed"),
+        // A token from before D-187 cannot send the workflow.
+        Error::Api { message, .. } if message.contains("workflow") => {
+            forget(state);
+            t("github-workflow-scope")
+        }
         other => t_with("github-failed", &[("error", &other.to_string())]),
     };
     end(state, Some(text), cx);
@@ -302,7 +310,11 @@ pub(crate) fn create(state: &Entity<AppState>, name: String, private: bool, cx: 
         move |github, token| {
             let repository = github.create_repository(token, &name, private)?;
             let sent = github.head(token, &repository)?;
-            Ok(Link { repository, sent })
+            Ok(Link {
+                repository,
+                sent,
+                cloudflare: false,
+            })
         },
         |state, link, _| {
             state.log(t_with(
@@ -368,12 +380,120 @@ pub(crate) fn pick(
                         &[("repository", &repository.full_name)],
                     ));
                     state.github.repositories.clear();
-                    write_link(state, Some(Link { repository, sent }));
+                    write_link(
+                        state,
+                        Some(Link {
+                            repository,
+                            sent,
+                            cloudflare: false,
+                        }),
+                    );
                     cx.notify();
                 });
             });
         })
         .detach();
+}
+
+/// "Set up deploys": the Cloudflare account and token, and the bot token after the user
+/// agrees, go into the repository's Actions secrets (D-184). Every send then deploys.
+pub(crate) fn set_up_cloudflare(
+    state: &Entity<AppState>,
+    cloudflare_token: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (Some(link), project) = ({
+        let state = state.read(cx);
+        (state.github.link.clone(), state.project.manifest.id)
+    }) else {
+        return;
+    };
+    if cloudflare_token.trim().is_empty() {
+        state.update(cx, |state, cx| {
+            state.log_error(t("cloudflare-token-missing"));
+            cx.notify();
+        });
+        return;
+    }
+    let state = state.clone();
+    window
+        .spawn(cx, async move |cx| {
+            let bot_token = cx
+                .background_executor()
+                .spawn(async move { rustbot_secrets::bot_token(project) })
+                .await;
+            let Ok(Some(bot_token)) = bot_token else {
+                let _ = cx.update(|_, cx| {
+                    state.update(cx, |state, cx| {
+                        state.log_error(t("cloudflare-bot-token-missing"));
+                        cx.notify();
+                    });
+                });
+                return;
+            };
+            // The bot token leaves the PC only with consent (D-161, D-184).
+            let Ok(answer) = cx.update(|window, cx| {
+                let (yes, cancel) = (t("cloudflare-send-token"), t("cancel"));
+                window.prompt(
+                    gpui_kit::PromptLevel::Info,
+                    &t("cloudflare-consent-title"),
+                    Some(&t_with(
+                        "cloudflare-consent-detail",
+                        &[("repository", &link.repository.full_name)],
+                    )),
+                    &[yes.as_str(), cancel.as_str()],
+                    cx,
+                )
+            }) else {
+                return;
+            };
+            if answer.await != Ok(0) {
+                return;
+            }
+            let repository = link.repository.clone();
+            let cloudflare_token = cloudflare_token.trim().to_owned();
+            let _ = cx.update(|_, cx| {
+                call(
+                    &state,
+                    cx,
+                    move |github, token| {
+                        let account = crate::cloudflare::account(&cloudflare_token)
+                            .map_err(|message| Error::Api { status: 0, message })?;
+                        for (name, value) in [
+                            ("CLOUDFLARE_API_TOKEN", cloudflare_token.as_str()),
+                            ("CLOUDFLARE_ACCOUNT_ID", account.as_str()),
+                            ("DISCORD_TOKEN", bot_token.as_str()),
+                        ] {
+                            github.set_secret(token, &repository, name, value)?;
+                        }
+                        Ok(())
+                    },
+                    |state, (), _| {
+                        let Some(mut link) = state.github.link.clone() else {
+                            return;
+                        };
+                        link.cloudflare = true;
+                        state.log(t("cloudflare-ready"));
+                        write_link(state, Some(link));
+                    },
+                );
+            });
+        })
+        .detach();
+}
+
+/// "Stop deploys": sends no longer carry the workflow. The bot on Cloudflare stays until
+/// the user removes it there.
+pub(crate) fn stop_cloudflare(state: &Entity<AppState>, cx: &mut App) {
+    state.update(cx, |state, cx| {
+        if let Some(mut link) = state.github.link.clone() {
+            link.cloudflare = false;
+            state.log(t("cloudflare-stopped"));
+            write_link(state, Some(link));
+        }
+        cx.notify();
+    });
 }
 
 /// "Unlink": the project forgets its repository, which stays on GitHub as it is.
@@ -480,10 +600,26 @@ fn files(state: &AppState) -> Result<BTreeMap<String, Vec<u8>>, String> {
         add(&path, text.into_bytes());
     }
     let lock = Path::new("generated/Cargo.lock");
-    if let Some(bytes) = plain(lock) {
+    let locked = plain(lock);
+    let deploy = state
+        .github
+        .link
+        .as_ref()
+        .filter(|link| link.cloudflare)
+        .map(|link| {
+            crate::cloudflare::deploy_files(
+                project,
+                &link.repository.default_branch,
+                locked.is_some(),
+            )
+        });
+    if let Some(bytes) = locked {
         add(lock, bytes);
     }
     for (path, bytes) in crate::export::user_code(&root.join("src")) {
+        add(&path, bytes);
+    }
+    for (path, bytes) in deploy.into_iter().flatten() {
         add(&path, bytes);
     }
     Ok(files)
@@ -529,6 +665,24 @@ mod tests {
             );
             assert!(!["notes.txt", "src/host.rs"].contains(name), "{name}");
         }
+        assert!(!files.contains_key("Dockerfile"));
+        // With Cloudflare deploys on, a send also carries what deploys it (D-185).
+        cx.update(|cx| {
+            state.update(cx, |state, _| {
+                let mut link = link();
+                link.cloudflare = true;
+                state.github.link = Some(link);
+            });
+        });
+        let files = cx.read(|cx| super::files(state.read(cx))).unwrap();
+        for deploy in [
+            ".github/workflows/cloudflare.yml",
+            "Dockerfile",
+            "wrangler.jsonc",
+            "deploy/cloudflare/worker.js",
+        ] {
+            assert!(files.contains_key(deploy), "{deploy}");
+        }
     }
 
     /// The section shows "Connect", then the repository choice, then the linked
@@ -568,6 +722,22 @@ mod tests {
             });
         });
         cx.run_until_parked();
+        cx.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                let mut link = link();
+                link.cloudflare = true;
+                super::write_link(state, Some(link));
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.click("cloudflare-stop", cx);
+        });
+        let link = cx.read(|cx| state.read(cx).github.link.clone()).unwrap();
+        assert!(!link.cloudflare);
+        cx.run_until_parked();
         cx.update(|window, cx| {
             window.render_frame(cx);
             window.click("github-unlink", cx);
@@ -584,6 +754,7 @@ mod tests {
                 private: true,
             },
             sent: Some("c1".to_owned()),
+            cloudflare: false,
         }
     }
 

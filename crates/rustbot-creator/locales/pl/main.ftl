@@ -711,3 +711,20 @@ github-denied = Połączenie z GitHubem zostało odrzucone.
 github-expired = Kod GitHuba wygasł. Połącz się ponownie.
 github-failed = Błąd GitHuba: { $error }
 github-graphs-invalid = Grafy mają problemy, więc projekt nie został wysłany. Problemy mówią, co jest nie tak.
+
+## Cloudflare (D-183–D-185)
+cloudflare-section = Cloudflare
+cloudflare-about = Wdrażaj bota na własne konto Cloudflare (plan Workers Paid) z GitHub Actions, przy każdym wysłaniu. Wklej token API utworzony z szablonu „Edit Cloudflare Workers”. Pamięć bota zaczyna się od zera za każdym razem, gdy Cloudflare zrestartuje jego kontener.
+cloudflare-token-placeholder = Token API Cloudflare
+cloudflare-set-up = Skonfiguruj wdrażanie
+cloudflare-on = Każde wysłanie wdraża też bota na Cloudflare.
+cloudflare-runs = Wdrożenia
+cloudflare-stop = Zatrzymaj wdrażanie
+cloudflare-token-missing = Najpierw wklej token API Cloudflare.
+cloudflare-bot-token-missing = Najpierw zapisz token bota: Cloudflare uruchamia bota z nim.
+cloudflare-consent-title = Wysłać token bota na GitHuba?
+cloudflare-consent-detail = Będzie przechowywany jako zaszyfrowany sekret Actions repozytorium { $repository }, razem z tokenem Cloudflare, i przekazywany botowi na Cloudflare. Może go użyć każdy, kto może zmieniać workflow tego repozytorium.
+cloudflare-send-token = Wyślij
+cloudflare-ready = Wdrażanie na Cloudflare jest skonfigurowane. Następne wysłanie wdroży bota, a Wdrożenia pokażą, jak idzie.
+cloudflare-stopped = Wysłania już nie wdrażają. Bot działa na Cloudflare, dopóki go tam nie usuniesz.
+github-workflow-scope = Połączenie z GitHubem nie może wysłać workflow wdrożenia. Połącz się ponownie.

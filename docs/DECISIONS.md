@@ -1578,7 +1578,7 @@ alternatives that were considered, and why.
 - **Alternatives:** the system's git with a `.git` folder in the project; a git library
   (gix), a large new dependency.
 
-### D-180 — GitHub sign-in asks for the `repo` scope
+### D-180 — GitHub sign-in asks for the `repo` scope (amended by D-187)
 - **Date:** 2026-11-24 · **Decided by:** Owner
 - **Decision:** The device flow (D-021) asks for `repo`: public and private repositories.
   An OAuth App has no narrower scope that reaches private ones. The token is kept in the
@@ -1600,6 +1600,57 @@ alternatives that were considered, and why.
   are kept per project in the app's data folder. A cloned project imposes nothing, and
   the project format does not change.
 - **Alternatives:** in `project.toml`, shared with collaborators.
+
+### D-183 — Cloudflare Containers deploys run in GitHub Actions
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** Phase 9 builds on phase 8. A send to GitHub carries a workflow that builds
+  the bot on GitHub's Linux runners and deploys it to the user's own Cloudflare account
+  with Cloudflare's official tools (wrangler, with its container image build). It works
+  from Windows too, and the PC needs neither Docker nor Node.js. It needs the project
+  linked to a GitHub repository.
+- **Checked when planned (D-013):** it needs the Workers Paid plan. Memory and disk are
+  billed while the container runs, and CPU only when used. A container sleeps after
+  `sleepAfter` without activity (10 minutes by default), so the Worker must keep it
+  awake. It has no runtime limit, but the host may restart it (SIGTERM first). The docs
+  name no limits on outbound WebSockets, so that is checked live.
+- **Alternatives:** the app builds the image and deploys through Cloudflare's API (not
+  documented without Docker, and Linux only); a folder for `npx wrangler deploy` (needs
+  Node.js and Docker); leaving phase 9 for later.
+
+### D-184 — The app puts the deploy secrets into GitHub
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** The app sets the repository's Actions secrets through GitHub's API: the
+  Cloudflare API token and account, and the bot token. GitHub needs each secret sealed
+  for the repository's public key (a libsodium sealed box), so this takes a crypto
+  dependency (asked separately). The bot token leaves the PC only after the user agrees,
+  as with Cloud (D-161).
+- **Alternatives:** the user pastes the secrets on GitHub's page, which the app opens.
+
+### D-185 — The deploy files exist only in what is sent
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** The workflow, the Dockerfile and the wrangler settings are made at every
+  send to GitHub, as `generated/` is from the graphs. The project folder on disk does not
+  change, and nobody edits them by hand.
+- **Alternatives:** written into the project folder (`.github/workflows/`,
+  `deploy/cloudflare/`), visible and editable, which changes the project format.
+
+### D-186 — `crypto_box` seals GitHub secrets
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** `rustbot-github` depends on RustCrypto's `crypto_box` with its `seal`
+  feature, for libsodium-compatible sealed boxes (D-184). It is pure Rust, built on the
+  audited `curve25519-dalek` and on `xsalsa20poly1305`, and needs no C compiler.
+- **Alternatives:** `dryoc`, a less used and unaudited libsodium port; pasting the
+  secrets by hand.
+
+### D-187 — GitHub sign-in asks for `repo` and `workflow`
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** This amends D-180. GitHub lets an OAuth token create or change files in
+  `.github/workflows/` only with the `workflow` scope, which the deploys of D-183 need. So
+  the device flow asks for `repo workflow` at once. `repo` already allows sending any
+  code, so the added risk is small. A token connected with `repo` alone is asked to
+  connect again when a send carries the workflow.
+- **Alternatives:** ask for `workflow` only when Cloudflare deploys are set up, with a
+  second sign-in then.
 
 ---
 
@@ -2362,6 +2413,36 @@ alternatives that were considered, and why.
   - **A deploy without a `Cargo.lock`** gets one from the fetch step, which resolves it
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
+
+### C-045 — How Cloudflare deploys are made
+- **Date:** 2026-11-29
+- **Choice:**
+  - **Setting up:** inside the GitHub section, once the project is linked. The user
+    pastes a Cloudflare API token, made from the "Edit Cloudflare Workers" template. The
+    app reads the first account the token reaches, asks before the bot token leaves the
+    PC, and seals three Actions secrets: `CLOUDFLARE_API_TOKEN`,
+    `CLOUDFLARE_ACCOUNT_ID` and `DISCORD_TOKEN`. The Cloudflare token is not kept on
+    the PC. "Stop deploys" leaves the bot running on Cloudflare.
+  - **The files a send carries** (D-185):
+    - `.github/workflows/cloudflare.yml`: `cloudflare/wrangler-action@v3` with wrangler
+      4, on each push to the default branch;
+    - a root `Dockerfile`: `rust:<RUST_VERSION>-trixie` builds `generated/`, with CMake
+      for `voice`, and `debian:trixie-slim` runs it;
+    - a root `wrangler.jsonc`: one `lite` container at most, a SQLite Durable Object,
+      and a cron trigger every minute;
+    - `deploy/cloudflare/worker.js`: a Durable Object that starts the container when it
+      is not running, sets the longest inactivity timeout, and looks again every minute
+      from its alarm.
+
+    The Dockerfile sits at the root so the build context is the repository whichever
+    folder wrangler takes it from.
+  - **The Worker** uses the runtime's own `ctx.container` API, so the workflow needs no
+    npm package. The Worker name is the package with `_` as `-`.
+  - **Known limits:** the bot's `data.json` lives on the container's disk, so its memory
+    starts empty after a restart. The setup text says so. The Worker and the container
+    settings follow Cloudflare's docs but have not run on a real account yet.
+  - **No `rustbot-cloudflare` crate:** the deploy runs in Actions, so the app's own
+    Cloudflare call is one account lookup, in `cloudflare.rs`.
 
 ### C-044 — How GitHub works in the app
 - **Date:** 2026-11-29

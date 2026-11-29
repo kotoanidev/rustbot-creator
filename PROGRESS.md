@@ -13,8 +13,10 @@ D-046). Later phases are planned in detail when each one starts (D-043).
 **Phase 6 — Export: ✅ done in code 2026-11-24.**
 **Phase 7 — Hosting on the PC: ✅ done in code 2026-11-24.**
 **Phase 4 — Advanced mode: ✅ done in code 2026-11-24** (D-175–D-178, C-041–C-043).
-**Phase 8 — GitHub: ✅ done in code 2026-11-29** (D-179–D-182, C-044); not yet tried
-against the real GitHub.
+**Phase 8 — GitHub: ✅ done in code 2026-11-29** (D-179–D-182, D-187, C-044); not yet
+tried against the real GitHub.
+**Phase 9 — Cloudflare Containers: ✅ done in code 2026-11-29** (D-183–D-187, C-045);
+not yet tried on a real Cloudflare account.
 **Phase 10 — Public Linux release: packaging ready 2026-11-24; publishing waits for the
 owner's live tests and one-time setup (D-150).** The phase order changed after phase 3 to
 follow the incubation timeline (D-123–D-125): 5 → 6 → 7 → a public Linux release →
@@ -371,8 +373,28 @@ to overwrite commits the app did not send, and the link kept in the app's data.
   Tested headless (what a send holds, the section's three states, the link file), but
   not yet with the real GitHub: the owner can run `a_real_github` with a token and a
   test repository, then try Connect in the app.
-- **Next:** phase 9, Cloudflare Containers (D-013), by the order of D-123. Plan it with
-  the owner first (D-043).
+
+Phase 9 (Cloudflare Containers) was planned and done in code 2026-11-29 (D-183–D-187,
+C-045). When the project is linked, the GitHub section has a "Cloudflare" part:
+- The user pastes a Cloudflare API token. The app reads the account and asks before the
+  bot token leaves the PC. It then seals three Actions secrets for the repository's key
+  with `crypto_box` (`Github::set_secret`).
+- Every send then carries the workflow, a root `Dockerfile`, `wrangler.jsonc` and
+  `deploy/cloudflare/worker.js`, all made from the project (`cloudflare.rs`).
+- The device flow now asks for `repo workflow` (D-187), since a send must be allowed to
+  carry the workflow.
+
+All of it is tested headless: the files, sealing for the repository's key, and the
+section. What only a live account can show:
+- that wrangler builds the root Dockerfile with the repository as its context;
+- that `ctx.container.start` with `enableInternet` and `env` starts the bot;
+- whether the container stays up between the minute alarms, given that
+  `setInactivityTimeout` is only called when the runtime has it;
+- that the gateway WebSocket holds.
+
+- **Next:** the owner's live checks are listed below. Of the phases, only the "Later"
+  items in ROADMAP remain, in an order still to be decided, so ask the owner which
+  comes first (D-043).
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with
@@ -391,9 +413,16 @@ to overwrite commits the app did not send, and the link kept in the app's data.
    Then the owner's one-time setup in `docs/RELEASING.md`, and release 0.1.0 (D-150).
 4. The README still needs a screenshot labelled pre-alpha. Take it only of the app's own
    window: `spectacle -a` once caught another window when the app was not focused.
+5. GitHub live (phase 8): `a_real_github` with a token and a test repository, then
+   Connect, Create or Pick, and Send in the app.
+6. Cloudflare live (phase 9), on a Workers Paid account: set up deploys on a linked
+   test bot, send, then watch the Actions run and whether the bot stays online for a
+   day. Fix the Worker and `wrangler.jsonc` from what it shows (C-045).
 
 ## Blocked on the owner
-Nothing right now. The open questions in `docs/DECISIONS.md` belong to later phases.
+- The `gh` sign-in on the owner's machine expired on 2026-11-29, so commits wait
+  locally until `gh auth login -h github.com`, then `git push`.
+- The open questions in `docs/DECISIONS.md` belong to later phases.
 
 ## Blocked on djs-rs
 Nothing. [djs-rs#3](https://github.com/kotoanidev/djs-rs/issues/3) (HTTP interactions +

@@ -711,3 +711,20 @@ github-denied = The GitHub connection was declined.
 github-expired = The GitHub code expired. Connect again.
 github-failed = GitHub failed: { $error }
 github-graphs-invalid = The graphs have problems, so the project was not sent. Problems says what is wrong.
+
+## Cloudflare (D-183–D-185)
+cloudflare-section = Cloudflare
+cloudflare-about = Deploy the bot to your own Cloudflare account (Workers Paid plan) from GitHub Actions, at every send. Paste an API token made from the "Edit Cloudflare Workers" template. The bot's memory starts empty whenever Cloudflare restarts its container.
+cloudflare-token-placeholder = Cloudflare API token
+cloudflare-set-up = Set up deploys
+cloudflare-on = Every send also deploys the bot to Cloudflare.
+cloudflare-runs = Deploys
+cloudflare-stop = Stop deploys
+cloudflare-token-missing = Paste a Cloudflare API token first.
+cloudflare-bot-token-missing = Save the bot token first: Cloudflare runs the bot with it.
+cloudflare-consent-title = Send the bot token to GitHub?
+cloudflare-consent-detail = It is kept as an encrypted Actions secret of { $repository }, with the Cloudflare token, and handed to the bot on Cloudflare. Anyone who can change the repository's workflows can use it.
+cloudflare-send-token = Send
+cloudflare-ready = Cloudflare deploys are set up. The next send deploys the bot; Deploys shows how it goes.
+cloudflare-stopped = Sends no longer deploy. The bot keeps running on Cloudflare until you remove it there.
+github-workflow-scope = The GitHub connection cannot send the deploy workflow. Connect again.

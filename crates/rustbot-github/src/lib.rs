@@ -10,8 +10,9 @@ use serde_json::{Value, json};
 
 /// The OAuth App's client id (D-021). It is public, and the app holds no secret.
 pub const CLIENT_ID: &str = "Ov23liQbIFt9vqboIA0x";
-/// Public and private repositories (D-180).
-pub const SCOPE: &str = "repo";
+/// Public and private repositories, and the workflow files that deploy them (D-180,
+/// D-187).
+pub const SCOPE: &str = "repo workflow";
 
 /// Why GitHub could not be used.
 #[derive(Debug, thiserror::Error)]
@@ -312,6 +313,34 @@ impl Github {
         }
     }
 
+    /// Sets the Actions secret `name` of the repository to `value` (D-184), sealed for the
+    /// repository's public key so only GitHub's runners can read it.
+    ///
+    /// # Errors
+    /// As every call, or a key GitHub sent that is not one.
+    pub fn set_secret(
+        &self,
+        token: &str,
+        repository: &Repository,
+        name: &str,
+        value: &str,
+    ) -> Result<(), Error> {
+        let repo = format!("/repos/{}", path_parts(&repository.full_name));
+        let key = self.api(
+            "GET",
+            &format!("{repo}/actions/secrets/public-key"),
+            token,
+            None,
+        )?;
+        let (Some(key_id), Some(public)) = (key["key_id"].as_str(), key["key"].as_str()) else {
+            return Err(unexpected(&key));
+        };
+        let encrypted = seal(public, value.as_bytes()).ok_or_else(|| unexpected(&key))?;
+        let body = json!({ "encrypted_value": encrypted, "key_id": key_id });
+        let path = format!("{repo}/actions/secrets/{}", path_parts(name));
+        self.api("PUT", &path, token, Some(&body)).map(drop)
+    }
+
     /// The Git Data API does not work on an empty repository, so its first file goes in
     /// through the contents API. The commit made.
     fn first_commit(
@@ -462,6 +491,39 @@ fn path_parts(text: &str) -> String {
         .join("/")
 }
 
+/// `value` sealed for the base64 X25519 key `public`, as base64: a libsodium sealed box.
+fn seal(public: &str, value: &[u8]) -> Option<String> {
+    let key: [u8; 32] = unbase64(public)?.try_into().ok()?;
+    let sealed = crypto_box::PublicKey::from(key)
+        .seal(&mut crypto_box::aead::OsRng, value)
+        .ok()?;
+    Some(base64(&sealed))
+}
+
+/// Standard base64 with padding, decoded; `None` for anything else.
+fn unbase64(text: &str) -> Option<Vec<u8>> {
+    let text = text.trim_end_matches('=');
+    let mut bytes = Vec::with_capacity(text.len() * 3 / 4);
+    let (mut bits, mut count) = (0u32, 0u32);
+    for c in text.bytes() {
+        let six = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = (bits << 6) | u32::from(six);
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            bytes.push(u8::try_from((bits >> count) & 0xff).ok()?);
+        }
+    }
+    Some(bytes)
+}
+
 /// Standard base64 with padding, for the API's binary contents.
 fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -567,7 +629,7 @@ mod tests {
         let first = requests.recv().unwrap();
         assert!(first.starts_with("POST /login/device/code"), "{first}");
         assert!(first.contains("client_id=Ov23liQbIFt9vqboIA0x"), "{first}");
-        assert!(first.contains("scope=repo"), "{first}");
+        assert!(first.contains("scope=repo+workflow"), "{first}");
         let polls = [
             SignIn::Waiting,
             SignIn::SlowDown(10),
@@ -743,6 +805,29 @@ mod tests {
         assert_eq!(github.head(&token, &repository).unwrap(), Some(commit));
     }
 
+    /// A secret is sealed for the repository's key, which alone opens it.
+    #[test]
+    fn a_secret_is_sealed_for_the_repository_s_key() {
+        use crypto_box::SecretKey;
+        let secret = SecretKey::generate(&mut crypto_box::aead::OsRng);
+        let public = super::base64(secret.public_key().as_bytes());
+        let answer = format!(r#"{{"key_id":"k1","key":"{public}"}}"#);
+        let answer: &'static str = Box::leak(answer.into_boxed_str());
+        let (github, requests) = stand_in(vec![(200, answer), (201, "")]);
+        github
+            .set_secret("t1", &repository(), "DISCORD_TOKEN", "bot-token")
+            .unwrap();
+        let requests: Vec<String> = requests.iter().take(2).collect();
+        assert!(requests[0].starts_with("GET /repos/ann/my%20bot/actions/secrets/public-key"));
+        assert!(requests[1].starts_with("PUT /repos/ann/my%20bot/actions/secrets/DISCORD_TOKEN"));
+        let body: serde_json::Value =
+            serde_json::from_str(requests[1].split_once(" token=true ").unwrap().1).unwrap();
+        assert_eq!(body["key_id"], "k1");
+        let sealed = super::unbase64(body["encrypted_value"].as_str().unwrap()).unwrap();
+        assert_eq!(secret.unseal(&sealed).unwrap(), b"bot-token");
+        assert!(!requests[1].contains("bot-token"));
+    }
+
     #[test]
     fn base64_and_paths_are_encoded() {
         for (bytes, text) in [
@@ -753,6 +838,7 @@ mod tests {
             ("foob", "Zm9vYg=="),
         ] {
             assert_eq!(super::base64(bytes.as_bytes()), text);
+            assert_eq!(super::unbase64(text).unwrap(), bytes.as_bytes());
         }
         assert_eq!(super::path_parts("ann/my bot"), "ann/my%20bot");
         assert_eq!(super::path_parts("release/1.0"), "release/1.0");

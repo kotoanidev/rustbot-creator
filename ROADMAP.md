@@ -146,8 +146,11 @@ layer, before the scope widens.
 - [x] The app's side: connecting with the token in the keyring, linking the project to a
       new or picked repository (kept in the app's data), and "Send"
 
-## Phase 9 — Cloudflare Containers (D-013)
-- [ ] One-click deploy of the export's build as a kept-alive container
+## Phase 9 — Cloudflare Containers (D-013, D-183–D-187)
+- [x] Deploys from GitHub Actions to the user's own account: the workflow, Dockerfile,
+      wrangler settings and keep-alive Worker made at every send, and the secrets sealed
+      into the repository by the app (C-045)
+- [ ] The owner's live check on a real Cloudflare account (Workers Paid)
 
 ---
 

@@ -19,6 +19,8 @@ pub(crate) struct GitHubSection {
     name: Entity<InputState>,
     /// The message of the next commit.
     message: Entity<InputState>,
+    /// A Cloudflare API token, for setting up deploys (D-183).
+    cloudflare: Entity<InputState>,
     private: bool,
 }
 
@@ -34,10 +36,16 @@ impl GitHubSection {
         let name = cx.new(|cx| InputState::new(window, cx).default_value(package));
         let message =
             cx.new(|cx| InputState::new(window, cx).placeholder(t("github-message-default")));
+        let cloudflare = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder(t("cloudflare-token-placeholder"))
+        });
         Self {
             state,
             name,
             message,
+            cloudflare,
             private: true,
         }
     }
@@ -153,6 +161,57 @@ impl GitHubSection {
                             })),
                     ),
             )
+            .child(self.cloudflare_part(link, busy, cx))
+    }
+
+    /// "Cloudflare": deploys from GitHub Actions to the user's own account (D-183).
+    fn cloudflare_part(
+        &self,
+        link: &crate::github::Link,
+        busy: bool,
+        cx: &Context<'_, Self>,
+    ) -> gpui_kit::Div {
+        let part = v_flex()
+            .gap(px(6.))
+            .pt(px(4.))
+            .child(div().text_xs().child(t("cloudflare-section")));
+        if !link.cloudflare {
+            return part
+                .child(hint(t("cloudflare-about"), cx))
+                .child(Input::new(&self.cloudflare).small())
+                .child(
+                    Button::new("cloudflare-set-up")
+                        .label(t("cloudflare-set-up"))
+                        .disabled(busy)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let token = this.cloudflare.read(cx).value().to_string();
+                            crate::github::set_up_cloudflare(&this.state, token, window, cx);
+                            this.cloudflare
+                                .update(cx, |input, cx| input.set_value("", window, cx));
+                        })),
+                );
+        }
+        let runs = format!("{}/actions", link.repository.html_url);
+        part.child(hint(t("cloudflare-on"), cx)).child(
+            h_flex()
+                .gap(px(8.))
+                .child(
+                    Button::new("cloudflare-runs")
+                        .ghost()
+                        .xsmall()
+                        .label(t("cloudflare-runs"))
+                        .on_click(move |_, _, cx| cx.open_url(&runs)),
+                )
+                .child(
+                    Button::new("cloudflare-stop")
+                        .ghost()
+                        .xsmall()
+                        .label(t("cloudflare-stop"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            crate::github::stop_cloudflare(&this.state, cx);
+                        })),
+                ),
+        )
     }
 
     /// Not linked: create a repository, or pick one of the user's.

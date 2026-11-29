@@ -52,7 +52,8 @@ The local quality gate before every code commit is `fmt` → `clippy` → `test`
 ## Architecture (decided; mostly still to be built)
 
 The pipeline below is the vertical slice (D-031). The crates exist from D-036, and later
-phases add `rustbot-cloudflare`, `rustbot-plugin-host` and `rustbot-plugin-sdk`.
+phases add `rustbot-plugin-host` and `rustbot-plugin-sdk`. Cloudflare deploys run in
+GitHub Actions (D-183), so there is no `rustbot-cloudflare` crate.
 
 ```
 bot project folder (D-019, D-040)
