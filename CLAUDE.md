@@ -51,8 +51,7 @@ The local quality gate before every code commit is `fmt` → `clippy` → `test`
 ## Architecture (decided; mostly still to be built)
 
 The pipeline below is the vertical slice (D-031). The crates exist from D-036, and later
-phases add `rustbot-github`, `rustbot-cloudflare`, `rustbot-plugin-host` and
-`rustbot-plugin-sdk`.
+phases add `rustbot-cloudflare`, `rustbot-plugin-host` and `rustbot-plugin-sdk`.
 
 ```
 bot project folder (D-019, D-040)
@@ -68,6 +67,7 @@ rustbot-runner     runs the bot as a child process, streams logs; later a system
         │          service (D-022)
 rustbot-creator    the gpui-kit app: VS Code-like dock (D-044), node-graph canvas (D-042)
 rustbot-secrets    bot/GitHub/Cloudflare tokens in the OS keyring (D-020)
+rustbot-github     GitHub device flow sign-in, and commits through the REST API (D-179)
 ```
 
 Invariants that span crates:

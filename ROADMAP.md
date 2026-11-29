@@ -140,7 +140,7 @@ layer, before the scope widens.
       C-043)
 
 ## Phase 8 — GitHub (D-021, D-179–D-182)
-- [ ] `rustbot-github`: device flow sign-in (OAuth App `Ov23liQbIFt9vqboIA0x`, scope
+- [x] `rustbot-github`: device flow sign-in (OAuth App `Ov23liQbIFt9vqboIA0x`, scope
       `repo`), the user's repositories, creating one, and a commit through the Git Data
       API that never overwrites commits the app did not send
 - [ ] The app's side: connecting with the token in the keyring, linking the project to a

@@ -353,14 +353,17 @@ Phase 4 (advanced mode) started 2026-11-24, planned in D-175–D-178:
 Phase 8 (GitHub) started 2026-11-24, planned in D-179–D-182: commits through the REST
 API (no git needed), the `repo` scope, a new or picked repository, sending that refuses
 to overwrite commits the app did not send, and the link kept in the app's data.
-- **Next, step 1:** the `rustbot-github` crate. It needs the device flow (start, then
-  poll with `slow_down`), the user, their repositories, and creating one with
-  `auto_init`. It also needs `push`: read the branch head, refuse when it is not the
-  last commit sent, build the whole tree with inline UTF-8 contents (a blob for
-  anything else), skip when the tree is unchanged, make the commit, then move the
-  branch with `force: false`. Test it against a TcpListener stand-in, as `cloud.rs`
-  is.
-- Step 2: the app's side. Connect and Disconnect (token in the keyring) and a GitHub
+- Step 1 is ✅ done: the `rustbot-github` crate. It has the device flow
+  (`start_sign_in`, then `poll_sign_in` with `slow_down`), `user`, `repositories`
+  (those the token can push to, recently changed first, up to 300) and
+  `create_repository` (with `auto_init`). `head` reads the branch, and `send` makes one
+  commit: it refuses when the branch is not at the commit sent last. It builds the
+  whole tree with inline UTF-8 contents and a base64 blob for anything else, and
+  reports `Unchanged` when the tree is the same. It makes the commit and moves the
+  branch with `force: false`, so a commit sent from elsewhere meanwhile is never lost.
+  An empty repository first gets `.gitignore` through the contents API. All of it is
+  tested against a TcpListener stand-in, but not yet against the real GitHub.
+- **Next, step 2:** the app's side. Connect and Disconnect (token in the keyring) and a GitHub
   section in the side bar (create, or pick from the list, then "Send" with a message).
   The link and the last commit sent live in the project's data folder. Only the
   project's own parts are sent: `project.toml`, `.gitignore`, `graphs/`, `generated/`
