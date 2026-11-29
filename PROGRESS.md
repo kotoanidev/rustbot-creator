@@ -419,23 +419,38 @@ Phase 11 (WASM plugins) was planned 2026-11-29 (D-188–D-193):
 
   Its tests build the example and `tests/hostile` (both with `--locked`) into
   `target/tmp/plugins`.
-- **Next, step 3:** plugin nodes in the registry and in code generation.
-  - Register each plugin's `nodes` in the `Registry` that the app builds.
-  - Hand `rustbot-codegen` a way to ask for a node's code that does not make it
-    depend on wasmtime: a trait the app implements over `Host`.
-  - Codegen turns each prop into a Rust expression, as for "Custom code" (text →
-    `self.template`, number → `self.number`, bool, choice as a `&str`).
-  - It then parses the plugin's answer as a `TokenStream`, refusing it if it does not
-    parse. It emits `match (<code>).await { Ok(v) => then, Err(error) => log + error }`,
-    like `custom_code`. The variable is bound as `<id>_<name>`, and
-    `code_result`-like scope code makes `{<id>.<name>}` usable after it.
-  - The plugin's crates go into `generated/Cargo.toml` as `name = { version =
-    "=<v>", features = [...] }`, only when a graph uses one of its nodes. They are
-    refused when they collide with the bot's own dependencies.
-  - The project records no plugins (D-194). A graph node whose type is unknown and
-    not `core.` gets a Problem that names the plugin, i.e. the part before the `.`.
+- Step 3 is ✅ done (D-194, D-195). In `rustbot-codegen`:
+  - `generate_with(project, registry, &dyn Plugins)` asks the `Plugins` trait for a
+    plugin node's code and crates; `generate` is `generate_with` with `NoPlugins`;
+  - a plugin node's props become `prop_<name>` locals, and its future runs like
+    "Custom code", with the "error" branch;
+  - what it gives is `plugin_<id>_<name>`, readable as `{<id>.<name>}` in later
+    templates;
+  - the crates of used plugin nodes go into `generated/Cargo.toml` as plain caret
+    requirements (D-195), and into `Output::crates` for `export_manifest`;
+  - a crate the bot has already, or two different asks for one crate, is a
+    `CrateClash`.
 
-  Step 4, the app, follows in ROADMAP phase 11.
+  The ignored `generated_bot_compiles` builds the example plugin's nodes, with
+  `fastrand`, against real djs-rs under `clippy -D warnings`, and it passes.
+- **Next, step 4: the app.**
+  - A `plugins` module:
+    - on start, load each `<data dir>/plugins/*.wasm` with one `Host`;
+    - register its `nodes` in `state.registry`;
+    - add its Fluent `texts` for the current language, keeping only keys
+      `node-<id>-…` and `prop-<id>-…`;
+    - implement `rustbot_codegen::Plugins` over it.
+  - Switch every `rustbot_codegen::generate(&state.project, &state.registry)` in the app
+    to `generate_with(…, &state.plugins)`: run, publish, host, github, the code and
+    project tree panels, and lsp.
+  - Settings get a "Plugins" section:
+    - the list, with name, version, node count and crates;
+    - "Install from file…", which warns that the plugin's code goes into the bots and
+      lists its crates, then copies the file to `plugins/<id>.wasm`;
+    - "Remove".
+  - Problems (D-194): an `UnknownNodeType` that is not `core.` names its plugin, the
+    part before the `.`.
+  - All new text goes in en and pl Fluent.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

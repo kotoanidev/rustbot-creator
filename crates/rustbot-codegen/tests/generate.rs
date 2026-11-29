@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use proc_macro2::{TokenStream, TokenTree};
-use rustbot_codegen::{Error, generate, write};
+use rustbot_codegen::{Crate, Error, Plugins, generate, generate_with, write};
 use rustbot_core::{Graph, GraphFile, GraphKind, Layout, Manifest, Project, Registry};
 
 /// A `/<name>` command replying `content`.
@@ -800,6 +800,113 @@ fn custom_code() -> Vec<GraphFile> {
     ]
 }
 
+/// The example plugin's nodes, as `rustbot-plugin-host` reads them (D-189).
+fn plugin_registry() -> Registry {
+    let mut registry = Registry::with_core();
+    let action = |id: &str, prop: serde_json::Value, gives: &str| {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "category": "action",
+            "pins": [
+                { "name": "run", "direction": "in", "kind": "flow" },
+                { "name": "then", "direction": "out", "kind": "flow" },
+                { "name": "error", "direction": "out", "kind": "flow" } ],
+            "props": [prop],
+            "provides": [{ "name": id, "ty": gives }],
+            "intents": []
+        }))
+        .unwrap()
+    };
+    let text = serde_json::json!({ "name": "text", "kind": { "text": { "templates": true } }, "required": true });
+    let sides = serde_json::json!({ "name": "sides", "kind": { "number": { "max": 1000 } }, "required": true });
+    registry
+        .register(action("example.shout", text, "text"))
+        .unwrap();
+    registry
+        .register(action("example.roll", sides, "number"))
+        .unwrap();
+    registry
+}
+
+/// The example plugin's code, as `examples/plugins/example` makes it.
+struct Example;
+
+impl Plugins for Example {
+    fn code(&self, kind: &str, props: &[(String, String)]) -> Option<Result<String, String>> {
+        let prop = |name: &str| {
+            props
+                .iter()
+                .find(|(p, _)| p == name)
+                .map(|(_, v)| v.clone())
+        };
+        Some(match kind {
+            "example.shout" => Ok(format!(
+                "async {{ Ok::<String, djs_rs::HandlerError>(({}).to_string().to_uppercase()) }}",
+                prop("text")?
+            )),
+            "example.roll" => Ok(format!(
+                "async {{ let sides = ({}).max(1.0) as u32; \
+                 Ok::<f64, djs_rs::HandlerError>(f64::from(fastrand::u32(1..=sides))) }}",
+                prop("sides")?
+            )),
+            "example.refuse" => Err("no".to_owned()),
+            "example.broken" => Ok("async { (".to_owned()),
+            _ => return None,
+        })
+    }
+
+    fn crates(&self, kind: &str) -> Vec<Crate> {
+        (kind == "example.roll")
+            .then(|| Crate {
+                name: "fastrand".to_owned(),
+                version: "2.3.0".to_owned(),
+                features: Vec::new(),
+            })
+            .into_iter()
+            .collect()
+    }
+}
+
+/// `/shout` and `/roll` with the example plugin's nodes: one with an "error" branch, one
+/// whose result goes into a number field.
+fn plugin_graphs() -> Vec<GraphFile> {
+    vec![
+        command_graph(
+            "shout",
+            serde_json::json!({
+                "schema": 1,
+                "nodes": {
+                    "n1": { "type": "core.slash_command", "props": { "name": "shout", "description": "Shouts" } },
+                    "n2": { "type": "example.shout", "props": { "text": "hello {user.name}" } },
+                    "n3": { "type": "core.reply", "props": { "content": "{example.shout}!" } },
+                    "n4": { "type": "core.reply", "props": { "content": "Could not shout" } }
+                },
+                "edges": [
+                    { "from": "n1.then", "to": "n2.run" },
+                    { "from": "n2.then", "to": "n3.run" },
+                    { "from": "n2.error", "to": "n4.run" }
+                ]
+            }),
+        ),
+        command_graph(
+            "roll",
+            serde_json::json!({
+                "schema": 1,
+                "nodes": {
+                    "n1": { "type": "core.slash_command", "props": { "name": "roll", "description": "Rolls" } },
+                    "n2": { "type": "example.roll", "props": { "sides": "6" } },
+                    "n3": { "type": "example.roll", "props": { "sides": "{example.roll}" } },
+                    "n4": { "type": "core.reply", "props": { "content": "You rolled {example.roll}" } }
+                },
+                "edges": [
+                    { "from": "n1.then", "to": "n2.run" },
+                    { "from": "n2.then", "to": "n3.run" },
+                    { "from": "n3.then", "to": "n4.run" }
+                ]
+            }),
+        ),
+    ]
+}
+
 /// `src/lib.rs` with the stubs "Create function" makes for `graphs` (D-176).
 fn user_code(graphs: &[GraphFile]) -> String {
     let mut code = String::new();
@@ -1001,8 +1108,97 @@ fn custom_code_snapshot() {
 }
 
 #[test]
+fn plugin_nodes_run_the_plugin_s_code_with_its_crates() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = project(dir.path(), Manifest::new("Bot"), &plugin_graphs());
+    let output = generate_with(&p, &plugin_registry(), &Example).unwrap();
+    insta::assert_snapshot!(
+        "plugin_shout",
+        &output.files[Path::new("generated/src/commands/shout.rs")]
+    );
+    insta::assert_snapshot!(
+        "plugin_roll",
+        &output.files[Path::new("generated/src/commands/roll.rs")]
+    );
+    let cargo: toml::Table = output.files[Path::new("generated/Cargo.toml")]
+        .parse()
+        .unwrap();
+    assert_eq!(
+        cargo["dependencies"]["fastrand"]["version"].as_str(),
+        Some("2.3.0")
+    );
+    let export: toml::Table = rustbot_codegen::export_manifest(&p.manifest, &output.crates)
+        .parse()
+        .unwrap();
+    assert!(export["dependencies"].get("fastrand").is_some());
+
+    // Only a bot that uses the node gets its crate.
+    let shout = project(
+        &dir.path().join("shout"),
+        Manifest::new("Bot"),
+        &plugin_graphs()[..1],
+    );
+    let output = generate_with(&shout, &plugin_registry(), &Example).unwrap();
+    assert_eq!(output.crates, Vec::new());
+    assert!(!output.files[Path::new("generated/Cargo.toml")].contains("fastrand"));
+
+    // Without the plugin, its nodes cannot be generated.
+    let error = generate(&p, &plugin_registry()).unwrap_err();
+    assert!(matches!(error, Error::NoCodegen { .. }), "{error}");
+}
+
+#[test]
+fn a_plugin_that_refuses_a_node_or_clashes_is_reported() {
+    /// A plugin that wants the bot's own tokio, in another version.
+    struct Tokio;
+    impl Plugins for Tokio {
+        fn code(&self, kind: &str, props: &[(String, String)]) -> Option<Result<String, String>> {
+            Example.code(kind, props)
+        }
+        fn crates(&self, _: &str) -> Vec<Crate> {
+            vec![Crate {
+                name: "tokio".to_owned(),
+                version: "1.0.0".to_owned(),
+                features: Vec::new(),
+            }]
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut registry = plugin_registry();
+    for (id, json) in [("example.refuse", "refuse"), ("example.broken", "broken")] {
+        let mut node_type = registry.get("example.shout").unwrap().clone();
+        node_type.id = id.to_owned();
+        node_type.provides.clear();
+        registry.register(node_type).unwrap();
+        let graph = command_graph(
+            json,
+            serde_json::json!({
+                "schema": 1,
+                "nodes": {
+                    "n1": { "type": "core.slash_command", "props": { "name": json, "description": "Fails" } },
+                    "n2": { "type": id, "props": { "text": "x" } }
+                },
+                "edges": [ { "from": "n1.then", "to": "n2.run" } ]
+            }),
+        );
+        let p = project(&dir.path().join(json), Manifest::new("Bot"), &[graph]);
+        let error = generate_with(&p, &registry, &Example).unwrap_err();
+        assert!(matches!(error, Error::Plugin { .. }), "{error}");
+    }
+
+    let p = project(
+        &dir.path().join("roll"),
+        Manifest::new("Bot"),
+        &plugin_graphs(),
+    );
+    let error = generate_with(&p, &plugin_registry(), &Tokio).unwrap_err();
+    assert!(matches!(error, Error::CrateClash(_)), "{error}");
+}
+
+#[test]
 fn an_export_s_manifest_builds_generated_beside_the_user_s_code() {
-    let manifest = rustbot_codegen::export_manifest(&Manifest::new("Ping Bot"));
+    let manifest = rustbot_codegen::export_manifest(&Manifest::new("Ping Bot"), &[]);
     let parsed: toml::Table = manifest.parse().unwrap();
     let package = parsed["package"].as_table().unwrap();
     assert_eq!(package["autobins"].as_bool(), Some(false));
@@ -1452,8 +1648,10 @@ fn generated_bot_compiles() {
     graphs.extend(custom_code());
     let mut manifest = Manifest::new("Ping Bot");
     manifest.memory = memory();
+    graphs.extend(plugin_graphs());
     let p = project(dir.path(), manifest, &graphs);
-    write(&p, &generate(&p, &Registry::with_core()).unwrap()).unwrap();
+    let output = generate_with(&p, &plugin_registry(), &Example).unwrap();
+    write(&p, &output).unwrap();
     // The user's code: the stubs "Create function" makes, as the generated calls need.
     fs::create_dir_all(dir.path().join("src")).unwrap();
     fs::write(dir.path().join("src/lib.rs"), user_code(&custom_code())).unwrap();
@@ -1478,7 +1676,7 @@ fn generated_bot_compiles() {
     copy_dir(&dir.path().join("src"), &export.join("src"));
     fs::write(
         export.join("Cargo.toml"),
-        rustbot_codegen::export_manifest(&p.manifest),
+        rustbot_codegen::export_manifest(&p.manifest, &output.crates),
     )
     .unwrap();
     let status = std::process::Command::new(env!("CARGO"))

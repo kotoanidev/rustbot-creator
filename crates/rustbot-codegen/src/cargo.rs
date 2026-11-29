@@ -1,8 +1,12 @@
 //! `generated/Cargo.toml` (D-059), serialized rather than formatted, so values from
 //! `project.toml` cannot inject TOML.
 
+use std::collections::BTreeMap;
+
 use rustbot_core::Manifest;
 use serde::Serialize;
+
+use crate::Crate;
 
 #[derive(Serialize)]
 struct CargoToml<'a> {
@@ -57,6 +61,9 @@ struct Dependencies<'a> {
     /// For the bot's memory (D-105); djs-rs brings it anyway.
     #[serde(skip_serializing_if = "Option::is_none")]
     serde_json: Option<Dependency<'a>>,
+    /// The crates plugin nodes need (D-191).
+    #[serde(flatten)]
+    plugins: BTreeMap<&'a str, Dependency<'a>>,
 }
 
 #[derive(Serialize)]
@@ -68,7 +75,7 @@ struct Dependency<'a> {
 
 /// `generated/Cargo.toml`, or with `export`, the `Cargo.toml` at an export's root, which
 /// builds `generated/src/main.rs` beside the user's `src/` (D-175).
-pub(crate) fn manifest(manifest: &Manifest, export: bool) -> String {
+pub(crate) fn manifest(manifest: &Manifest, export: bool, crates: &[Crate]) -> String {
     let tokio = ["macros", "rt-multi-thread", "signal"].map(String::from);
     let tracing = ["env-filter".to_owned()];
     let cargo = CargoToml {
@@ -112,6 +119,16 @@ pub(crate) fn manifest(manifest: &Manifest, export: bool) -> String {
                 version: "1".to_owned(),
                 features: &[],
             }),
+            plugins: crates
+                .iter()
+                .map(|c| {
+                    let dependency = Dependency {
+                        version: c.version.clone(),
+                        features: &c.features,
+                    };
+                    (c.name.as_str(), dependency)
+                })
+                .collect(),
         },
     };
     let body = toml::to_string(&cargo).expect("the bot's manifest always serializes to TOML");

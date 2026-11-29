@@ -158,8 +158,8 @@ layer, before the scope widens.
 - [x] The WIT world and `rustbot-plugin-sdk` (wit-bindgen), with an example plugin
 - [x] `rustbot-plugin-host`: wasmtime and WASI with no grants; a plugin describes its
       nodes and generates their code (C-046)
-- [ ] Plugin nodes in the registry and in code generation, with their crates.io
-      dependencies only when used
+- [x] Plugin nodes in the registry and in code generation, with their crates.io
+      dependencies only when used (D-194, D-195)
 - [ ] The app: "Install from file…" in Settings with the warning, the plugins list, and
       the plugins' English and Polish texts
 

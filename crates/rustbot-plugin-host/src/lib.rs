@@ -54,7 +54,7 @@ pub enum Error {
 pub struct Crate {
     /// Its name on crates.io.
     pub name: String,
-    /// The exact version, pinned as `=<version>`.
+    /// The lowest version it needs, a full semver version (D-195).
     pub version: String,
     /// The features it is used with.
     pub features: Vec<String>,
@@ -271,7 +271,7 @@ fn check(about: &types::About) -> Result<(Vec<NodeType>, Vec<Crate>), Error> {
         }
         if !is_version(&dependency.version) {
             return invalid(format!(
-                "{name} {:?} is not an exact version",
+                "{name} {:?} is not a full version",
                 dependency.version
             ));
         }
@@ -371,7 +371,7 @@ fn is_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-/// An exact semver version, e.g. `2.3.0` or `1.0.0-beta.1`.
+/// A full semver version, e.g. `2.3.0` or `1.0.0-beta.1`.
 fn is_version(version: &str) -> bool {
     let core = version.split(['-', '+']).next().unwrap_or_default();
     let parts: Vec<&str> = core.split('.').collect();
@@ -473,7 +473,7 @@ mod tests {
     }
 
     #[test]
-    fn versions_are_exact() {
+    fn versions_are_full() {
         for good in ["2.3.0", "1.0.0-beta.1", "0.1.0+build.5"] {
             assert!(super::is_version(good), "{good}");
         }

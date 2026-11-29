@@ -1676,7 +1676,7 @@ alternatives that were considered, and why.
   checked on both sides.
 - **Alternatives:** core modules passing JSON through memory; Extism.
 
-### D-191 — A plugin node may add crates.io dependencies to the bot
+### D-191 — A plugin node may add crates.io dependencies to the bot (amended by D-195)
 - **Date:** 2026-11-29 · **Decided by:** Owner
 - **Decision:** A plugin declares the crates its nodes need, from crates.io only and with
   pinned versions. They are shown when the plugin is installed. They go into
@@ -1709,6 +1709,17 @@ alternatives that were considered, and why.
   the diff of `generated/`.
 - **Alternatives:** a `[plugins]` table in `project.toml` with each plugin's version,
   so Problems could also warn about another installed version.
+
+### D-195 — A plugin's crate version is the lowest it needs, and Cargo.lock pins it
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** This amends D-191. A plugin states a crate's lowest version, e.g.
+  `2.3.0`, and the bot asks for it as `fastrand = "2.3.0"`, i.e. at least 2.3.0 and
+  below 3. The version actually built is pinned by `generated/Cargo.lock`, which is
+  committed and used with `--locked`. Exact pins broke as soon as djs-rs itself needed a
+  newer 2.x of the same crate, since Cargo builds one 2.x per bot: the generated bot
+  with the example plugin failed on `fastrand =2.3.0` against djs-rs's `^2.5`.
+- **Alternatives:** exact pins as D-191 had them, which usually break when djs-rs is
+  updated.
 
 ---
 
@@ -2494,9 +2505,9 @@ alternatives that were considered, and why.
     - Its props are text, numbers, switches or choices.
     - It gives at most one variable, a text or number named `<id>.<name>`.
     - Its intents are upper-case names, and it asks for no permission (yet).
-  - **Crates (D-191)** need a crates.io name, an exact semver version and plain
-    feature names, so nothing a plugin says can reach outside its line of
-    `generated/Cargo.toml`.
+  - **Crates (D-191, D-195)** need a crates.io name, a full semver version (the lowest
+    one) and plain feature names, so nothing a plugin says can reach outside its line
+    of `generated/Cargo.toml`.
   - **Code** from `generate` is at most 1 MiB.
   - **Tests:** the host's tests build the example and a hostile plugin. The hostile one
     tries to read, write, connect, read the environment, loop, take 1 GiB and sleep

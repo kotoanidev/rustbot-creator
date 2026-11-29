@@ -43,6 +43,45 @@ const INTENTS: &[&str] = &[
     "DIRECT_MESSAGE_POLLS",
 ];
 
+/// The code of the node types plugins add (D-189). The app answers it through
+/// `rustbot-plugin-host`, so code generation does not depend on wasmtime.
+pub trait Plugins {
+    /// The Rust expression that runs a node of `kind`: a future whose output is
+    /// `Result<T, djs_rs::HandlerError>`, with `T` from the variable the node gives.
+    /// `props` names each prop's local, e.g. `("text", "prop_text")`. `None` when no
+    /// plugin has the node type, and an error when its plugin refuses the node.
+    fn code(&self, kind: &str, props: &[(String, String)]) -> Option<Result<String, String>>;
+
+    /// The crates.io crates a bot that uses a node of `kind` needs (D-191).
+    fn crates(&self, kind: &str) -> Vec<Crate>;
+}
+
+/// No plugins: only the built-in nodes have code.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoPlugins;
+
+impl Plugins for NoPlugins {
+    fn code(&self, _: &str, _: &[(String, String)]) -> Option<Result<String, String>> {
+        None
+    }
+
+    fn crates(&self, _: &str) -> Vec<Crate> {
+        Vec::new()
+    }
+}
+
+/// A crates.io crate a plugin node needs (D-191). The bot asks for `version` or a later
+/// compatible one, and its Cargo.lock pins the one built (D-195).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Crate {
+    /// Its name on crates.io.
+    pub name: String,
+    /// The lowest version it needs.
+    pub version: String,
+    /// The features it is used with.
+    pub features: Vec<String>,
+}
+
 /// Why a project cannot be generated.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -78,6 +117,21 @@ pub enum Error {
     /// Two graphs would become the same Rust module.
     #[error("graphs {0:?} and {1:?} would become the same Rust module")]
     NameClash(String, String),
+    /// A plugin refused a node, or gave code that is not Rust.
+    #[error("{graph}: node {node} of type {kind:?}: {message}")]
+    Plugin {
+        /// The graph's file name.
+        graph: String,
+        /// The node.
+        node: NodeId,
+        /// Its type.
+        kind: String,
+        /// What the plugin said, or what is wrong with its code.
+        message: String,
+    },
+    /// Plugins ask for a crate in two ways, or for one the bot has already.
+    #[error("plugins need the crate {0:?} in a way the bot cannot have it")]
+    CrateClash(String),
 }
 
 /// The generated files, by path relative to the project folder.
@@ -85,15 +139,30 @@ pub enum Error {
 pub struct Output {
     /// Each file's contents.
     pub files: BTreeMap<PathBuf, String>,
+    /// The plugins' crates the bot uses, which an export's manifest needs too.
+    pub crates: Vec<Crate>,
 }
 
-/// Generates `generated/` for `project`.
+/// Generates `generated/` for `project`, with only the built-in nodes.
+///
+/// # Errors
+/// As [`generate_with`]; a plugin node has no generator here.
+pub fn generate(project: &Project, registry: &Registry) -> Result<Output, Error> {
+    generate_with(project, registry, &NoPlugins)
+}
+
+/// Generates `generated/` for `project`, asking `plugins` for their nodes' code.
 ///
 /// # Errors
 /// A graph with problems or without a generator for one of its nodes, a loop in a flow, an
-/// unknown intent, or two graphs that map to one module.
+/// unknown intent, two graphs that map to one module, a plugin that refuses a node, or
+/// plugin crates that clash.
 #[allow(clippy::too_many_lines)] // one pass over the project, file by file
-pub fn generate(project: &Project, registry: &Registry) -> Result<Output, Error> {
+pub fn generate_with(
+    project: &Project,
+    registry: &Registry,
+    plugins: &dyn Plugins,
+) -> Result<Output, Error> {
     // Graphs are checked against this project's memory, whatever the caller's registry has.
     let mut registry = registry.clone();
     registry.set_memory(project.manifest.memory.clone());
@@ -142,6 +211,7 @@ pub fn generate(project: &Project, registry: &Registry) -> Result<Output, Error>
     if let Some(unknown) = intents.iter().find(|i| !INTENTS.contains(i)) {
         return Err(Error::UnknownIntent((*unknown).to_owned()));
     }
+    let crates = plugin_crates(project, registry, plugins)?;
 
     // The user's own code, from the project's `src/` (D-175).
     let user_mod = has_code.then(|| {
@@ -154,7 +224,7 @@ pub fn generate(project: &Project, registry: &Registry) -> Result<Output, Error>
     let src = Path::new("generated/src");
     output.files.insert(
         "generated/Cargo.toml".into(),
-        cargo::manifest(&project.manifest, false),
+        cargo::manifest(&project.manifest, false, &crates),
     );
     // A hand build of an export uses the same Rust as the app (D-062).
     output.files.insert(
@@ -184,7 +254,7 @@ pub fn generate(project: &Project, registry: &Registry) -> Result<Output, Error>
         .insert(src.join("settings.rs"), rust(&settings_rs()));
     let mut modules = Vec::new();
     for (module, file) in &commands {
-        let code = command::module(file, registry)?;
+        let code = command::module(file, registry, plugins)?;
         output
             .files
             .insert(src.join(format!("commands/{module}.rs")), rust(&code));
@@ -210,7 +280,7 @@ pub fn generate(project: &Project, registry: &Registry) -> Result<Output, Error>
                 kind: node.kind.clone(),
             });
         };
-        let code = event::module(file, trigger, kind, registry.memory())?;
+        let code = event::module(file, trigger, kind, registry, plugins)?;
         output
             .files
             .insert(src.join(format!("events/{module}.rs")), rust(&code));
@@ -221,7 +291,45 @@ pub fn generate(project: &Project, registry: &Registry) -> Result<Output, Error>
             .files
             .insert(src.join("events/mod.rs"), rust(&event::mod_rs(&modules)));
     }
+    output.crates = crates;
     Ok(output)
+}
+
+/// The crates of the plugin nodes `project` uses, once each and sorted by name.
+fn plugin_crates(
+    project: &Project,
+    registry: &Registry,
+    plugins: &dyn Plugins,
+) -> Result<Vec<Crate>, Error> {
+    // The bot's own dependencies; crates.io treats `-` and `_` alike.
+    const OWN: [&str; 4] = ["djs-rs", "tokio", "tracing-subscriber", "serde-json"];
+    let kinds: BTreeSet<&str> = project
+        .graphs
+        .iter()
+        .flat_map(|file| file.graph.nodes.values())
+        .map(|node| node.kind.as_str())
+        .filter(|kind| !kind.starts_with("core.") && registry.get(kind).is_some())
+        .collect();
+    let mut crates: BTreeMap<String, Crate> = BTreeMap::new();
+    for kind in kinds {
+        for dependency in plugins.crates(kind) {
+            let key = dependency.name.replace('_', "-");
+            if OWN.contains(&key.as_str()) {
+                return Err(Error::CrateClash(dependency.name));
+            }
+            // shortcut: two plugins asking for one crate differently clash; take the
+            // higher version and both feature lists if that turns out to be common.
+            match crates.get(&key) {
+                Some(other) if *other != dependency => {
+                    return Err(Error::CrateClash(dependency.name));
+                }
+                _ => {
+                    crates.insert(key, dependency);
+                }
+            }
+        }
+    }
+    Ok(crates.into_values().collect())
 }
 
 /// Writes `output` into the project. `generated/` belongs to the generator: every other file
@@ -298,9 +406,10 @@ fn login() -> TokenStream {
 
 /// The `Cargo.toml` at the root of a source export or a Cloud deploy, which has
 /// `generated/` and the user's `src/` side by side, as the project does (D-175).
+/// `crates` are the plugins' crates, [`Output::crates`].
 #[must_use]
-pub fn export_manifest(manifest: &rustbot_core::Manifest) -> String {
-    cargo::manifest(manifest, true)
+pub fn export_manifest(manifest: &rustbot_core::Manifest, crates: &[Crate]) -> String {
+    cargo::manifest(manifest, true, crates)
 }
 
 /// The function a "Custom code" node calls, as a stub to add to the user's `src/lib.rs`

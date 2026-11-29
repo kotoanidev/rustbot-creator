@@ -7,7 +7,8 @@ interface types {
     /// A crates.io crate that a bot gets when it uses one of the plugin's nodes (D-191).
     record crate-dependency {
         name: string,
-        /// The exact version, e.g. `2.3.0`. The bot pins it as `=2.3.0`.
+        /// The lowest version it needs, e.g. `2.3.0`. The bot asks for `2.3.0`, so any
+        /// 2.x from it on, and its Cargo.lock pins the one built (D-195).
         version: string,
         features: list<string>,
     }

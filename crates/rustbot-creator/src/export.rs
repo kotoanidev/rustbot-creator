@@ -212,6 +212,7 @@ pub(crate) fn source_files(
     output: rustbot_codegen::Output,
 ) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut files = BTreeMap::new();
+    let manifest = rustbot_codegen::export_manifest(&project.manifest, &output.crates);
     for (path, text) in output.files {
         let Ok(path) = path.strip_prefix("generated") else {
             continue;
@@ -227,10 +228,7 @@ pub(crate) fn source_files(
         };
         files.insert(path, text.into_bytes());
     }
-    files.insert(
-        "Cargo.toml".into(),
-        rustbot_codegen::export_manifest(&project.manifest).into_bytes(),
-    );
+    files.insert("Cargo.toml".into(), manifest.into_bytes());
     files.extend(user_code(&project.root.join("src")));
     // The versions the bot was built and tried with. Only a plain file: a project from
     // elsewhere could link it to a secret.

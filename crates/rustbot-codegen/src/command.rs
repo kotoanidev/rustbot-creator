@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use rustbot_core::registry::{
-    Button, ButtonStyle, CodeInput, CommandOption, DataType, FormField, MenuOption, click_items,
-    is_id, waits_for_click,
+    Button, ButtonStyle, CodeInput, CommandOption, DataType, FormField, MenuOption, PropKind,
+    click_items, is_id, waits_for_click,
 };
 use rustbot_core::template::{self, Segment};
 use rustbot_core::{
@@ -18,7 +18,11 @@ use crate::Error;
 use crate::event::Event;
 
 /// The module for a validated command graph.
-pub(crate) fn module(file: &GraphFile, registry: &Registry) -> Result<TokenStream, Error> {
+pub(crate) fn module(
+    file: &GraphFile,
+    registry: &Registry,
+    plugins: &dyn crate::Plugins,
+) -> Result<TokenStream, Error> {
     let graph = &file.graph;
     let no_codegen = |id: &NodeId| Error::NoCodegen {
         graph: file.name.clone(),
@@ -65,6 +69,8 @@ pub(crate) fn module(file: &GraphFile, registry: &Registry) -> Result<TokenStrea
         track_last: tracks_last(file),
         reaction: false,
         memory: registry.memory(),
+        registry,
+        plugins,
     };
     let body = code.after(trigger, "then")?;
     let needs_interaction = code.interaction;
@@ -76,7 +82,7 @@ pub(crate) fn module(file: &GraphFile, registry: &Registry) -> Result<TokenStrea
         follow_ups && uses(&body, "replied"),
     );
     let last_sent = last_sent(&body);
-    let (handlers, routes_helpers) = route_handlers(file, registry.memory(), routes)?;
+    let (handlers, routes_helpers) = route_handlers(file, registry, plugins, routes)?;
     helpers.add(routes_helpers);
     let helpers = helpers.code();
     let doc = format!(
@@ -161,7 +167,8 @@ fn route_name(file: &GraphFile, id: &NodeId) -> String {
 /// they need `quiet()`. A click's handler works like a command's, run by the clicker.
 pub(crate) fn route_handlers(
     file: &GraphFile,
-    memory: &[MemoryVar],
+    registry: &Registry,
+    plugins: &dyn crate::Plugins,
     mut routes: Vec<NodeId>,
 ) -> Result<(Vec<TokenStream>, Helpers), Error> {
     let mut done = BTreeSet::new();
@@ -171,7 +178,7 @@ pub(crate) fn route_handlers(
         if !done.insert(id.clone()) {
             continue;
         }
-        let mut body = Body::for_route(file, memory);
+        let mut body = Body::for_route(file, registry, plugins);
         let dispatch = body.dispatch(&id, &quote!(cmd))?;
         let item = (!dispatch.is_empty())
             .then(|| quote!(let item = cmd.args().split(':').next().unwrap_or_default();));
@@ -272,6 +279,10 @@ pub(crate) struct Body<'a> {
     reaction: bool,
     /// The project's memory variables (D-106).
     memory: &'a [MemoryVar],
+    /// The node types, for a plugin node's props.
+    registry: &'a Registry,
+    /// The code of plugin nodes (D-189).
+    plugins: &'a dyn crate::Plugins,
 }
 
 /// What a "Reply" answers, and how.
@@ -355,7 +366,12 @@ pub(crate) fn last_sent(body: &TokenStream) -> Option<TokenStream> {
 
 impl<'a> Body<'a> {
     /// The body of an event graph (D-091).
-    pub(crate) fn for_event(file: &'a GraphFile, event: Event, memory: &'a [MemoryVar]) -> Self {
+    pub(crate) fn for_event(
+        file: &'a GraphFile,
+        event: Event,
+        registry: &'a Registry,
+        plugins: &'a dyn crate::Plugins,
+    ) -> Self {
         Body {
             follow_ups: false,
             file,
@@ -370,13 +386,19 @@ impl<'a> Body<'a> {
             routes: Vec::new(),
             track_last: tracks_last(file),
             reaction: false,
-            memory,
+            memory: registry.memory(),
+            registry,
+            plugins,
         }
     }
 
     /// The body of a click's handler (D-097): like a command's, without options. Every
     /// reply checks `replied`, so the handler can answer the click when none did.
-    fn for_route(file: &'a GraphFile, memory: &'a [MemoryVar]) -> Self {
+    fn for_route(
+        file: &'a GraphFile,
+        registry: &'a Registry,
+        plugins: &'a dyn crate::Plugins,
+    ) -> Self {
         Body {
             follow_ups: true,
             file,
@@ -391,7 +413,9 @@ impl<'a> Body<'a> {
             routes: Vec::new(),
             track_last: tracks_last(file),
             reaction: false,
-            memory,
+            memory: registry.memory(),
+            registry,
+            plugins,
         }
     }
 
@@ -506,13 +530,7 @@ impl<'a> Body<'a> {
             }
             "core.ranking" => (self.ranking(id)?, false),
             "core.custom_code" => self.custom_code(id)?,
-            _ => {
-                return Err(Error::NoCodegen {
-                    graph: self.file.name.clone(),
-                    node: id.clone(),
-                    kind: graph.nodes[id].kind.clone(),
-                });
-            }
+            _ => self.plugin_node(id)?,
         };
         Ok(code)
     }
@@ -1318,6 +1336,99 @@ impl<'a> Body<'a> {
         ))
     }
 
+    /// A node a plugin adds (D-189): its props as `prop_<name>` locals, then the
+    /// plugin's future. What it gives is `plugin_<id>_<name>` for the nodes after it; an
+    /// error goes to "error", or ends the run when nothing is wired there.
+    fn plugin_node(&mut self, id: &NodeId) -> Result<(TokenStream, bool), Error> {
+        let node = &self.file.graph.nodes[id];
+        let kind = node.kind.clone();
+        let failure = |message: String| Error::Plugin {
+            graph: self.file.name.clone(),
+            node: id.clone(),
+            kind: kind.clone(),
+            message,
+        };
+        let no_codegen = Error::NoCodegen {
+            graph: self.file.name.clone(),
+            node: id.clone(),
+            kind: kind.clone(),
+        };
+        let Some(node_type) = self
+            .registry
+            .get(&kind)
+            .filter(|_| !kind.starts_with("core."))
+        else {
+            return Err(no_codegen);
+        };
+        let mut lets = TokenStream::new();
+        let mut props = Vec::new();
+        for prop in &node_type.props {
+            let value = node.props.get(&prop.name);
+            let text = value.and_then(Value::as_str).unwrap_or_default();
+            let expr = match prop.kind {
+                PropKind::Text { templates: true } => self.template(text, false),
+                PropKind::Text { templates: false } | PropKind::Choice(_) => quote!(#text),
+                // An optional number left empty is 0.
+                PropKind::Number { .. } if text.trim().is_empty() => quote!(0.0_f64),
+                PropKind::Number { .. } => self.number(text),
+                PropKind::Bool => {
+                    let on = value.and_then(Value::as_bool).unwrap_or(false);
+                    quote!(#on)
+                }
+                // The plugin host lets plugins have no other props.
+                _ => return Err(no_codegen),
+            };
+            let local = format_ident!("prop_{}", prop.name);
+            lets.extend(quote!(#[allow(unused_variables)] let #local = #expr;));
+            props.push((prop.name.clone(), local.to_string()));
+        }
+        let code = match self.plugins.code(&kind, &props) {
+            None => return Err(no_codegen),
+            Some(code) => code.map_err(&failure)?,
+        };
+        let future: TokenStream = code
+            .parse()
+            .map_err(|e| failure(format!("its code is not Rust: {e}")))?;
+        let call = quote!((#future).await);
+        let result = node_type
+            .provides
+            .first()
+            .map(|variable| plugin_result(&variable.name));
+        let error = self.after(id, "error")?;
+        if error.is_empty() {
+            // The nodes after it are not made yet, so an unread result is allowed.
+            let code = if let Some(result) = &result {
+                quote!(#lets #[allow(unused_variables)] let #result = #call?;)
+            } else {
+                quote!(#lets #call?;)
+            };
+            return Ok((code, true));
+        }
+        let then = self.after(id, "then")?;
+        let value = match &result {
+            Some(result) if uses(&then, &result.to_string()) => quote!(#result),
+            _ => quote!(_),
+        };
+        let log = self.log();
+        Ok((
+            quote! {
+                #lets
+                match #call {
+                    Ok(#value) => { #then }
+                    Err(error) => { #log #error }
+                }
+            },
+            false,
+        ))
+    }
+
+    /// Whether `path` is what a plugin node gives, e.g. `example.shout`.
+    fn is_plugin_variable(&self, path: &str) -> bool {
+        self.registry.iter().any(|node_type| {
+            !node_type.id.starts_with("core.") && node_type.provides.iter().any(|v| v.name == path)
+        })
+    }
+
     /// A "Custom code" input as the Rust value its function takes (D-176).
     fn code_arg(&mut self, input: &CodeInput) -> TokenStream {
         match input.ty {
@@ -1500,6 +1611,9 @@ impl<'a> Body<'a> {
                 local.insert(path.join("."), read);
             } else if let Some(value) = made(&path.join(".")) {
                 local.insert(path.join("."), value);
+            } else if self.is_plugin_variable(&path.join(".")) {
+                let result = plugin_result(&path.join("."));
+                local.insert(path.join("."), quote!(#result));
             }
         }
         template_expr(text, self.options, quiet, &mut self.vars, &local)
@@ -1959,6 +2073,12 @@ fn is_mention(path: &str, options: &[CommandOption]) -> bool {
                 | "created_role.mention"
         ),
     }
+}
+
+/// The local holding what a plugin node gives: `example.shout` → `plugin_example_shout`.
+/// The plugin host allows only lower-case names with `_` around the `.`.
+fn plugin_result(variable: &str) -> proc_macro2::Ident {
+    format_ident!("plugin_{}", variable.replace('.', "_"))
 }
 
 /// A variable read from what a node before made (D-120, D-122): `ranking`, or a field of
