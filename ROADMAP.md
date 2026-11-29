@@ -164,9 +164,16 @@ layer, before the scope widens.
       the plugins' English and Polish texts (C-047)
 - [ ] The owner's live check: install the example plugin and run a bot with its nodes
 
+## Phase 14 — Marketplace (D-196–D-204)
+- [x] The template file format (D-201): reading, checking, and "New project" from it
+- [ ] `market.rs`: the index, downloads only from GitHub with their SHA-256, and
+      installing, updating and removing plugins, templates and themes
+- [ ] The "Marketplace" tab (D-202), from the status bar and the welcome screen
+- [ ] `kotoanidev/rustbot-marketplace` with the index, the authors' guide and CI (D-204)
+
 # Later (order still to be decided)
-- A marketplace of templates, plugins and themes, plugin panels and integrations with
-  capability grants (D-189)
+- Paid marketplace items through RustBot Cloud (D-197); plugin panels and integrations
+  with capability grants (D-189)
 - Other Linux distributions and packages: AUR, openSUSE, tarball (D-009, D-025)
 - Cloudflare Workers (D-013), on djs-rs 0.1.0-alpha.2's `http-interactions` and wasm32
   support ([djs-rs#3](https://github.com/kotoanidev/djs-rs/issues/3), fixed)

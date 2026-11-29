@@ -54,6 +54,11 @@ pub(crate) fn home() -> PathBuf {
         .map_or_else(|| PathBuf::from("/"), |dirs| dirs.home_dir().to_owned())
 }
 
+/// The app's data folder, beside the private Rust: plugins and downloaded templates.
+pub(crate) fn data_dir() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|dirs| dirs.data_local_dir().join("rustbot-creator"))
+}
+
 pub(crate) fn config_dir() -> Option<PathBuf> {
     directories::BaseDirs::new().map(|dirs| dirs.config_dir().join("rustbot-creator"))
 }

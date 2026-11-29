@@ -1721,6 +1721,75 @@ alternatives that were considered, and why.
 - **Alternatives:** exact pins as D-191 had them, which usually break when djs-rs is
   updated.
 
+### D-196 — A marketplace of plugins and templates comes next
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** After phase 13, the next work is the marketplace of D-016: plugins,
+  bot templates and themes installed from within the app. It is planned in detail first
+  (D-043).
+- **Alternatives:** Cloudflare Workers bots; plugin panels and integrations with
+  capability grants; a review and clean-up round.
+
+### D-197 — The first marketplace has free plugins, templates and themes
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** The marketplace starts with free community items: plugins, bot templates
+  and themes, with no accounts and no payments (D-060). Paid items come later, through
+  RustBot Cloud (D-125), the only place an account and a payment may exist.
+- **Alternatives:** plugins only; paid items from the start, through Cloud.
+
+### D-198 — The index is a public GitHub repository, reviewed through pull requests
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** The marketplace is `kotoanidev/rustbot-marketplace`, whose `index.json`
+  lists each item: its kind, id, name, author, version, description, file address and
+  SHA-256. An author adds or updates an item with a pull request, which the owner
+  reviews. There is no server.
+- **Alternatives:** a RustBot Cloud server; any index the user adds.
+
+### D-199 — A downloaded file must have the SHA-256 the index gives
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** The app refuses a file whose SHA-256 is not the one in the reviewed
+  index, so an author cannot swap a file after the review. It uses `sha2`, already
+  approved (D-041). The index is not signed.
+- **Alternatives:** also an ed25519 signature of the index with the owner's key.
+
+### D-200 — The app reaches the index only when the marketplace is opened
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** The index is fetched when the user opens the marketplace tab or clicks
+  "Refresh", and updates of installed items show there. The app does not connect at
+  start (D-060).
+- **Alternatives:** also a daily check at start, after consent in the first-run wizard.
+
+### D-201 — A downloadable template is one JSON file
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** A template from the marketplace is one JSON file. It holds its id,
+  version, English and Polish Fluent texts, its memory variables, and the graphs of its
+  commands and events, as the built-in templates have them (C-028), in one file. It
+  needs no new dependency and is easy to review in a pull request.
+- **Alternatives:** a zip of a template folder, which needs a new dependency and careful
+  unpacking.
+
+### D-202 — The marketplace is its own tab
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** A "Marketplace" tab in the dock's centre, as Settings is, opens from the
+  status bar and the welcome screen. It filters plugins, templates and themes, has a
+  search, and Install, Update and Remove. Downloaded templates show in "New project",
+  and themes in the theme list.
+- **Alternatives:** no tab: "From the marketplace…" in Settings and in "New project".
+
+### D-203 — Item files come only from GitHub
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** An item's file must be on GitHub: a release asset of the author's
+  repository, or a file in the index repository. The app then talks only to GitHub, and
+  authors' own servers never see users' addresses. The SHA-256 of D-199 still applies.
+- **Alternatives:** any `https` address.
+
+### D-204 — Claude creates the index repository
+- **Date:** 2026-11-29 · **Decided by:** Owner
+- **Decision:** Claude creates the public repository `kotoanidev/rustbot-marketplace`
+  with `gh`, under `MIT OR Apache-2.0`. It gets a README, a guide for authors,
+  `index.json` with the example plugin, and CI that checks every entry's address, size
+  and SHA-256 on each pull request.
+- **Alternatives:** the owner creates it from files Claude prepares; another name.
+
 ---
 
 ## Defaults chosen by Claude (reviewable)

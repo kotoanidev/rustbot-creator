@@ -450,8 +450,36 @@ Phase 13 (WASM plugins) was planned 2026-11-29 (D-188–D-193):
   2. Settings → Plugins → "Install from file…" with
      `target/wasm32-wasip2/release/rustbot_example_plugin.wasm`;
   3. add "Shout" and "Roll a die" to a command, then run the bot.
-- **Next:** ask the owner what comes after phase 13 (D-043): the "Later" items in
-  ROADMAP, or the live checks first.
+
+Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
+- free plugins, templates and themes, from `kotoanidev/rustbot-marketplace`'s
+  `index.json`, reviewed through pull requests;
+- files only from GitHub, each with its SHA-256;
+- the index is fetched only when the "Marketplace" tab is opened or refreshed;
+- a template is one JSON file.
+- Step 1 is ✅ done. `templates::TemplateFile` is the D-201 file:
+  - its fields are `schema` 1, `id`, `version`, `texts` (`en`, and optionally `pl`),
+    `memory` (as in `project.toml`), and `commands` and `events` maps of graphs;
+  - its own texts only are used: `template-<id>`, `template-<id>-about` and
+    `tpl-<id>-…`;
+  - `parse` checks the id, languages, memory names, graph names and that every
+    `$tpl-…` exists in English;
+  - `downloaded()` reads `<data dir>/templates/*.json`, and "New project" shows them
+    after the built-in cards, made with `create_from_file`.
+- **Next, step 2:** `market.rs`.
+  - Fetch `https://raw.githubusercontent.com/kotoanidev/rustbot-marketplace/main/index.json`
+    (ureq) only when the tab opens or on Refresh.
+  - Check each entry: kind `plugin`/`template`/`theme`, id, name, author, version,
+    `description` en/pl, `url`, `sha256`, `size`. The `url` must be
+    `https://github.com/<o>/<r>/releases/download/…` or
+    `https://raw.githubusercontent.com/…` (D-203).
+  - Download within `size`, check `sha256` with `sha2` (D-199).
+  - Install:
+    - a plugin through `plugins::install`, its id the entry's;
+    - a template into `templates::folder()`;
+    - a theme into `<config>/themes/<id>.json`, checked as JSON.
+  - Record installed entries in `<data dir>/market.json` (kind, id, version, sha256),
+    for "Update".
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

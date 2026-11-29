@@ -46,12 +46,7 @@ impl Global for Loaded {}
 
 /// The folder plugins are installed in.
 fn folder() -> Option<PathBuf> {
-    let dirs = directories::BaseDirs::new()?;
-    Some(
-        dirs.data_local_dir()
-            .join("rustbot-creator")
-            .join("plugins"),
-    )
+    crate::settings::data_dir().map(|dir| dir.join("plugins"))
 }
 
 /// Loads the installed plugins in the background; [`observe`] tells when they are in.

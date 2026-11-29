@@ -28,6 +28,9 @@ pub(crate) struct Workspace {
     error: Option<String>,
     /// "New project" shows the templates (D-115).
     choosing: bool,
+    /// The downloaded templates "New project" shows after the built-in ones (D-201),
+    /// read when it opens.
+    downloaded: Vec<crate::templates::TemplateFile>,
     /// Settings (D-130), made when first opened: a tab of the dock, or the whole window
     /// before a project is open (`showing_settings`).
     settings: Option<Entity<SettingsPanel>>,
@@ -72,6 +75,7 @@ impl Workspace {
             open: None,
             error: None,
             choosing: false,
+            downloaded: Vec::new(),
             settings: None,
             showing_settings: false,
             wizard: None,
@@ -105,8 +109,17 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         self.choosing = false;
-        let template = &crate::templates::TEMPLATES[template];
-        match crate::templates::create(root, template) {
+        let built_in = crate::templates::TEMPLATES.get(template);
+        let made = if let Some(template) = built_in {
+            crate::templates::create(root, template)
+        } else {
+            let ix = template - crate::templates::TEMPLATES.len();
+            let Some(file) = self.downloaded.get(ix) else {
+                return;
+            };
+            crate::templates::create_from_file(root, file)
+        };
+        match made {
             Ok(project) => {
                 // Made here, so trusted (D-064).
                 if let Ok(toolchain) = rustbot_toolchain::Toolchain::locate() {
@@ -178,6 +191,7 @@ impl Workspace {
             this.wizard = None;
             this.showing_settings = false;
             this.choosing = done.choose_template && this.open.is_none();
+            this.downloaded = crate::templates::downloaded();
             this.guide_next = this.choosing;
             cx.notify();
         })
@@ -292,14 +306,22 @@ pub(crate) fn new_project(root: &Path) -> Result<Project, rustbot_core::Error> {
 }
 
 /// The template cards "New project" shows (D-115), then the folder dialog.
-fn template_cards(cx: &mut Context<'_, Workspace>) -> impl IntoElement {
+fn template_cards(
+    downloaded: &[crate::templates::TemplateFile],
+    cx: &mut Context<'_, Workspace>,
+) -> impl IntoElement {
     let theme = cx.theme();
-    let cards = crate::templates::TEMPLATES
-        .iter()
+    let built_in = crate::templates::TEMPLATES.iter().map(|template| {
+        (
+            t(&format!("template-{}", template.id)),
+            t(&format!("template-{}-about", template.id)),
+        )
+    });
+    let files = downloaded.iter().map(|file| (file.title(), file.about()));
+    let cards = built_in
+        .chain(files)
         .enumerate()
-        .map(|(ix, template)| {
-            let title = t(&format!("template-{}", template.id));
-            let about = t(&format!("template-{}-about", template.id));
+        .map(|(ix, (title, about))| {
             v_flex()
                 .id(("template", ix))
                 .w(px(260.))
@@ -387,7 +409,7 @@ impl Render for Workspace {
             return div().size_full().child(guide.clone()).into_any_element();
         }
         if self.open.is_none() && self.choosing {
-            return template_cards(cx).into_any_element();
+            return template_cards(&self.downloaded, cx).into_any_element();
         }
         if let (None, true, Some(panel)) = (&self.open, self.showing_settings, &self.settings) {
             return settings_screen(panel.clone(), cx).into_any_element();
@@ -416,6 +438,7 @@ impl Render for Workspace {
                                 .label(t("new-project"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.choosing = true;
+                                    this.downloaded = crate::templates::downloaded();
                                     this.error = None;
                                     cx.notify();
                                 })),

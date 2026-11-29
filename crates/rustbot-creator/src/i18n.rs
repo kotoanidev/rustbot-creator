@@ -54,6 +54,17 @@ pub(crate) fn set_plugin_texts<'a>(texts: impl Iterator<Item = (&'a str, &'a str
     }
 }
 
+/// The message `id` of a Fluent `source` that is not the app's, e.g. a downloaded
+/// template's, in `language`; broken entries of it are left out.
+pub(crate) fn format_in(source: &str, language: &str, id: &str) -> Option<String> {
+    let tag = language.parse().ok()?;
+    let mut bundle = FluentBundle::new_concurrent(vec![tag]);
+    bundle.set_use_isolating(false);
+    let resource = FluentResource::try_new(source.to_owned()).unwrap_or_else(|(r, _)| r);
+    bundle.add_resource(resource).ok()?;
+    from(&bundle, id, None)
+}
+
 fn bundle(language: &str, source: &str) -> FluentBundle<FluentResource> {
     let id = language.parse().expect("a valid language tag");
     let mut bundle = FluentBundle::new_concurrent(vec![id]);

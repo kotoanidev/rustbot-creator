@@ -4,7 +4,9 @@
 //! (D-117).
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
 
 use rustbot_core::{
     Graph, GraphFile, GraphKind, Layout, Manifest, MemoryScope, MemoryType, MemoryVar, NodeId,
@@ -77,13 +79,158 @@ pub(crate) const TEMPLATES: [Template; 6] = [
     },
 ];
 
+/// The largest template file read.
+const LIMIT: u64 = 1 << 20;
+
+/// A template from the marketplace (D-201): one JSON file with its texts, memory and
+/// graphs, as a built-in template has them.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TemplateFile {
+    /// `1`.
+    schema: u32,
+    /// Lower-case letters, digits and `_`.
+    pub(crate) id: String,
+    pub(crate) version: String,
+    /// Fluent texts by language: `template-<id>` and `template-<id>-about` for its card,
+    /// and the `tpl-<id>-…` its graphs name as `"$tpl-<id>-…"`.
+    texts: BTreeMap<String, String>,
+    #[serde(default)]
+    memory: Vec<MemoryVar>,
+    #[serde(default)]
+    commands: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    events: BTreeMap<String, serde_json::Value>,
+}
+
+impl TemplateFile {
+    /// A template file, if it keeps the rules.
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self, String> {
+        let file: Self = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        file.check()?;
+        Ok(file)
+    }
+
+    fn check(&self) -> Result<(), String> {
+        let id = &self.id;
+        if self.schema != 1 {
+            return Err(format!("schema {} is not 1", self.schema));
+        }
+        let name_ok = id.starts_with(|c: char| c.is_ascii_lowercase())
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        if !name_ok || TEMPLATES.iter().any(|t| t.id == id) {
+            return Err(format!("{id:?} is not a free template id"));
+        }
+        if self.version.is_empty() || self.version.len() > 32 {
+            return Err("the version is empty or too long".to_owned());
+        }
+        let languages_ok = self.texts.contains_key("en")
+            && self.texts.keys().all(|l| matches!(l.as_str(), "en" | "pl"));
+        if !languages_ok {
+            return Err("texts are needed in English, and may be in Polish".to_owned());
+        }
+        for (ix, var) in self.memory.iter().enumerate() {
+            let twice = self.memory[..ix].iter().any(|other| other.name == var.name);
+            if !rustbot_core::registry::valid_memory_name(&var.name) || twice {
+                return Err(format!("{:?} is not a memory variable name", var.name));
+            }
+        }
+        if self.commands.is_empty() && self.events.is_empty() {
+            return Err("it has no graphs".to_owned());
+        }
+        for (_, name, value) in self.graphs() {
+            let valid = !name.is_empty()
+                && name.len() <= 64
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+            if !valid {
+                return Err(format!("{name:?} is not a graph name"));
+            }
+            let mut missing = None;
+            graph(value.clone(), &mut |key| {
+                let text = self.text_in("en", key);
+                if text.is_none() {
+                    missing = Some(key.to_owned());
+                }
+                text.unwrap_or_default()
+            })
+            .map_err(|e| format!("{name}: {e}"))?;
+            if let Some(key) = missing {
+                return Err(format!("{name}: no English text {key:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    fn graphs(&self) -> impl Iterator<Item = (GraphKind, &String, &serde_json::Value)> {
+        let commands = self
+            .commands
+            .iter()
+            .map(|(n, g)| (GraphKind::Command, n, g));
+        let events = self.events.iter().map(|(n, g)| (GraphKind::Event, n, g));
+        commands.chain(events)
+    }
+
+    /// One of its own texts in `language`: only its card's and its `tpl-<id>-…` ones.
+    fn text_in(&self, language: &str, key: &str) -> Option<String> {
+        let id = &self.id;
+        let own = key == format!("template-{id}")
+            || key == format!("template-{id}-about")
+            || key.starts_with(&format!("tpl-{id}-"));
+        let source = self.texts.get(language).filter(|_| own)?;
+        crate::i18n::format_in(source, language, key)
+    }
+
+    /// Its text in the app's language, or else in English.
+    fn text(&self, key: &str) -> Option<String> {
+        self.text_in(crate::i18n::language(), key)
+            .or_else(|| self.text_in("en", key))
+    }
+
+    /// The name on its card.
+    pub(crate) fn title(&self) -> String {
+        self.text(&format!("template-{}", self.id))
+            .unwrap_or_else(|| self.id.clone())
+    }
+
+    /// The line under its name.
+    pub(crate) fn about(&self) -> String {
+        self.text(&format!("template-{}-about", self.id))
+            .unwrap_or_default()
+    }
+}
+
+/// The folder downloaded templates are kept in.
+pub(crate) fn folder() -> Option<PathBuf> {
+    crate::settings::data_dir().map(|dir| dir.join("templates"))
+}
+
+/// The downloaded templates, by id; files that are not templates are skipped.
+pub(crate) fn downloaded() -> Vec<TemplateFile> {
+    folder().map_or_else(Vec::new, |dir| read_all(&dir))
+}
+
+fn read_all(dir: &Path) -> Vec<TemplateFile> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<TemplateFile> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "json"))
+        .filter(|path| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= LIMIT))
+        .filter_map(|path| TemplateFile::parse(&std::fs::read(path).ok()?).ok())
+        .collect();
+    files.sort_by(|a, b| a.id.cmp(&b.id));
+    files
+}
+
 /// A project named after its folder, made from `template`.
 pub(crate) fn create(root: &Path, template: &Template) -> Result<Project, rustbot_core::Error> {
-    let name = root
-        .file_name()
-        .map_or_else(|| "bot".to_owned(), |n| n.to_string_lossy().into_owned());
-    let mut manifest = Manifest::new(&name);
-    manifest.memory = template
+    let memory = template
         .memory
         .iter()
         .map(|&(name, ty, scope)| MemoryVar {
@@ -93,12 +240,47 @@ pub(crate) fn create(root: &Path, template: &Template) -> Result<Project, rustbo
             initial: String::new(),
         })
         .collect();
+    let graphs = template.graphs.iter().map(|&(kind, name, json)| {
+        let value = serde_json::from_str(json).expect("a template's graph is JSON");
+        let graph = graph(value, &mut |id| t(id)).expect("a template's graph is a graph");
+        (kind, name.to_owned(), graph)
+    });
+    make(root, memory, graphs)
+}
+
+/// A project named after its folder, made from a downloaded template, its texts in the
+/// app's language.
+pub(crate) fn create_from_file(
+    root: &Path,
+    template: &TemplateFile,
+) -> Result<Project, rustbot_core::Error> {
+    let mut graphs = Vec::new();
+    for (kind, name, value) in template.graphs() {
+        // Checked when it was read, so only a text can differ here.
+        let graph = graph(value.clone(), &mut |id| {
+            template.text(id).unwrap_or_default()
+        })
+        .map_err(|_| rustbot_core::Error::InvalidGraphName(name.clone()))?;
+        graphs.push((kind, name.clone(), graph));
+    }
+    make(root, template.memory.clone(), graphs.into_iter())
+}
+
+fn make(
+    root: &Path,
+    memory: Vec<MemoryVar>,
+    graphs: impl Iterator<Item = (GraphKind, String, Graph)>,
+) -> Result<Project, rustbot_core::Error> {
+    let name = root
+        .file_name()
+        .map_or_else(|| "bot".to_owned(), |n| n.to_string_lossy().into_owned());
+    let mut manifest = Manifest::new(&name);
+    manifest.memory = memory;
     let mut project = Project::create(root, manifest)?;
-    for &(kind, name, json) in template.graphs {
-        let graph = graph(json);
+    for (kind, name, graph) in graphs {
         let file = GraphFile {
             kind,
-            name: name.to_owned(),
+            name,
             layout: layout(&graph),
             graph,
         };
@@ -108,23 +290,24 @@ pub(crate) fn create(root: &Path, template: &Template) -> Result<Project, rustbo
     Ok(project)
 }
 
-/// A template's graph, its `"$tpl-…"` texts in the app's language.
-fn graph(json: &str) -> Graph {
-    let mut value: serde_json::Value =
-        serde_json::from_str(json).expect("a template's graph is JSON");
-    translate(&mut value);
-    serde_json::from_value(value).expect("a template's graph is a graph")
+/// A template's graph, each `"$<id>"` text replaced by `text(id)`.
+fn graph(
+    mut value: serde_json::Value,
+    text: &mut dyn FnMut(&str) -> String,
+) -> Result<Graph, serde_json::Error> {
+    translate(&mut value, text);
+    serde_json::from_value(value)
 }
 
-fn translate(value: &mut serde_json::Value) {
+fn translate(value: &mut serde_json::Value, text: &mut dyn FnMut(&str) -> String) {
     match value {
-        serde_json::Value::String(text) => {
-            if let Some(id) = text.strip_prefix('$') {
-                *text = t(id);
+        serde_json::Value::String(string) => {
+            if let Some(id) = string.strip_prefix('$') {
+                *string = text(id);
             }
         }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(translate),
-        serde_json::Value::Object(map) => map.values_mut().for_each(translate),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(|v| translate(v, text)),
+        serde_json::Value::Object(map) => map.values_mut().for_each(|v| translate(v, text)),
         _ => {}
     }
 }
@@ -211,6 +394,104 @@ mod tests {
             let reopened = rustbot_core::Project::open(&project.root).unwrap();
             assert_eq!(reopened.manifest.memory, project.manifest.memory);
         }
+    }
+
+    /// A downloaded template like the marketplace gives (D-201): `/dice` with a memory
+    /// variable, in English and Polish.
+    fn dice() -> serde_json::Value {
+        serde_json::json!({
+            "schema": 1,
+            "id": "dice",
+            "version": "1.0.0",
+            "texts": {
+                "en": "template-dice = Dice\ntemplate-dice-about = Rolls dice.\ntpl-dice-description = Rolls a die\ntpl-dice-reply = You rolled, {\"{\"}user.name{\"}\"}!\n",
+                "pl": "template-dice = Kości\ntpl-dice-description = Rzuca kością\ntpl-dice-reply = Rzuciłeś, {\"{\"}user.name{\"}\"}!\n"
+            },
+            "memory": [ { "name": "rolls", "type": "number", "scope": "member" } ],
+            "commands": {
+                "dice": {
+                    "schema": 1,
+                    "nodes": {
+                        "n1": { "type": "core.slash_command", "props": {
+                            "name": "dice", "description": "$tpl-dice-description" } },
+                        "n2": { "type": "core.reply", "props": { "content": "$tpl-dice-reply" } }
+                    },
+                    "edges": [ { "from": "n1.then", "to": "n2.run" } ]
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn a_downloaded_template_makes_a_project() {
+        let bytes = serde_json::to_vec(&dice()).unwrap();
+        let file = super::TemplateFile::parse(&bytes).unwrap();
+        let polish = crate::i18n::language() == "pl";
+        assert_eq!(file.title(), if polish { "Kości" } else { "Dice" });
+        // Not in Polish, so in English.
+        assert_eq!(file.about(), "Rolls dice.");
+        let dir = tempfile::tempdir().unwrap();
+        let project = super::create_from_file(&dir.path().join("bot"), &file).unwrap();
+        let graph = &project.graphs[0].graph;
+        let reply = graph
+            .nodes
+            .values()
+            .find(|n| n.kind == "core.reply")
+            .unwrap();
+        let expected = if polish {
+            "Rzuciłeś, {user.name}!"
+        } else {
+            "You rolled, {user.name}!"
+        };
+        assert_eq!(reply.props["content"], expected);
+        let mut registry = rustbot_core::Registry::with_core();
+        registry.set_memory(project.manifest.memory.clone());
+        assert_eq!(registry.validate(graph), Vec::new());
+        let reopened = rustbot_core::Project::open(&project.root).unwrap();
+        assert_eq!(reopened.manifest.memory[0].name, "rolls");
+
+        // The folder's templates, without the files that are not ones.
+        std::fs::write(dir.path().join("dice.json"), &bytes).unwrap();
+        std::fs::write(dir.path().join("junk.json"), b"{}").unwrap();
+        let read = super::read_all(dir.path());
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].id, "dice");
+    }
+
+    #[test]
+    fn a_template_that_breaks_the_rules_is_refused() {
+        let refused = |change: &dyn Fn(&mut serde_json::Value)| {
+            let mut value = dice();
+            change(&mut value);
+            let bytes = serde_json::to_vec(&value).unwrap();
+            assert!(super::TemplateFile::parse(&bytes).is_err(), "{value}");
+        };
+        refused(&|v| v["schema"] = 2.into());
+        refused(&|v| v["id"] = "levels".into());
+        refused(&|v| v["id"] = "Dice".into());
+        refused(&|v| v["extra"] = true.into());
+        refused(&|v| {
+            v["texts"].as_object_mut().unwrap().remove("en");
+        });
+        refused(&|v| v["texts"]["de"] = "x = y".into());
+        refused(&|v| {
+            let var = v["memory"][0].clone();
+            v["memory"].as_array_mut().unwrap().push(var);
+        });
+        refused(&|v| v["memory"][0]["name"] = "no spaces".into());
+        refused(&|v| {
+            let graph = v["commands"]["dice"].clone();
+            v["commands"]["../escape"] = graph;
+        });
+        refused(&|v| v["commands"] = serde_json::json!({}));
+        // A text it does not have, or another template's.
+        refused(&|v| {
+            v["commands"]["dice"]["nodes"]["n2"]["props"]["content"] = "$tpl-dice-missing".into();
+        });
+        refused(&|v| {
+            v["commands"]["dice"]["nodes"]["n2"]["props"]["content"] = "$tpl-ping-reply".into();
+        });
+        refused(&|v| v["commands"]["dice"]["nodes"] = "not nodes".into());
     }
 
     /// The bots the templates make build against djs-rs with clippy, their IDs filled in.
