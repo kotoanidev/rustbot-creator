@@ -102,6 +102,8 @@ pub(crate) struct AppState {
     pub(crate) published: crate::publish::Published,
     /// Code help from rust-analyzer (D-178).
     pub(crate) analyzer: crate::lsp::Analyzer,
+    /// GitHub, and the project's repository there (D-179–D-182).
+    pub(crate) github: crate::github::GitHub,
     /// Earlier versions of graphs, newest last: `(index in project.graphs, file)`.
     undo: Vec<(usize, GraphFile)>,
     redo: Vec<(usize, GraphFile)>,
@@ -161,6 +163,7 @@ impl AppState {
             hosted: crate::host::Hosted::default(),
             published: crate::publish::Published::default(),
             analyzer: crate::lsp::Analyzer::default(),
+            github: crate::github::GitHub::default(),
             undo: Vec::new(),
             redo: Vec::new(),
             unsaved: BTreeSet::new(),

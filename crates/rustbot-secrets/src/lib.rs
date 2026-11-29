@@ -54,6 +54,41 @@ pub fn delete_bot_token(project: Uuid) -> Result<(), Error> {
     }
 }
 
+fn github_token_entry() -> Result<keyring::Entry, Error> {
+    Ok(keyring::Entry::new(SERVICE, "github/token")?)
+}
+
+/// The GitHub token of the device flow (D-021, D-180), or `None` when not connected.
+///
+/// # Errors
+/// The keyring could not be used.
+pub fn github_token() -> Result<Option<String>, Error> {
+    match github_token_entry()?.get_password() {
+        Ok(token) => Ok(Some(token)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Stores the GitHub token, replacing any stored one.
+///
+/// # Errors
+/// The keyring could not be used.
+pub fn set_github_token(token: &str) -> Result<(), Error> {
+    Ok(github_token_entry()?.set_password(token)?)
+}
+
+/// Forgets the GitHub token. Nothing stored is not an error.
+///
+/// # Errors
+/// The keyring could not be used.
+pub fn delete_github_token() -> Result<(), Error> {
+    match github_token_entry()?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
 fn cloud_session_entry() -> Result<keyring::Entry, Error> {
     Ok(keyring::Entry::new(SERVICE, "cloud/session")?)
 }

@@ -15,6 +15,7 @@ gpui-kit.workspace = true
 lsp-types.workspace = true
 rustbot-codegen = { path = "../rustbot-codegen" }
 rustbot-core = { path = "../rustbot-core" }
+rustbot-github = { path = "../rustbot-github" }
 rustbot-runner = { path = "../rustbot-runner" }
 rustbot-secrets = { path = "../rustbot-secrets" }
 rustbot-toolchain = { path = "../rustbot-toolchain" }

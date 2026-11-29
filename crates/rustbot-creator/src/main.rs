@@ -8,6 +8,7 @@ mod cloud;
 mod code;
 mod discord;
 mod export;
+mod github;
 mod guide;
 mod host;
 mod i18n;

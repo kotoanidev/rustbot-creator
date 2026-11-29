@@ -37,6 +37,7 @@ INSTA_UPDATE=always cargo test -p rustbot-codegen    # accept changed snapshots 
 cargo test -p rustbot-toolchain -- --ignored install --nocapture   # real rustup + Rust install, bot build and run (~300 MB)
 cargo test -p rustbot-secrets -- --ignored           # round trip through the real system keyring
 cargo test -p rustbot-creator -- --ignored a_real_rust_analyzer --nocapture   # code help on a real rust-analyzer (adds it to the private Rust)
+RUSTBOT_GITHUB_TEST_TOKEN=<token> RUSTBOT_GITHUB_TEST_REPO=<owner/name> cargo test -p rustbot-github -- --ignored a_real_github --nocapture   # sends to a real repository and replaces its files
 RUSTBOT_CLOUD_URL=<url> RUSTBOT_CLOUD_TEST_SESSION=<session> cargo test -p rustbot-creator -- --ignored a_real_cloud --nocapture   # publish round on a real Cloud
 RUSTBOT_MEASURE=1 target/release/rustbot-creator <project>       # prints startup to the first frame (D-038)
 RUSTBOT_MEASURE=frames target/release/rustbot-creator <project>  # prints frame times (p50/p99/max) while the editor redraws

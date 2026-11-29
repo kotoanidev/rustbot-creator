@@ -13,6 +13,8 @@ D-046). Later phases are planned in detail when each one starts (D-043).
 **Phase 6 — Export: ✅ done in code 2026-11-24.**
 **Phase 7 — Hosting on the PC: ✅ done in code 2026-11-24.**
 **Phase 4 — Advanced mode: ✅ done in code 2026-11-24** (D-175–D-178, C-041–C-043).
+**Phase 8 — GitHub: ✅ done in code 2026-11-29** (D-179–D-182, C-044); not yet tried
+against the real GitHub.
 **Phase 10 — Public Linux release: packaging ready 2026-11-24; publishing waits for the
 owner's live tests and one-time setup (D-150).** The phase order changed after phase 3 to
 follow the incubation timeline (D-123–D-125): 5 → 6 → 7 → a public Linux release →
@@ -363,12 +365,14 @@ to overwrite commits the app did not send, and the link kept in the app's data.
   branch with `force: false`, so a commit sent from elsewhere meanwhile is never lost.
   An empty repository first gets `.gitignore` through the contents API. All of it is
   tested against a TcpListener stand-in, but not yet against the real GitHub.
-- **Next, step 2:** the app's side. Connect and Disconnect (token in the keyring) and a GitHub
-  section in the side bar (create, or pick from the list, then "Send" with a message).
-  The link and the last commit sent live in the project's data folder. Only the
-  project's own parts are sent: `project.toml`, `.gitignore`, `graphs/`, `generated/`
-  as the graphs make it now with its `Cargo.lock`, and `src/` without `.env` files or
-  links.
+- Step 2 is ✅ done in code (C-044): `github.rs` and the "GitHub" section in the bot
+  settings (`panels/github.rs`), with the token in the keyring (`github/token`) and the
+  link in `github.json`. It covers Connect, Disconnect, Create, Pick, Send and Unlink.
+  Tested headless (what a send holds, the section's three states, the link file), but
+  not yet with the real GitHub: the owner can run `a_real_github` with a token and a
+  test repository, then try Connect in the app.
+- **Next:** phase 9, Cloudflare Containers (D-013), by the order of D-123. Plan it with
+  the owner first (D-043).
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

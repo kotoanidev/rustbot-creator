@@ -2363,6 +2363,28 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-044 — How GitHub works in the app
+- **Date:** 2026-11-29
+- **Choice:**
+  - **Where:** a "GitHub" section in the bot settings, below hosting and Cloud.
+    "Connect GitHub" opens GitHub's device page and shows the code to type. The token
+    goes to the keyring entry `github/token`, one for the whole app.
+  - **Linking:** a new repository is named after the bot's package and is private by
+    default. It is made with a first commit (`auto_init`). "Pick one of mine" lists up
+    to 300 repositories the token can push to, recently changed first. Picking one that
+    has commits asks first, as the next send replaces its files (its history stays).
+    The link and the commit sent last are kept in `github.json` in the project's data
+    folder (D-182).
+  - **Sending:** the code tabs and the graphs are saved first. A send holds
+    `project.toml`, `.gitignore`, `graphs/`, `generated/` as the graphs make it now
+    with its `Cargo.lock`, and `src/` as an export takes it: no `.env` files, hidden
+    folders or links. Other files in the folder are not sent. The commit message is
+    typed above "Send", or "Update the bot". A repository that is still empty first
+    gets `.gitignore` through the contents API, since the Git Data API needs a commit.
+  - **Refusing:** when GitHub has commits that were not sent from here, the log says
+    so and nothing is sent. Unlinking and linking again replaces the files after
+    asking.
+
 ### C-043 — How code help works
 - **Date:** 2026-11-24
 - **Choice:**

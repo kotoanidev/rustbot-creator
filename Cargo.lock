@@ -6320,6 +6320,7 @@ dependencies = [
  "lsp-types",
  "rustbot-codegen",
  "rustbot-core",
+ "rustbot-github",
  "rustbot-runner",
  "rustbot-secrets",
  "rustbot-toolchain",

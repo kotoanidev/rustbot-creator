@@ -169,6 +169,8 @@ struct BotForm {
     token_status: (String, bool),
     server_status: Option<(String, bool)>,
     license: Entity<SelectState<Vec<SharedString>>>,
+    /// "GitHub" (D-179–D-182).
+    github: Entity<super::GitHubSection>,
     _changes: [Subscription; 3],
 }
 
@@ -1929,6 +1931,7 @@ impl Properties {
             token_status: (t("bot-token-checking"), false),
             server_status: None,
             license,
+            github: cx.new(|cx| super::GitHubSection::new(self.state.clone(), window, cx)),
             _changes: [token_changes, server_changes, license_changes],
         }
     }
@@ -2029,6 +2032,7 @@ impl Properties {
                     .is_some()
                     .then(|| cloud_section(published, cx)),
             )
+            .child(bot.github.clone())
     }
 }
 

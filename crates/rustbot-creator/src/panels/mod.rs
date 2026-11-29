@@ -3,6 +3,7 @@
 
 mod code;
 mod editor;
+mod github;
 mod logs;
 mod problems;
 mod project_tree;
@@ -11,6 +12,7 @@ mod settings;
 
 pub(crate) use code::CodePanel;
 pub(crate) use editor::Editor;
+pub(crate) use github::GitHubSection;
 pub(crate) use logs::Logs;
 pub(crate) use problems::Problems;
 pub(crate) use project_tree::ProjectTree;

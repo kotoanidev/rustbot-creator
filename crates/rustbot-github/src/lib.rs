@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// The OAuth App's client id (D-021). It is public, and the app holds no secret.
@@ -66,7 +66,7 @@ pub enum SignIn {
 }
 
 /// One of the user's repositories.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repository {
     /// `owner/name`.
     pub full_name: String,
@@ -700,6 +700,47 @@ mod tests {
         let request = requests.recv().unwrap();
         assert!(request.contains(r#""auto_init":true"#), "{request}");
         assert!(request.contains(r#""private":true"#), "{request}");
+    }
+
+    /// A send to a real repository makes a commit, a second one finds nothing new, and
+    /// one from a stale commit is refused.
+    #[test]
+    #[ignore = "needs RUSTBOT_GITHUB_TEST_TOKEN and RUSTBOT_GITHUB_TEST_REPO (owner/name), whose files it replaces"]
+    fn a_real_github_takes_a_send() {
+        let token = std::env::var("RUSTBOT_GITHUB_TEST_TOKEN").unwrap();
+        let name = std::env::var("RUSTBOT_GITHUB_TEST_REPO").unwrap();
+        let github = Github::default();
+        eprintln!("signed in as {}", github.user(&token).unwrap());
+        let repository = github
+            .repositories(&token)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.full_name == name)
+            .expect("the test repository, with push rights");
+        let head = github.head(&token, &repository).unwrap();
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let files: BTreeMap<String, Vec<u8>> = [
+            (".gitignore".to_owned(), b"target/\n.env\n".to_vec()),
+            (
+                "README.md".to_owned(),
+                format!("Sent by a test at {stamp}.\n").into_bytes(),
+            ),
+            ("data/bytes.bin".to_owned(), vec![0xff, 0, 1]),
+        ]
+        .into();
+        let sent = github.send(&token, &repository, head.as_deref(), &files, "test: a send");
+        let Ok(Sent::Commit(commit)) = sent else {
+            panic!("{sent:?}");
+        };
+        eprintln!("sent {commit}");
+        let again = github.send(&token, &repository, Some(&commit), &files, "test: again");
+        assert_eq!(again.unwrap(), Sent::Unchanged(commit.clone()));
+        let stale = github.send(&token, &repository, head.as_deref(), &files, "test: stale");
+        assert!(matches!(stale, Err(Error::Changed)), "{stale:?}");
+        assert_eq!(github.head(&token, &repository).unwrap(), Some(commit));
     }
 
     #[test]
