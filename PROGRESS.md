@@ -17,6 +17,8 @@ D-046). Later phases are planned in detail when each one starts (D-043).
 tried against the real GitHub.
 **Phase 9 — Cloudflare Containers: ✅ done in code 2026-11-29** (D-183–D-187, C-045);
 not yet tried on a real Cloudflare account.
+**Phase 13 — WASM plugins: ✅ done in code 2026-11-29** (D-188–D-195, C-046, C-047);
+not yet tried live.
 **Phase 10 — Public Linux release: packaging ready 2026-11-24; publishing waits for the
 owner's live tests and one-time setup (D-150).** The phase order changed after phase 3 to
 follow the incubation timeline (D-123–D-125): 5 → 6 → 7 → a public Linux release →
@@ -393,7 +395,7 @@ section. What only a live account can show:
 - that the gateway WebSocket holds.
 
 
-Phase 11 (WASM plugins) was planned 2026-11-29 (D-188–D-193):
+Phase 13 (WASM plugins) was planned 2026-11-29 (D-188–D-193):
 - a plugin is one `wasm32-wasip2` component that adds nodes and returns their Rust code;
 - it gets WASI with no grants;
 - the interface is a WIT world;
@@ -433,24 +435,23 @@ Phase 11 (WASM plugins) was planned 2026-11-29 (D-188–D-193):
 
   The ignored `generated_bot_compiles` builds the example plugin's nodes, with
   `fastrand`, against real djs-rs under `clippy -D warnings`, and it passes.
-- **Next, step 4: the app.**
-  - A `plugins` module:
-    - on start, load each `<data dir>/plugins/*.wasm` with one `Host`;
-    - register its `nodes` in `state.registry`;
-    - add its Fluent `texts` for the current language, keeping only keys
-      `node-<id>-…` and `prop-<id>-…`;
-    - implement `rustbot_codegen::Plugins` over it.
-  - Switch every `rustbot_codegen::generate(&state.project, &state.registry)` in the app
-    to `generate_with(…, &state.plugins)`: run, publish, host, github, the code and
-    project tree panels, and lsp.
-  - Settings get a "Plugins" section:
-    - the list, with name, version, node count and crates;
-    - "Install from file…", which warns that the plugin's code goes into the bots and
-      lists its crates, then copies the file to `plugins/<id>.wasm`;
-    - "Remove".
-  - Problems (D-194): an `UnknownNodeType` that is not `core.` names its plugin, the
-    part before the `.`.
-  - All new text goes in en and pl Fluent.
+- Step 4 is ✅ done (C-047). `plugins.rs`:
+  - loads `<data dir>/plugins/*.wasm` in the background into a gpui global;
+  - `Plugins::registry` and the codegen `Plugins` trait, with answers kept;
+  - `install`, `remove` and `inspect`.
+
+  `AppState` has `plugins` and `generate()`, and the workspace hands it new plugins
+  whenever they change. Settings has the "Plugins" section with "Install from file…",
+  and Problems names a missing plugin (D-194). The plugins' texts live in `i18n.rs`,
+  kept to their own keys. The test `installed_plugins_reach_the_project` builds the
+  example and goes through load, the project's registry, texts, Remove and Install.
+- **Phase 13 is done in code.** The owner's live check:
+  1. `cargo build --release --target wasm32-wasip2` in `examples/plugins/example`;
+  2. Settings → Plugins → "Install from file…" with
+     `target/wasm32-wasip2/release/rustbot_example_plugin.wasm`;
+  3. add "Shout" and "Roll a die" to a command, then run the bot.
+- **Next:** ask the owner what comes after phase 13 (D-043): the "Later" items in
+  ROADMAP, or the live checks first.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

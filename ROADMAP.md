@@ -154,14 +154,15 @@ layer, before the scope widens.
 
 ---
 
-## Phase 11 — WASM plugins (D-016, D-034, D-188–D-193)
+## Phase 13 — WASM plugins (D-016, D-034, D-188–D-195, C-046, C-047)
 - [x] The WIT world and `rustbot-plugin-sdk` (wit-bindgen), with an example plugin
 - [x] `rustbot-plugin-host`: wasmtime and WASI with no grants; a plugin describes its
       nodes and generates their code (C-046)
 - [x] Plugin nodes in the registry and in code generation, with their crates.io
       dependencies only when used (D-194, D-195)
-- [ ] The app: "Install from file…" in Settings with the warning, the plugins list, and
-      the plugins' English and Polish texts
+- [x] The app: "Install from file…" in Settings with the warning, the plugins list, and
+      the plugins' English and Polish texts (C-047)
+- [ ] The owner's live check: install the example plugin and run a bot with its nodes
 
 # Later (order still to be decided)
 - A marketplace of templates, plugins and themes, plugin panels and integrations with

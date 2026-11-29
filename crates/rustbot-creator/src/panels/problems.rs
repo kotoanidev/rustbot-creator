@@ -100,9 +100,14 @@ pub(crate) fn describe(problem: &Problem) -> String {
     let text = match &problem.kind {
         ProblemKind::NoTrigger => t("problem-no-trigger"),
         ProblemKind::SeveralTriggers => t("problem-several-triggers"),
-        ProblemKind::UnknownNodeType(kind) => {
-            t_with("problem-unknown-node-type", &[("type", kind)])
-        }
+        // A node type of a plugin is `<plugin>.<name>` (D-194).
+        ProblemKind::UnknownNodeType(kind) => match kind.split_once('.') {
+            Some((plugin, _)) if plugin != "core" => t_with(
+                "problem-plugin-missing",
+                &[("type", kind), ("plugin", plugin)],
+            ),
+            _ => t_with("problem-unknown-node-type", &[("type", kind)]),
+        },
         ProblemKind::UnknownPin(p) => t_with("problem-unknown-pin", &[("pin", &pin(p))]),
         ProblemKind::WrongDirection(p) => t_with("problem-wrong-direction", &[("pin", &pin(p))]),
         ProblemKind::KindMismatch { from, to } => t_with(

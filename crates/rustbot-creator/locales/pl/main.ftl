@@ -728,3 +728,27 @@ cloudflare-send-token = Wyślij
 cloudflare-ready = Wdrażanie na Cloudflare jest skonfigurowane. Następne wysłanie wdroży bota, a Wdrożenia pokażą, jak idzie.
 cloudflare-stopped = Wysłania już nie wdrażają. Bot działa na Cloudflare, dopóki go tam nie usuniesz.
 github-workflow-scope = Połączenie z GitHubem nie może wysłać workflow wdrożenia. Połącz się ponownie.
+
+## Plugins (D-189–D-194)
+settings-plugins = Wtyczki
+settings-plugins-about = Wtyczki dodają węzły. Ich kod trafia do Twoich botów, więc instaluj tylko te, którym ufasz.
+settings-plugins-none = Nie ma zainstalowanych wtyczek.
+settings-plugin-install = Zainstaluj z pliku…
+settings-plugin-remove = Usuń
+settings-plugin-summary = { $id } · węzły: { $nodes } · crate'y: { $crates }
+settings-plugin-broken = { $file } nie jest wtyczką: { $error }
+plugin-pick = Wybierz wtyczkę (.wasm)
+plugin-install = Zainstaluj
+plugin-install-title = Zainstalować wtyczkę „{ $name }” { $version }?
+plugin-replace-title = Zastąpić wtyczkę „{ $name }” { $old } wersją { $version }?
+plugin-install-detail = Kod wtyczki trafia do każdego bota, który używa jej węzłów, i działa tam z tokenem bota. Instaluj ją tylko wtedy, gdy ufasz jej źródłu.
+plugin-install-nodes = Węzły: { $nodes }
+plugin-install-crates = Crate'y z crates.io: { $crates }
+plugin-crates-none = brak
+plugin-not-installed = Nie zainstalowano wtyczki: { $error }
+plugin-not-removed = Nie usunięto wtyczki: { $error }
+plugin-twice = inny plik ma już wtyczkę „{ $id }”
+plugin-not-a-file = to nie jest plik o rozmiarze do 64 MB
+plugin-no-host = wtyczki nie mogą działać na tym komputerze
+plugin-no-folder = nie wiadomo, gdzie jest folder danych aplikacji
+problem-plugin-missing = Typ węzła { $type } wymaga wtyczki „{ $plugin }”, która nie jest zainstalowana.

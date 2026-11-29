@@ -300,7 +300,7 @@ fn saw(
                 .and_then(|(s, file)| s.journal(&file, 30, logs).ok());
         }
         // Graphs with problems generate nothing; the last answer stands then.
-        if let Ok(output) = rustbot_codegen::generate(&state.project, &state.registry) {
+        if let Ok(output) = state.generate() {
             state.hosted.out_of_date =
                 version.is_none_or(|v| v.trim() != fingerprint(&state.project, &output));
         }

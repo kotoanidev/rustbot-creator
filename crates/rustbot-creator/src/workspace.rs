@@ -24,7 +24,7 @@ use crate::state::AppState;
 use crate::wizard::{Done, Wizard};
 
 pub(crate) struct Workspace {
-    open: Option<(Entity<AppState>, Entity<DockArea>)>,
+    pub(crate) open: Option<(Entity<AppState>, Entity<DockArea>)>,
     error: Option<String>,
     /// "New project" shows the templates (D-115).
     choosing: bool,
@@ -54,6 +54,17 @@ impl Workspace {
         cx.observe_window_appearance(window, |_, window, cx| {
             if crate::settings::get(cx).theme.is_empty() {
                 gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
+            }
+        })
+        .detach();
+        // Plugins load after the window opens, and change in Settings.
+        crate::plugins::observe(cx, |this, cx| {
+            if let Some((state, _)) = &this.open {
+                let plugins = crate::plugins::current(cx);
+                state.update(cx, |state, cx| {
+                    state.set_plugins(plugins);
+                    cx.notify();
+                });
             }
         })
         .detach();

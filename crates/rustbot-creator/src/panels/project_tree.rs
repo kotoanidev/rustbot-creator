@@ -248,7 +248,7 @@ fn items(state: &AppState) -> Vec<TreeItem> {
             .expanded(true)
             .children(own.iter().map(|path| file(path))),
     );
-    let generated = rustbot_codegen::generate(project, &state.registry)
+    let generated = rustbot_codegen::generate_with(project, &state.registry, &*state.plugins)
         .map_or_else(|_| Vec::new(), |output| output.files.into_keys().collect());
     items.push(
         TreeItem::new(GENERATED, t("tree-generated")).children(

@@ -465,7 +465,7 @@ async fn wait(
 /// The files of the copy: the project laid out as its source export, or `None` while
 /// the graphs have problems and make no code.
 fn copy_files(state: &AppState) -> Option<BTreeMap<PathBuf, Vec<u8>>> {
-    let output = rustbot_codegen::generate(&state.project, &state.registry).ok()?;
+    let output = state.generate().ok()?;
     Some(for_analyzer(crate::export::source_files(
         &state.project,
         output,

@@ -177,8 +177,7 @@ pub(crate) fn generate(
     busy(state, cx, &t("run-generating"));
     state
         .update(cx, |state, _| {
-            let output = rustbot_codegen::generate(&state.project, &state.registry)
-                .map_err(|e| e.to_string())?;
+            let output = state.generate().map_err(|e| e.to_string())?;
             rustbot_codegen::write(&state.project, &output).map_err(|e| e.to_string())?;
             Ok(output)
         })

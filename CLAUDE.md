@@ -14,10 +14,11 @@ ship a bot. The full brief is D-010 in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 - License: `MIT OR Apache-2.0`
 - Local directory: `discord-bot-rust-app` (not renamed to match the repository)
 
-**State: pre-alpha. Phases 2, 3, 5, 6 and 7 are done in code (see `ROADMAP.md`).** The
-app makes bots from templates or by hand, with a node-graph editor. It builds, runs,
-exports and hosts them as `systemd --user` services. It has a first-run wizard, a Discord
-Developer Portal guide and themes. Next is phase 10, the public Linux release (D-123).
+**State: pre-alpha. Phases 2–9 and 13 are done in code, and phases 10–12 are partly done
+(see `ROADMAP.md` and `PROGRESS.md`).** The app makes bots from templates or by hand,
+with a node-graph editor, custom code and WASM plugins. It builds, runs, exports and
+hosts them as `systemd --user` services, and sends them to GitHub and Cloudflare. It has
+a first-run wizard, a Discord Developer Portal guide and themes.
 
 ## Commands
 

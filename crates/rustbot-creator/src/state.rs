@@ -83,7 +83,10 @@ fn level_of(text: &str) -> Option<Level> {
 
 pub(crate) struct AppState {
     pub(crate) project: Project,
+    /// The built-in node types and the installed plugins'.
     pub(crate) registry: Registry,
+    /// The installed plugins, which make their nodes' code (D-189).
+    pub(crate) plugins: std::sync::Arc<crate::plugins::Plugins>,
     /// The graph in the editor, as an index into `project.graphs`.
     pub(crate) open_graph: Option<usize>,
     /// The node whose form the properties panel shows.
@@ -149,11 +152,12 @@ impl AppState {
         crate::publish::watch(cx);
         // The first command is open, so a new project starts on its /ping graph.
         let open_graph = (!project.graphs.is_empty()).then_some(0);
-        let mut registry = Registry::with_core();
-        registry.set_memory(project.manifest.memory.clone());
+        let plugins = crate::plugins::current(cx);
+        let registry = plugins.registry(project.manifest.memory.clone());
         Self {
             project,
             registry,
+            plugins,
             open_graph,
             selected_node: None,
             reveal: 0,
@@ -169,6 +173,17 @@ impl AppState {
             unsaved: BTreeSet::new(),
             save: None,
         }
+    }
+
+    /// Uses the plugins as they are now: their node types, and their code.
+    pub(crate) fn set_plugins(&mut self, plugins: std::sync::Arc<crate::plugins::Plugins>) {
+        self.registry = plugins.registry(self.project.manifest.memory.clone());
+        self.plugins = plugins;
+    }
+
+    /// `generated/` for the project, with the plugins' nodes.
+    pub(crate) fn generate(&self) -> Result<rustbot_codegen::Output, rustbot_codegen::Error> {
+        rustbot_codegen::generate_with(&self.project, &self.registry, &*self.plugins)
     }
 
     /// Adds a line to the Logs panel.

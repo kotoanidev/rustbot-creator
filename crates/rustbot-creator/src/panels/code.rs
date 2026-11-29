@@ -245,7 +245,7 @@ impl CodePanel {
 /// A generated file's text as the graphs make it now, or why there is none.
 fn generated(state: &Entity<AppState>, path: &Path, cx: &gpui_kit::App) -> String {
     let state = state.read(cx);
-    match rustbot_codegen::generate(&state.project, &state.registry) {
+    match state.generate() {
         Ok(output) => output.files.get(path).cloned().unwrap_or_default(),
         Err(_) => format!("// {}\n", t("code-generated-invalid")),
     }

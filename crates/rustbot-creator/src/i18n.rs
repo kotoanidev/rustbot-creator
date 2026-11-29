@@ -2,8 +2,8 @@
 //! the system: Polish for `pl*`, English otherwise. A message missing in Polish falls back
 //! to English.
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{OnceLock, RwLock};
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource};
@@ -19,11 +19,40 @@ struct Text {
 
 static TEXT: OnceLock<Text> = OnceLock::new();
 
+/// Held by tests that change the plugins' texts, which all tests share.
+#[cfg(test)]
+pub(crate) static TEXT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The plugins' texts (D-189): plugin id, language and bundle.
+static PLUGIN_TEXT: RwLock<Vec<(String, String, FluentBundle<FluentResource>)>> =
+    RwLock::new(Vec::new());
+
 /// The chosen language: [`SYSTEM`], [`EN`] or [`PL`].
 static CHOSEN: AtomicU8 = AtomicU8::new(SYSTEM);
 const SYSTEM: u8 = 0;
 const EN: u8 = 1;
 const PL: u8 = 2;
+
+/// Uses these plugins' texts, as (plugin id, language, Fluent source), instead of the ones
+/// before. A plugin only names its own nodes and fields: `node-<id>-…` and `prop-<id>-…`.
+pub(crate) fn set_plugin_texts<'a>(texts: impl Iterator<Item = (&'a str, &'a str, &'a str)>) {
+    let mut bundles = Vec::new();
+    for (plugin, language, source) in texts {
+        if !matches!(language, "en" | "pl") {
+            continue;
+        }
+        let id = language.parse().expect("a valid language tag");
+        let mut bundle = FluentBundle::new_concurrent(vec![id]);
+        bundle.set_use_isolating(false);
+        // A plugin's broken entries are left out rather than its whole text.
+        let resource = FluentResource::try_new(source.to_owned()).unwrap_or_else(|(r, _)| r);
+        let _ = bundle.add_resource(resource);
+        bundles.push((plugin.to_owned(), language.to_owned(), bundle));
+    }
+    if let Ok(mut texts) = PLUGIN_TEXT.write() {
+        *texts = bundles;
+    }
+}
 
 fn bundle(language: &str, source: &str) -> FluentBundle<FluentResource> {
     let id = language.parse().expect("a valid language tag");
@@ -101,19 +130,48 @@ fn format(id: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
     } else {
         &text.english
     };
-    [chosen, &text.english].into_iter().find_map(|bundle| {
-        let pattern = bundle.get_message(id)?.value()?;
-        let mut errors = Vec::new();
-        Some(
-            bundle
-                .format_pattern(pattern, args, &mut errors)
-                .into_owned(),
-        )
+    [chosen, &text.english]
+        .into_iter()
+        .find_map(|bundle| from(bundle, id, args))
+        .or_else(|| plugin_format(id, args))
+}
+
+fn from(
+    bundle: &FluentBundle<FluentResource>,
+    id: &str,
+    args: Option<&FluentArgs<'_>>,
+) -> Option<String> {
+    let pattern = bundle.get_message(id)?.value()?;
+    let mut errors = Vec::new();
+    Some(
+        bundle
+            .format_pattern(pattern, args, &mut errors)
+            .into_owned(),
+    )
+}
+
+/// `id` from the plugin it belongs to, in the chosen language or else in English.
+fn plugin_format(id: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
+    let texts = PLUGIN_TEXT.read().ok()?;
+    let own = |plugin: &str| {
+        [format!("node-{plugin}-"), format!("prop-{plugin}-")]
+            .iter()
+            .any(|prefix| id.starts_with(prefix.as_str()))
+    };
+    [language(), "en"].into_iter().find_map(|wanted| {
+        texts
+            .iter()
+            .filter(|(plugin, language, _)| language == wanted && own(plugin))
+            .find_map(|(_, _, bundle)| from(bundle, id, args))
     })
 }
 
 #[cfg(test)]
 mod tests {
+    /// A plugin's key, kept out of `t_or("…")` so the used-messages check skips it.
+    const PLUGIN_KEY: &str = "node-demo-say";
+    const OTHER_KEY: &str = "node-other-x";
+
     use std::collections::BTreeSet;
 
     fn ids(source: &str) -> BTreeSet<&str> {
@@ -122,6 +180,28 @@ mod tests {
             .filter_map(|line| line.split_once(" = ").map(|(id, _)| id.trim()))
             .filter(|id| !id.starts_with('#'))
             .collect()
+    }
+
+    #[test]
+    fn a_plugin_names_only_its_own_nodes() {
+        let _texts = super::TEXT_LOCK.lock();
+        super::set_plugin_texts(
+            [
+                ("demo", "en", "node-demo-say = Say\nnode-other-x = Spoof\n"),
+                ("demo", "pl", "node-demo-say = Powiedz\n"),
+                ("demo", "de", "node-demo-say = Sag\n"),
+            ]
+            .into_iter(),
+        );
+        let said = if super::language() == "pl" {
+            "Powiedz"
+        } else {
+            "Say"
+        };
+        assert_eq!(super::t_or(PLUGIN_KEY, "?"), said);
+        assert_eq!(super::t_or(OTHER_KEY, "?"), "?");
+        super::set_plugin_texts(std::iter::empty());
+        assert_eq!(super::t_or(PLUGIN_KEY, "?"), "?");
     }
 
     #[test]

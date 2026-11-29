@@ -17,6 +17,7 @@ mod install;
 mod lsp;
 mod measure;
 mod panels;
+mod plugins;
 mod publish;
 mod run;
 mod settings;
@@ -43,6 +44,7 @@ fn main() -> std::process::ExitCode {
         // Without a home folder the defaults are used, and changes are not kept.
         let config = settings::config_dir().unwrap_or_default();
         settings::init(config.join("settings.toml"), cx);
+        plugins::init(cx);
         // The user's own themes (D-127), loaded again whenever one changes.
         let themes = config.join("themes");
         if std::fs::create_dir_all(&themes).is_ok() {

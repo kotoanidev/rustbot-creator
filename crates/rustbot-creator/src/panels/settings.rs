@@ -9,7 +9,8 @@ use gpui_kit::component::{ActiveTheme as _, IndexPath, ThemeRegistry};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AppContext as _, Context, Entity, FocusHandle, FontWeight, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Window, div, px,
+    PathPromptOptions, PromptLevel, Render, SharedString, Styled as _, Subscription, Window, div,
+    px,
 };
 
 use crate::i18n::{t, t_with};
@@ -31,6 +32,8 @@ pub(crate) struct SettingsPanel {
     themes: Vec<SharedString>,
     /// The toolchain's state, once it is measured.
     toolchain: Option<String>,
+    /// What went wrong when a plugin was last installed or removed.
+    plugin_error: Option<String>,
     _changes: Vec<Subscription>,
 }
 
@@ -86,7 +89,8 @@ impl SettingsPanel {
         let language = cx.new(|cx| SelectState::new(language_labels(), language_at, window, cx));
         let theme = cx.new(|cx| SelectState::new(theme_labels(&themes), theme_at, window, cx));
         let font_size = cx.new(|cx| SelectState::new(sizes, size_at, window, cx));
-        let changes = vec![
+        let mut changes = vec![crate::plugins::observe(cx, |_, cx| cx.notify())];
+        changes.extend([
             cx.subscribe_in(&language, window, |this, select, event, window, cx| {
                 let SelectEvent::Confirm(Some(_)) = event else {
                     return;
@@ -122,7 +126,7 @@ impl SettingsPanel {
                     settings::change(cx, |settings| settings.font_size = FONT_SIZES[ix.row]);
                 }
             }),
-        ];
+        ]);
         cx.spawn(async move |this, cx| {
             let state = cx.background_spawn(async move { toolchain_state() }).await;
             let _ = this.update(cx, |this, cx| {
@@ -139,9 +143,182 @@ impl SettingsPanel {
             font_size,
             themes,
             toolchain: None,
+            plugin_error: None,
             _changes: changes,
         }
     }
+
+    /// "Install from file…": reads the plugin, shows what it adds and warns that its code
+    /// goes into the bots, then installs it once the user agrees (D-192).
+    fn install_plugin(window: &mut Window, cx: &mut Context<'_, Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t("plugin-pick").into()),
+        });
+        let plugins = crate::plugins::current(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(mut paths))) = paths.await else {
+                return;
+            };
+            let Some(path) = paths.pop() else { return };
+            let read = plugins.clone();
+            let loaded = cx
+                .background_spawn(async move { crate::plugins::inspect(&read, &path) })
+                .await;
+            let (bytes, plugin) = match loaded {
+                Ok(loaded) => loaded,
+                Err(e) => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.plugin_error = Some(t_with("plugin-not-installed", &[("error", &e)]));
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let Ok(answer) = cx.update(|window, cx| {
+                let (yes, cancel) = (t("plugin-install"), t("cancel"));
+                window.prompt(
+                    PromptLevel::Warning,
+                    &install_title(&plugins, &plugin),
+                    Some(&install_detail(&plugin)),
+                    &[yes.as_str(), cancel.as_str()],
+                    cx,
+                )
+            }) else {
+                return;
+            };
+            if answer.await != Ok(0) {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.plugin_error = crate::plugins::install(&bytes, plugin, cx)
+                    .err()
+                    .map(|e| t_with("plugin-not-installed", &[("error", &e)]));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The installed plugins, each with "Remove", the files that are not plugins, and
+    /// "Install from file…".
+    fn plugins_part(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let hint = |text: String| {
+            div()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(text)
+        };
+        let plugins = crate::plugins::current(cx);
+        let mut part = v_flex()
+            .gap(px(8.))
+            .child(hint(t("settings-plugins-about")));
+        if plugins.list.is_empty() {
+            part = part.child(hint(t("settings-plugins-none")));
+        }
+        for (ix, installed) in plugins.list.iter().enumerate() {
+            let plugin = &installed.plugin;
+            let id = plugin.id.clone();
+            part = part.child(
+                h_flex()
+                    .gap(px(12.))
+                    .child(
+                        v_flex()
+                            .child(format!("{} {}", plugin.name, plugin.version))
+                            .child(hint(plugin_summary(plugin))),
+                    )
+                    .child(
+                        Button::new(("plugin-remove", ix))
+                            .label(t("settings-plugin-remove"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.plugin_error = crate::plugins::remove(&id, cx)
+                                    .err()
+                                    .map(|e| t_with("plugin-not-removed", &[("error", &e)]));
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        for (path, error) in &plugins.broken {
+            let file = path.display().to_string();
+            part = part.child(hint(t_with(
+                "settings-plugin-broken",
+                &[("file", &file), ("error", error)],
+            )));
+        }
+        if let Some(error) = &self.plugin_error {
+            part = part.child(hint(error.clone()));
+        }
+        part.child(
+            h_flex().child(
+                Button::new("plugin-install")
+                    .label(t("settings-plugin-install"))
+                    .on_click(cx.listener(|_, _, window, cx| Self::install_plugin(window, cx))),
+            ),
+        )
+    }
+}
+
+/// A plugin's nodes and crates, in one line.
+fn plugin_summary(plugin: &rustbot_plugin_host::Plugin) -> String {
+    t_with(
+        "settings-plugin-summary",
+        &[
+            ("id", &plugin.id),
+            ("nodes", &plugin.nodes.len().to_string()),
+            ("crates", &crates(plugin)),
+        ],
+    )
+}
+
+fn crates(plugin: &rustbot_plugin_host::Plugin) -> String {
+    if plugin.crates.is_empty() {
+        return t("plugin-crates-none");
+    }
+    plugin
+        .crates
+        .iter()
+        .map(|c| format!("{} {}", c.name, c.version))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn install_title(
+    plugins: &crate::plugins::Plugins,
+    plugin: &rustbot_plugin_host::Plugin,
+) -> String {
+    match plugins.get(&plugin.id) {
+        Some(old) => t_with(
+            "plugin-replace-title",
+            &[
+                ("name", &plugin.name),
+                ("old", &old.plugin.version),
+                ("version", &plugin.version),
+            ],
+        ),
+        None => t_with(
+            "plugin-install-title",
+            &[("name", &plugin.name), ("version", &plugin.version)],
+        ),
+    }
+}
+
+/// The warning before a plugin is installed, with what it adds to the bots.
+fn install_detail(plugin: &rustbot_plugin_host::Plugin) -> String {
+    let nodes: Vec<String> = plugin
+        .nodes
+        .iter()
+        .map(|node| crate::i18n::t_or(&format!("node-{}", node.id.replace('.', "-")), &node.id))
+        .collect();
+    format!(
+        "{}\n\n{}\n{}",
+        t("plugin-install-detail"),
+        t_with("plugin-install-nodes", &[("nodes", &nodes.join(", "))]),
+        t_with("plugin-install-crates", &[("crates", &crates(plugin))]),
+    )
 }
 
 /// Whether the private Rust is installed (D-017), where, and the room it takes.
@@ -191,6 +368,7 @@ impl Render for SettingsPanel {
             self.theme
                 .update(cx, |list, cx| list.set_items(labels, window, cx));
         }
+        let plugins = self.plugins_part(cx);
         let theme = cx.theme();
         let row = |label: String, select: &Choice| {
             h_flex()
@@ -224,6 +402,8 @@ impl Render for SettingsPanel {
             .text_color(theme.foreground)
             .child(heading(t("settings-appearance")))
             .child(appearance)
+            .child(heading(t("settings-plugins")))
+            .child(plugins)
             .child(heading(t("settings-toolchain")))
             .child(hint(
                 self.toolchain

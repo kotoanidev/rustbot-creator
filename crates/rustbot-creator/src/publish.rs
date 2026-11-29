@@ -225,10 +225,7 @@ fn saw(state: &mut AppState, (name, bot, backups, logs): Answer, cx: &mut Contex
             state.published.cursor = None;
         }
         // Graphs with problems generate nothing; the last answer stands then.
-        if let (Some(bot), Ok(output)) = (
-            &bot,
-            rustbot_codegen::generate(&state.project, &state.registry),
-        ) {
+        if let (Some(bot), Ok(output)) = (&bot, state.generate()) {
             state.published.out_of_date =
                 bot.codegen != crate::host::fingerprint(&state.project, &output);
         }

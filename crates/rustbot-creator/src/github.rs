@@ -594,7 +594,7 @@ fn files(state: &AppState) -> Result<BTreeMap<String, Vec<u8>>, String> {
             add(&graph, bytes);
         }
     }
-    let output = rustbot_codegen::generate(project, &state.registry)
+    let output = rustbot_codegen::generate_with(project, &state.registry, &*state.plugins)
         .map_err(|_| t("github-graphs-invalid"))?;
     for (path, text) in output.files {
         add(&path, text.into_bytes());

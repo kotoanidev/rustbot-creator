@@ -728,3 +728,27 @@ cloudflare-send-token = Send
 cloudflare-ready = Cloudflare deploys are set up. The next send deploys the bot; Deploys shows how it goes.
 cloudflare-stopped = Sends no longer deploy. The bot keeps running on Cloudflare until you remove it there.
 github-workflow-scope = The GitHub connection cannot send the deploy workflow. Connect again.
+
+## Plugins (D-189–D-194)
+settings-plugins = Plugins
+settings-plugins-about = Plugins add nodes. Their code goes into your bots, so install only plugins you trust.
+settings-plugins-none = No plugins are installed.
+settings-plugin-install = Install from file…
+settings-plugin-remove = Remove
+settings-plugin-summary = { $id } · nodes: { $nodes } · crates: { $crates }
+settings-plugin-broken = { $file } is not a plugin: { $error }
+plugin-pick = Choose a plugin (.wasm)
+plugin-install = Install
+plugin-install-title = Install the plugin “{ $name }” { $version }?
+plugin-replace-title = Replace the plugin “{ $name }” { $old } with { $version }?
+plugin-install-detail = The plugin's code goes into every bot that uses its nodes, and runs there with the bot's token. Install it only if you trust where it comes from.
+plugin-install-nodes = Nodes: { $nodes }
+plugin-install-crates = Crates from crates.io: { $crates }
+plugin-crates-none = none
+plugin-not-installed = The plugin was not installed: { $error }
+plugin-not-removed = The plugin was not removed: { $error }
+plugin-twice = another file has the plugin “{ $id }”
+plugin-not-a-file = not a file of at most 64 MB
+plugin-no-host = plugins cannot run on this computer
+plugin-no-folder = the app's data folder is unknown
+problem-plugin-missing = The node type { $type } needs the plugin “{ $plugin }”, which is not installed.

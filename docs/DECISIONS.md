@@ -2483,6 +2483,26 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-047 — How the app keeps plugins
+- **Date:** 2026-11-29
+- **Choice:**
+  - **Where:** installed plugins are `<data dir>/plugins/<id>.wasm`, beside the private
+    Rust. They load in the background after the window opens, so the first frame does
+    not wait for wasmtime to compile them (D-038). A project opened earlier gets their
+    nodes once they are in.
+  - **Settings, "Plugins":** lists each plugin with its id, node count and crates, with
+    "Remove". "Install from file…" reads the file, shows its nodes and crates under a
+    warning that its code goes into the bots with their token, and on "Install" copies
+    it in. Installing a plugin whose id is installed replaces it. A file in the folder
+    that is not a plugin is listed with why. Plugin files are at most 64 MB.
+  - **Texts:** a plugin's English and Polish Fluent texts are used only for its own
+    keys, `node-<id>-…` and `prop-<id>-…`, and the app's own texts come first.
+  - **Code:** the app answers codegen's `Plugins` trait. A plugin is a pure function of
+    a node (D-189), and the project tree and code view generate often, so each answer
+    is kept, with up to 1000 kept before they are all forgotten.
+  - **Numbering:** the plugins phase is phase 13 in `ROADMAP.md`, since phase 11 is
+    Windows and 12 the Cloud pilot.
+
 ### C-046 — What the plugin host allows
 - **Date:** 2026-11-29
 - **Choice:**
