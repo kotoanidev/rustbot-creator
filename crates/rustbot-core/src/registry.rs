@@ -1322,7 +1322,10 @@ impl Registry {
                         || self.get(&node.kind).is_some_and(|t| {
                             t.category != Category::Trigger && !t.provides.is_empty()
                         });
-                    if provides && edge.from.pin == "then" {
+                    // A cooldown's minutes left are known on both of its outputs (D-213).
+                    let given = edge.from.pin == "then"
+                        || (node.kind == "core.cooldown" && edge.from.pin == "waiting");
+                    if provides && given {
                         after.ran.push(id.clone());
                     }
                     after
@@ -1438,6 +1441,17 @@ fn check_node(
         problems.extend(check_prop(prop, node.props.get(&prop.name), scope, memory));
     }
     problems.extend(check_memory_node(node, scope, memory));
+    // A range typed in must be numbers; a template is checked when the bot runs.
+    if node.kind == "core.random" {
+        for name in ["min", "max"] {
+            let value = node.props.get(name).and_then(serde_json::Value::as_str);
+            if let Some(value) = value.filter(|v| !v.trim().is_empty() && !v.contains('{'))
+                && value.trim().parse::<f64>().is_err()
+            {
+                problems.push(ProblemKind::NotANumber(name.to_owned()));
+            }
+        }
+    }
     if node.kind == "core.show_form" {
         if context.late {
             problems.push(ProblemKind::FormNotFirst);
@@ -1585,7 +1599,8 @@ fn check_memory_node(node: &Node, scope: &[Variable], memory: &[MemoryVar]) -> V
     // A number typed in must be one; a template is checked when the bot runs.
     let not_number = |value: &str| !value.contains('{') && value.trim().parse::<f64>().is_err();
     match (node.kind.as_str(), var.ty) {
-        ("core.memory_change", MemoryType::Text) => {
+        // Only a number can change by an amount, or keep a cooldown's time (D-213).
+        ("core.memory_change" | "core.cooldown", MemoryType::Text) => {
             problems.push(ProblemKind::NotANumber("variable".to_owned()));
         }
         ("core.memory_change", MemoryType::Number)

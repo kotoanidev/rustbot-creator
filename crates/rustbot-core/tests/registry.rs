@@ -991,6 +991,61 @@ fn with_memory() -> Registry {
     registry
 }
 
+/// "Random number" and "Cooldown" (D-213): their numbers and variable are checked, and
+/// what they give is known after them, on both of a cooldown's outputs.
+#[test]
+fn random_numbers_and_cooldowns_are_checked() {
+    let registry = with_memory();
+    let check = |nodes: serde_json::Value, edges: serde_json::Value| -> Vec<ProblemKind> {
+        let graph: Graph = serde_json::from_value(serde_json::json!({
+            "schema": 1, "nodes": nodes, "edges": edges
+        }))
+        .unwrap();
+        registry
+            .validate(&graph)
+            .into_iter()
+            .map(|p| p.kind)
+            .collect()
+    };
+    let command = serde_json::json!({ "type": "core.slash_command", "props": {
+        "name": "work", "description": "Works" } });
+    let reply = |content: &str| serde_json::json!({ "type": "core.reply", "props": { "content": content } });
+    let random = |min: &str, max: &str| {
+        check(
+            serde_json::json!({ "n1": command, "n2": { "type": "core.random",
+                "props": { "min": min, "max": max } }, "n3": reply("{random}") }),
+            serde_json::json!([ { "from": "n1.then", "to": "n2.run" },
+                                { "from": "n2.then", "to": "n3.run" } ]),
+        )
+    };
+    assert_eq!(random("-5", "{memory.warnings}"), Vec::new());
+    assert_eq!(
+        random("one", "6"),
+        vec![ProblemKind::NotANumber("min".to_owned())]
+    );
+    let cooldown = |variable: &str| {
+        check(
+            serde_json::json!({ "n1": command, "n2": { "type": "core.cooldown",
+                "props": { "variable": variable, "minutes": "1440" } },
+                "n3": reply("again"), "n4": reply("in {cooldown} min") }),
+            serde_json::json!([ { "from": "n1.then", "to": "n2.run" },
+                                { "from": "n2.then", "to": "n3.run" },
+                                { "from": "n2.waiting", "to": "n4.run" } ]),
+        )
+    };
+    assert_eq!(cooldown("warnings"), Vec::new());
+    assert_eq!(
+        cooldown("log"),
+        vec![ProblemKind::NotANumber("variable".to_owned())]
+    );
+    // Not before the node.
+    let early = check(
+        serde_json::json!({ "n1": command, "n2": reply("{random}") }),
+        serde_json::json!([ { "from": "n1.then", "to": "n2.run" } ]),
+    );
+    assert_ne!(early, Vec::new());
+}
+
 #[test]
 fn memory_is_read_and_changed_where_its_owner_is_known() {
     let registry = with_memory();

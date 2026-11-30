@@ -412,6 +412,7 @@ fn memory() -> Vec<rustbot_core::MemoryVar> {
         var("balance", MemoryType::Number, MemoryScope::User, "100"),
         var("motd", MemoryType::Text, MemoryScope::Global, "Welcome!"),
         var("log", MemoryType::Text, MemoryScope::Server, ""),
+        var("worked", MemoryType::Number, MemoryScope::Member, ""),
     ]
 }
 
@@ -419,6 +420,33 @@ fn memory() -> Vec<rustbot_core::MemoryVar> {
 #[allow(clippy::too_many_lines)] // the graphs, as data
 fn remembering() -> Vec<GraphFile> {
     vec![
+        // D-213: at most once an hour, a random amount of balance.
+        command_graph(
+            "work",
+            serde_json::json!({
+                "schema": 1,
+                "nodes": {
+                    "n1": { "type": "core.slash_command", "props": {
+                        "name": "work", "description": "Earns a little" } },
+                    "n2": { "type": "core.cooldown", "props": {
+                        "variable": "worked", "minutes": "60" } },
+                    "n3": { "type": "core.random", "props": { "min": "10", "max": "{memory.warnings}" } },
+                    "n4": { "type": "core.memory_change", "props": {
+                        "variable": "balance", "amount": "{random}" } },
+                    "n5": { "type": "core.reply", "props": {
+                        "content": "You earned {random}, now {memory.balance}" } },
+                    "n6": { "type": "core.reply", "props": { "private": true,
+                        "content": "Come back in {cooldown} min" } }
+                },
+                "edges": [
+                    { "from": "n1.then", "to": "n2.run" },
+                    { "from": "n2.then", "to": "n3.run" },
+                    { "from": "n3.then", "to": "n4.run" },
+                    { "from": "n4.then", "to": "n5.run" },
+                    { "from": "n2.waiting", "to": "n6.run" }
+                ]
+            }),
+        ),
         command_graph(
             "warn",
             serde_json::json!({
@@ -1415,6 +1443,7 @@ fn memory_snapshot() {
     for (name, path) in [
         ("memory_warn", "src/commands/warn.rs"),
         ("memory_shop", "src/commands/shop.rs"),
+        ("memory_work", "src/commands/work.rs"),
         ("memory_earn", "src/events/earn.rs"),
         ("memory_module", "src/memory.rs"),
         ("memory_main", "src/main.rs"),

@@ -60,8 +60,49 @@ pub(crate) fn all() -> Vec<NodeType> {
         create_role(),
         delete("core.delete_role", "role", DataType::Role, "manage_roles"),
         ranking(),
+        random(),
+        cooldown(),
         custom_code(),
     ]
+}
+
+/// "Random number" (D-213): a whole number from `min` to `max`, both included, as
+/// `{random}` for the nodes after it.
+fn random() -> NodeType {
+    NodeType {
+        id: "core.random".to_owned(),
+        category: Category::Data,
+        pins: vec![flow("run", Direction::In), flow("then", Direction::Out)],
+        props: vec![text_template("min", true), text_template("max", true)],
+        provides: vec![var("random", DataType::Number)],
+        intents: Vec::new(),
+        permission: None,
+        triggers: Vec::new(),
+    }
+}
+
+/// "Cooldown" (D-213): "then" at most once every `minutes`, else "waiting". The time is
+/// kept in a number memory variable, whose scope is the cooldown's; `{cooldown}` is the
+/// minutes left, 0 on "then".
+fn cooldown() -> NodeType {
+    NodeType {
+        id: "core.cooldown".to_owned(),
+        category: Category::Logic,
+        pins: vec![
+            flow("run", Direction::In),
+            flow("then", Direction::Out),
+            flow("waiting", Direction::Out),
+        ],
+        props: vec![
+            prop("variable", PropKind::Memory, true),
+            prop("user", PropKind::Variable(DataType::User), false),
+            prop("minutes", PropKind::Number { max: 43_200 }, true),
+        ],
+        provides: vec![var("cooldown", DataType::Number)],
+        intents: Vec::new(),
+        permission: None,
+        triggers: Vec::new(),
+    }
 }
 
 /// "Custom code" (D-176): calls a function of the user's own code in `src/` with the

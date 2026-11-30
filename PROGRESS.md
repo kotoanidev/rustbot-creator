@@ -558,14 +558,20 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   in the marketplace index (commit `21a83c3` there). `marketplace_templates_compile`
   built all three against djs-rs with clippy. The only warning is the ticket's "Close",
   on purpose.
-- **Next, step 2:** the "Random number" and "Cooldown" core nodes (D-213):
-  - in `core_nodes.rs`, codegen with snapshots, Fluent texts, a node in
-    `generated_bot_compiles`;
-  - `fastrand` in the generated `Cargo.toml` only when "Random number" is used;
-  - "Cooldown" keeps the time in a memory variable the user picks, whose scope
-    (member, user, server, bot) is the cooldown's.
+- **Step 2 is ✅ done (C-053).** The `core.random` and `core.cooldown` nodes have:
+  - their definitions, checks and code, with the Fluent texts;
+  - `fastrand` only when used;
+  - the `memory_work` snapshot and the validation test.
 
-  Then step 3, the economy template.
+  `generated_bot_compiles` built them with clippy, beside the example plugin's own
+  `fastrand`.
+- **Next, step 3:** the `economy` template in the marketplace (D-210):
+  - memory `coins` (number, member, start 0) and `last_daily` and `last_work`;
+  - `/balance`, `/pay`, `/give` (Manage Server), `/top` (ranking);
+  - `/daily` (cooldown 1440 min, fixed reward);
+  - `/work` (cooldown 60 min, random reward).
+
+  Then run `marketplace_templates_compile` and add it to the index.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

@@ -529,6 +529,8 @@ impl<'a> Body<'a> {
                 self.fallible(id, &action)?
             }
             "core.ranking" => (self.ranking(id)?, false),
+            "core.random" => (self.random(id), true),
+            "core.cooldown" => (self.cooldown(id)?, false),
             "core.custom_code" => self.custom_code(id)?,
             _ => self.plugin_node(id)?,
         };
@@ -979,6 +981,57 @@ impl<'a> Body<'a> {
             }
             other => unreachable!("{other} is not a managing action"),
         }
+    }
+
+    /// "Random number" (D-213): `random`, a whole number from `min` to `max` either way
+    /// round, as an `f64` like every number.
+    fn random(&mut self, id: &NodeId) -> TokenStream {
+        let graph = &self.file.graph;
+        let (min, max) = (text(graph, id, "min"), text(graph, id, "max"));
+        let (min, max) = (self.number(min), self.number(max));
+        quote! {
+            #[allow(unused_variables)]
+            let random = {
+                let (a, b): (f64, f64) = (#min, #max);
+                fastrand::i64((a.min(b).round() as i64)..=(a.max(b).round() as i64)) as f64
+            };
+        }
+    }
+
+    /// "Cooldown" (D-213): the time of the last "then" is kept in the variable, as Unix
+    /// seconds; `cooldown` is the whole minutes left.
+    fn cooldown(&mut self, id: &NodeId) -> Result<TokenStream, Error> {
+        let graph = &self.file.graph;
+        let var = self.memory_var(text(graph, id, "variable"));
+        let user = match text(graph, id, "user") {
+            "" => "user",
+            user => user,
+        };
+        let key = self.memory_key(&var, user);
+        let minutes = self.number(text(graph, id, "minutes"));
+        let name = &var.name;
+        let then = self.after(id, "then")?;
+        let waiting = self.after(id, "waiting")?;
+        Ok(quote! {
+            let cooldown_key: &str = #key;
+            let cooldown_now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0.0, |since| since.as_secs_f64())
+                .floor();
+            let cooldown_last: f64 = crate::memory::read(#name, cooldown_key, "0")
+                .parse()
+                .unwrap_or(0.0);
+            #[allow(unused_variables)]
+            let cooldown = ((cooldown_last + #minutes * 60.0 - cooldown_now) / 60.0)
+                .ceil()
+                .max(0.0);
+            if cooldown <= 0.0 {
+                crate::memory::set(#name, cooldown_key, crate::memory::number(cooldown_now))?;
+                #then
+            } else {
+                #waiting
+            }
+        })
     }
 
     /// "Ranking" (D-122): `ranking`, the top users of a number variable as lines, if a
@@ -2090,6 +2143,8 @@ fn made(path: &str) -> Option<TokenStream> {
     let made = format_ident!("{var}");
     Some(match (var, field) {
         ("ranking", "") => quote!(ranking),
+        ("random", "") => quote!(random),
+        ("cooldown", "") => quote!(cooldown),
         ("created_channel" | "created_thread", "id") => quote!(#made.id()),
         ("created_channel" | "created_thread", "name") => {
             quote!(#made.name().unwrap_or_default())

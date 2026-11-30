@@ -2622,6 +2622,28 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-053 — The "Random number" and "Cooldown" nodes
+- **Date:** 2026-11-30
+- **Choice:**
+  - **`core.random`** (Data):
+    - `min` and `max` are numbers or templates, so 0, negatives and
+      `{memory.x}` work, unlike a number field. Typed-in ones must be numbers.
+    - It gives `{random}`, a whole number from the lower to the higher, both included,
+      rounded. The order of the two does not matter.
+    - The generated code calls `fastrand::i64`. A bot that uses the node gets
+      `fastrand = "2"`, unless a plugin already asks for `fastrand`, whose requirement is
+      kept (djs-rs brings 2.x anyway).
+  - **`core.cooldown`** (Logic):
+    - `variable` is a number memory variable that keeps the Unix time of the last
+      "then". `user` is whose it is, empty for who started this. `minutes` is from 1 to
+      43200 (30 days).
+    - "then" when the time has passed, which also stores now; "waiting" otherwise. Its
+      scope is the variable's, e.g. per member.
+    - `{cooldown}` is the whole minutes left, rounded up, 0 on "then", and known on both
+      outputs.
+    - Two runs at the same moment may both pass; that is accepted for a game's
+      cooldown.
+
 ### C-052 — The first marketplace templates
 - **Date:** 2026-11-30
 - **Choice:**

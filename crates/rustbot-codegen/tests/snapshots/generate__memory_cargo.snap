@@ -29,3 +29,6 @@ features = ["env-filter"]
 
 [dependencies.serde_json]
 version = "1"
+
+[dependencies.fastrand]
+version = "2"

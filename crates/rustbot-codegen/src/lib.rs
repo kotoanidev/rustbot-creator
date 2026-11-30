@@ -341,6 +341,21 @@ fn plugin_crates(
             }
         }
     }
+    // "Random number" (D-213) needs fastrand; djs-rs brings it anyway, and any 2.x has
+    // what it calls, so a plugin's own requirement of it is kept as it is.
+    let random = project
+        .graphs
+        .iter()
+        .flat_map(|file| file.graph.nodes.values())
+        .any(|node| node.kind == "core.random");
+    if random && !crates.contains_key("fastrand") {
+        let fastrand = Crate {
+            name: "fastrand".to_owned(),
+            version: "2".to_owned(),
+            features: Vec::new(),
+        };
+        crates.insert("fastrand".to_owned(), fastrand);
+    }
     Ok(crates.into_values().collect())
 }
 
