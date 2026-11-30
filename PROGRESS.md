@@ -542,9 +542,13 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   Open for the owner (in "Open questions"):
   - `schtasks /End` and the child bot, on a real Windows PC;
   - the Windows system language, which needs `sys-locale` as a direct dependency.
-- **Next:** the review round (D-205) is done in code. Ask the owner:
-  - the open questions above: Cloud binaries, `windows-sys`, `sys-locale`;
-  - what comes next (D-043).
+- **The review round (D-205) is ✅ done in code.** The owner answered:
+  - D-206: check `schtasks /End` on a real PC first;
+  - D-207: `sys-locale` reads the system language (done);
+  - D-208: Cloud takes text only for the pilot;
+  - D-209: new bot templates come next.
+- **Next:** plan the new templates (D-209), asking the owner which ones and whether
+  they are free.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

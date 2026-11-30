@@ -88,9 +88,11 @@ fn text() -> &'static Text {
 fn system_is_polish() -> bool {
     static POLISH_SYSTEM: OnceLock<bool> = OnceLock::new();
     *POLISH_SYSTEM.get_or_init(|| {
+        // The environment first, where it is set; Windows sets none of it (D-207).
         ["LC_ALL", "LC_MESSAGES", "LANG"]
             .iter()
             .find_map(|key| std::env::var(key).ok().filter(|value| !value.is_empty()))
+            .or_else(sys_locale::get_locale)
             .is_some_and(|value| value.starts_with("pl"))
     })
 }

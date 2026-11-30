@@ -1798,6 +1798,35 @@ alternatives that were considered, and why.
 - **Alternatives:** new bot templates; plugin panels and integrations; Cloudflare
   Workers bots.
 
+### D-206 — Windows: check whether ending the task ends the bot, then fix it
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** the owner checks on a real Windows PC whether `schtasks /End` leaves the
+  hosted bot, the launcher's child, running (C-051). Only if it does, a job object that
+  ends the child with the launcher is added, with `windows-sys` as a Windows-only direct
+  dependency.
+- **Alternatives:** add the job object now, without checking.
+
+### D-207 — `sys-locale` reads the system language
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** `sys-locale` 0.3.2, already in the tree through gpui, becomes a direct
+  dependency of the app. "Follow the system" uses it, so a Polish Windows starts in
+  Polish. `LC_ALL`, `LC_MESSAGES` and `LANG` still come first where they are set.
+- **Alternatives:** leave it; Windows users pick Polish by hand.
+
+### D-208 — RustBot Cloud takes text files only, for the pilot
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** publishing keeps refusing a project with a file in `src/` that is not
+  text, naming the file (C-040). Binary files wait until someone needs them.
+- **Alternatives:** base64 files in the Cloud API, on the app's and the server's side.
+
+### D-209 — New bot templates come next
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** after the review round (D-205), new bot templates, e.g. tickets,
+  verification and economy. Which ones, and whether they are free, is asked before they
+  are planned.
+- **Alternatives:** plugin panels and integrations; Cloudflare Workers bots; wait for
+  the owner's live tests.
+
 ---
 
 ## Defaults chosen by Claude (reviewable)
@@ -2881,18 +2910,11 @@ alternatives that were considered, and why.
   YAML into itself, so the app cannot add a Polish one at runtime. A few component
   strings, such as an input's context menu or "Search...", stay English. Contribute a
   Polish translation upstream to gpui-component, or ask gpui-kit for a runtime hook?
-- **Windows: does ending the task end the bot? (C-051)** The launcher starts the bot as
+- **Windows: does ending the task end the bot? (C-051, D-206)** The launcher starts the bot as
   its child, and `schtasks /End` may end only the launcher. Then the pause while Run
   tests, Stop and Update would leave the hosted bot online. Check it on a real PC. If it
   holds, a job object that ends the child with the launcher needs `windows-sys` as a
   direct dependency (it is already in the tree through gpui).
-- **Windows: the system language (C-051):** "Follow the system" reads `LANG` and the like,
-  which Windows does not set, so a Polish Windows starts in English. `sys-locale` 0.3.2,
-  already in the tree through gpui, would read it as a direct dependency.
-- **Binary files in RustBot Cloud (C-040):** publishing refuses a project with a file in
-  `src/` that is not text, e.g. an image for `include_bytes!`, naming the file. Run and
-  export take it. Should the Cloud payload carry binary files (base64), or is text only
-  enough for the pilot?
 
 The agenda for detailed planning. Each one becomes a `D-NNN` once the owner answers it.
 

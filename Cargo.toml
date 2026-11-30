@@ -53,6 +53,8 @@ prettyplease = "0.3.0"
 directories = "6.0.0"
 ureq = "3.5.2"
 sha2 = "0.11.1"
+# The system language, on Windows too (D-207).
+sys-locale = "0.3.2"
 # Secrets in the OS keyring (D-020).
 keyring = "4.2.0"
 # The Windows program's icon and file details, at build time (D-155).
