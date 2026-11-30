@@ -647,8 +647,11 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - tests see glides end at once (`GLIDE` is zero under `cfg(test)`).
 - **Phase 18, the redesign (D-221), is in progress.** The owner finds the look still not
   satisfying. `shots.rs` renders every screen to PNG (C-057), and the component icons are
-  drawn now. An audit of every screen is under way. **Next:** proposals as pictures, the
-  owner's choice recorded as D-222 and on, and only then the build.
+  drawn now. The owner chose from HTML mock-ups (kept only in the session's scratchpad):
+  look A, cool graphite with one blue accent (D-222); 13 px text (D-223); the Discord
+  preview, content on nodes, Ctrl+K search and a Hosting menu (D-224); and emoji reported
+  upstream with a workaround to try (D-225). **Next:** build it in the order of phase 18
+  in `ROADMAP.md`, rendering the screens with `shots` after each step.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

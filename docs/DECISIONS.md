@@ -1944,6 +1944,45 @@ alternatives that were considered, and why.
   audited on real renders, and the direction is proposed to the owner as pictures before
   it is built.
 
+### D-222 — Look A: cool graphite with one blue accent
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** the app gets the look of mock-up A (D-221):
+  - cool graphite greys, with one blue accent for the main action, the selection and
+    focus, in a dark and a light version;
+  - the canvas is the darkest surface, and nodes stand above it;
+  - icons replace text glyphs such as "▶", "+" and "⚙".
+  The app ships these two themes and uses them by default. The user's own themes still
+  work (D-127).
+- **Alternatives:** B, warm graphite with a rust accent; A by default with B as a theme.
+
+### D-223 — The default text size is 13 px
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** the default font size goes from 16 to 13 px, as in JetBrains, VS Code and
+  Zed. The setting keeps its range of 12–20 px.
+- **Alternatives:** 14 px; keep 16 px.
+
+### D-224 — New functions with the redesign
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:**
+  - **Discord preview:** under the form, a message or a command looks as Discord will
+    show it, with sample values for its variables.
+  - **Content on nodes:** a node shows what it does, such as a reply's text, who is
+    banned or a command's options, not only its type.
+  - **Search with Ctrl+K:** one field in the toolbar finds commands, events, nodes,
+    message texts and the app's own actions.
+  - **A "Hosting" menu (amends D-217):** Export, hosting on this PC and Cloud move into
+    one menu next to Run. The toolbar also gets the project's name, undo and redo, and
+    the save state.
+- **Alternatives:** any subset.
+
+### D-225 — Emoji: report the bug, and look for a workaround
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** emoji are blank on Fedora. Its only emoji font is COLRv1, and gpui's font
+  renderer draws only COLRv0 and bitmaps. The bug is reported to `longbridge/gpui-kit`.
+  A workaround with a color emoji font in the app is tried, and the owner is asked about
+  its size and licence before it is added.
+- **Alternatives:** only report it; leave it for later.
+
 ---
 
 ## Defaults chosen by Claude (reviewable)
