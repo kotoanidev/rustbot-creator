@@ -565,13 +565,16 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
 
   `generated_bot_compiles` built them with clippy, beside the example plugin's own
   `fastrand`.
-- **Next, step 3:** the `economy` template in the marketplace (D-210):
-  - memory `coins` (number, member, start 0) and `last_daily` and `last_work`;
-  - `/balance`, `/pay`, `/give` (Manage Server), `/top` (ranking);
-  - `/daily` (cooldown 1440 min, fixed reward);
-  - `/work` (cooldown 60 min, random reward).
-
-  Then run `marketplace_templates_compile` and add it to the index.
+- **Step 3 is ✅ done (C-054).** `economy` 1.0.0 is in the marketplace (commit
+  `cb5a913` there), and builds with the three others.
+  - Its `/top` text showed a gap: a Fluent message's second line must be indented, and
+    the app dropped a broken one quietly. Templates with texts Fluent cannot fully read
+    are now refused.
+  - The generator of the four templates is a one-off script, not kept. The JSON files
+    in the marketplace are the source now.
+- **Phase 15 is done in code.** The owner's check: install each template from the
+  Marketplace tab, fill in the IDs, and run it on a test server.
+- **Next:** ask the owner what comes next (D-043).
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

@@ -175,7 +175,7 @@ layer, before the scope widens.
 ## Phase 15 — New templates (D-209–D-213)
 - [x] Tickets, verification and suggestions in the marketplace (D-210–D-212, C-052)
 - [x] The "Random number" and "Cooldown" core nodes (D-213, C-053)
-- [ ] Economy: balance, `/pay`, `/give`, `/top`, `/daily` and `/work` (D-210)
+- [x] Economy: balance, `/pay`, `/give`, `/top`, `/daily` and `/work` (D-210, C-054)
 - [ ] The owner's live check: the templates on a test server
 
 # Later (order still to be decided)

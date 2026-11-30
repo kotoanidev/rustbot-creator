@@ -2622,6 +2622,23 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-054 — The economy template, and Fluent checked in templates
+- **Date:** 2026-11-30
+- **Choice:**
+  - **`economy` 1.0.0:**
+    - memory per member: `coins`, `last_daily` and `last_work`;
+    - `/balance` and `/top` (ranking of 10);
+    - `/pay` refuses 0 or less and more than the balance;
+    - `/give` needs Manage Server;
+    - `/daily` gives 100 once in 1440 minutes, and `/work` gives a random 10–50 once
+      in 60.
+
+    Amounts are numbers, so they may have decimals.
+  - **Fluent:** a template whose texts Fluent cannot fully read is refused. A line after
+    a message's first must be indented, and a broken one used to be dropped quietly.
+  - **App version:** the index has no "needs app version" field. The economy's
+    description says it needs the two new nodes. See "Open questions".
+
 ### C-053 — The "Random number" and "Cooldown" nodes
 - **Date:** 2026-11-30
 - **Choice:**
@@ -2984,6 +3001,10 @@ alternatives that were considered, and why.
   YAML into itself, so the app cannot add a Polish one at runtime. A few component
   strings, such as an input's context menu or "Search...", stay English. Contribute a
   Polish translation upstream to gpui-component, or ask gpui-kit for a runtime hook?
+- **The app version an item needs:** an item that uses newer nodes, e.g. the economy
+  template, installs on an older app and then shows unknown nodes. Should the index get
+  an optional `app` field (the lowest version) that older apps show as "needs a newer
+  app"? It matters once there are releases.
 - **Windows: does ending the task end the bot? (C-051, D-206)** The launcher starts the bot as
   its child, and `schtasks /End` may end only the launcher. Then the pause while Run
   tests, Stop and Update would leave the hosted bot online. Check it on a real PC. If it

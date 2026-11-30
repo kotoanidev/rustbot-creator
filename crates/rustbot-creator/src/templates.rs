@@ -131,6 +131,15 @@ impl TemplateFile {
         if !languages_ok {
             return Err("texts are needed in English, and may be in Polish".to_owned());
         }
+        // A text Fluent cannot read would be left out quietly, so the author hears now.
+        for (language, source) in &self.texts {
+            if let Err((_, errors)) = fluent_bundle::FluentResource::try_new(source.clone()) {
+                return Err(format!(
+                    "the {language} texts are not valid Fluent: {:?}",
+                    errors[0]
+                ));
+            }
+        }
         for (ix, var) in self.memory.iter().enumerate() {
             let twice = self.memory[..ix].iter().any(|other| other.name == var.name);
             if !rustbot_core::registry::valid_memory_name(&var.name) || twice {
@@ -474,6 +483,8 @@ mod tests {
             v["texts"].as_object_mut().unwrap().remove("en");
         });
         refused(&|v| v["texts"]["de"] = "x = y".into());
+        // A second line must be indented, or Fluent cannot read it.
+        refused(&|v| v["texts"]["en"] = "template-dice = Dice\ntpl-dice-top = Top:\n{x}\n".into());
         refused(&|v| {
             let var = v["memory"][0].clone();
             v["memory"].as_array_mut().unwrap().push(var);
