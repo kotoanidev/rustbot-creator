@@ -2699,6 +2699,22 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-056 — How several selected nodes behave (D-220)
+- **Date:** 2026-11-30
+- **Choice:**
+  - **Properties:** with several nodes selected, Properties shows the one clicked last,
+    as Blender shows its active object. A box selection of several shows none.
+  - **Clicks:** a click on one of several selected nodes, without dragging, selects it
+    alone, as in Figma.
+  - **Clipboard:**
+    - copying keeps nodes in the app, not the system clipboard, so no text from
+      elsewhere is pasted into a graph;
+    - triggers are left out, since a graph has one;
+    - only the wires between copied nodes come along.
+  - **Paste position:** Ctrl+V puts the nodes at the pointer when it is over the canvas,
+    and else 40 px below and right of the originals. Ctrl+D always does the latter, and
+    keeps the clipboard.
+
 ### C-055 — Where the UI ergonomics put things (D-215–D-217)
 - **Date:** 2026-11-30
 - **Choice:**

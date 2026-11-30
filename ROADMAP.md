@@ -189,7 +189,7 @@ layer, before the scope widens.
 
 ## Phase 17 — Canvas controls (D-218–D-220)
 - [x] The wheel zooms, a touchpad pans and pinches, the middle button and Space+drag pan
-- [ ] Several nodes: Shift+click, Shift+drag box, moved and deleted together, Ctrl+A,
+- [x] Several nodes: Shift+click, Shift+drag box, moved and deleted together, Ctrl+A,
       Ctrl+C/V/D
 - [ ] Zoom controls in a corner; Ctrl+0, Ctrl+=, Ctrl+−; arrow keys
 - [ ] A dot grid, and nodes snapping to it (Alt turns it off)

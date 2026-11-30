@@ -2,7 +2,9 @@
 //! is under the pointer, and adding, removing and wiring nodes. Positions are graph
 //! coordinates in pixels, `[x, y]`, as in the layout file (D-048).
 
-use rustbot_core::registry::{Direction, NodeType, Pin};
+use std::collections::{BTreeMap, BTreeSet};
+
+use rustbot_core::registry::{Category, Direction, NodeType, Pin};
 use rustbot_core::{Edge, GraphFile, Node, NodeId, PinRef, Registry};
 
 /// A node's width.
@@ -137,15 +139,7 @@ pub(crate) fn add_node(
     kind: &str,
     at: [f32; 2],
 ) -> NodeId {
-    let next = file
-        .graph
-        .nodes
-        .keys()
-        .filter_map(|id| id.0.strip_prefix('n')?.parse::<u64>().ok())
-        .max()
-        .unwrap_or(0)
-        + 1;
-    let id = NodeId(format!("n{next}"));
+    let id = NodeId(format!("n{}", next_number(file)));
     let props = registry.get(kind).map_or_else(Default::default, |node| {
         node.props
             .iter()
@@ -161,6 +155,116 @@ pub(crate) fn add_node(
     );
     file.layout.nodes.insert(id.clone(), at);
     id
+}
+
+/// The number of the next free node id `nN`.
+fn next_number(file: &GraphFile) -> u64 {
+    file.graph
+        .nodes
+        .keys()
+        .filter_map(|id| id.0.strip_prefix('n')?.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0)
+        + 1
+}
+
+/// Nodes copied from a graph, at their positions, with the wires between them (D-220).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Fragment {
+    nodes: Vec<(NodeId, Node, [f32; 2])>,
+    edges: Vec<Edge>,
+}
+
+impl Fragment {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    /// The top-left corner of the copied nodes.
+    pub(crate) fn corner(&self) -> Option<[f32; 2]> {
+        self.nodes
+            .iter()
+            .map(|(_, _, at)| *at)
+            .reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1])])
+    }
+}
+
+/// Copies the nodes `ids` and the wires between them. Triggers are left out, since a
+/// graph has exactly one (D-094).
+pub(crate) fn copy(file: &GraphFile, registry: &Registry, ids: &BTreeSet<NodeId>) -> Fragment {
+    let nodes: Vec<_> = ids
+        .iter()
+        .filter_map(|id| {
+            let node = file.graph.nodes.get(id)?;
+            let kind = registry.get(&node.kind);
+            let trigger = kind.is_some_and(|kind| kind.category == Category::Trigger);
+            (!trigger).then(|| (id.clone(), node.clone(), position(file, id)))
+        })
+        .collect();
+    let kept: BTreeSet<&NodeId> = nodes.iter().map(|(id, _, _)| id).collect();
+    let edges = file
+        .graph
+        .edges
+        .iter()
+        .filter(|edge| kept.contains(&edge.from.node) && kept.contains(&edge.to.node))
+        .cloned()
+        .collect();
+    Fragment { nodes, edges }
+}
+
+/// Adds the copied nodes under new ids, moved by `offset`, with their wires. Returns the
+/// new ids.
+pub(crate) fn paste(file: &mut GraphFile, fragment: &Fragment, offset: [f32; 2]) -> Vec<NodeId> {
+    let mut ids = BTreeMap::new();
+    for (next, (old, node, [x, y])) in (next_number(file)..).zip(&fragment.nodes) {
+        let id = NodeId(format!("n{next}"));
+        file.graph.nodes.insert(id.clone(), node.clone());
+        file.layout
+            .nodes
+            .insert(id.clone(), [x + offset[0], y + offset[1]]);
+        ids.insert(old.clone(), id);
+    }
+    for edge in &fragment.edges {
+        let (Some(from), Some(to)) = (ids.get(&edge.from.node), ids.get(&edge.to.node)) else {
+            continue;
+        };
+        file.graph.edges.push(Edge {
+            from: PinRef {
+                node: from.clone(),
+                pin: edge.from.pin.clone(),
+            },
+            to: PinRef {
+                node: to.clone(),
+                pin: edge.to.pin.clone(),
+            },
+        });
+    }
+    ids.into_values().collect()
+}
+
+/// The nodes that touch the box between `start` and `end`, two opposite corners.
+pub(crate) fn in_box(
+    file: &GraphFile,
+    registry: &Registry,
+    start: [f32; 2],
+    end: [f32; 2],
+) -> Vec<NodeId> {
+    let view = [
+        start[0].min(end[0]),
+        start[1].min(end[1]),
+        start[0].max(end[0]),
+        start[1].max(end[1]),
+    ];
+    file.graph
+        .nodes
+        .iter()
+        .filter(|(id, node)| {
+            let corner = position(file, id);
+            let [width, height] = size(&registry.pins(node));
+            in_view(view, corner, [corner[0] + width, corner[1] + height])
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
 }
 
 /// Removes a node, its position and every wire to or from it.
@@ -254,6 +358,44 @@ mod tests {
         remove_node(&mut file, &NodeId("n1".to_owned()));
         assert_eq!(file.graph.edges, Vec::new());
         assert!(!file.layout.nodes.contains_key(&NodeId("n1".to_owned())));
+    }
+
+    /// Copying leaves the trigger out and keeps only the wires inside the copy; pasting
+    /// gives new ids and moves the nodes (D-220).
+    #[test]
+    fn copy_and_paste() {
+        let mut file = ping();
+        let registry = Registry::with_core();
+        let n3 = add_node(&mut file, &registry, "core.reply", [400., 300.]);
+        let then = registry
+            .get("core.reply")
+            .unwrap()
+            .pins
+            .iter()
+            .find(|p| p.name == "then")
+            .unwrap()
+            .clone();
+        connect(&mut file, (&pin("n2", "then"), &then), &pin("n3", "run"));
+        let all: BTreeSet<NodeId> = file.graph.nodes.keys().cloned().collect();
+        let copied = copy(&file, &registry, &all);
+        assert_eq!(copied.corner(), Some([380., 120.]));
+        let new = paste(&mut file, &copied, [40., 40.]);
+        assert_eq!(new, [NodeId("n4".to_owned()), NodeId("n5".to_owned())]);
+        assert_eq!(file.layout.nodes[&new[0]], [420., 160.]);
+        assert_eq!(file.graph.nodes[&new[1]], file.graph.nodes[&n3]);
+        // The wire n2 → n3 is copied as n4 → n5; the slash command's wire is not.
+        assert_eq!(file.graph.edges.len(), 3);
+        assert!(
+            file.graph
+                .edges
+                .iter()
+                .any(|e| e.from == pin("n4", "then") && e.to == pin("n5", "run"))
+        );
+        assert!(!file.graph.edges.iter().any(|e| e.to.node.0 == "n4"));
+        assert_eq!(
+            in_box(&file, &registry, [0., 0.], [300., 200.]),
+            [NodeId("n1".to_owned())]
+        );
     }
 
     #[test]

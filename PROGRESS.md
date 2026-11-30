@@ -617,16 +617,19 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
 - **Step 1 is ✅ done:** in `Editor::scroll`, a wheel notch (`ScrollDelta::Lines`) zooms by
   15% around the pointer, Ctrl+wheel zooms, and a touchpad (`Pixels`) pans. A pinch
   (`on_pinch`) zooms. The middle button and Space+left drag pan, with a hand cursor.
-- **Next, step 2, several nodes (D-220):**
-  - `Editor.selection`, kept in step with `AppState::selected_node`, which stays the
-    node Properties shows;
-  - Shift+click toggles a node, and Shift+drag on empty canvas draws a box;
-  - a drag moves the whole selection, and Delete removes it;
+- **Step 2 is ✅ done, several nodes (D-220, C-056):**
+  - `Editor.selection` follows `AppState::selected_node`, which is the node Properties
+    shows, through `Editor::follow` and `seen`;
+  - Shift+click toggles a node, and Shift+drag draws a box (`Drag::Box`,
+    `canvas::in_box`);
+  - `Drag::Nodes` moves the selection as one undo step, and Delete removes it;
   - Ctrl+A selects all;
-  - Ctrl+C, Ctrl+V and Ctrl+D use an in-app clipboard. Triggers are not copied, since a
-    graph has one.
-- Then step 3 (zoom controls, Ctrl+0/=/−, arrows), step 4 (dot grid, snapping, Alt) and
-  step 5 (animated zoom and fit, auto-scroll at the edge).
+  - Ctrl+C, Ctrl+V and Ctrl+D use `canvas::copy` and `canvas::paste` with the in-app
+    `Copied` global.
+- **Next, step 3:** zoom controls in a corner (−, %, +, Fit), Ctrl+0, Ctrl+= and Ctrl+−,
+  and arrow keys that move the view or the selected nodes.
+- Then step 4 (dot grid, snapping, Alt) and step 5 (animated zoom and fit, auto-scroll at
+  the edge).
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

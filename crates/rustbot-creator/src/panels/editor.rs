@@ -3,7 +3,7 @@
 //! Ctrl+Shift+Z undo and redo, and every change is autosaved (D-068).
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
@@ -44,7 +44,24 @@ pub(crate) struct Editor {
     button: MouseButton,
     /// Space is held, so a left drag pans (D-219).
     space: bool,
+    /// The selected nodes (D-220). `AppState::selected_node` is the one Properties shows.
+    selection: BTreeSet<NodeId>,
+    /// The open graph and selected node last seen in the state, to follow changes made
+    /// elsewhere.
+    seen: (Option<usize>, Option<NodeId>),
+    /// Where the pointer last was in the window, for pasting there.
+    pointer: Option<Point<Pixels>>,
     picker: Option<Picker>,
+}
+
+/// The nodes Ctrl+C copied, for Ctrl+V in any graph (D-220).
+struct Copied(canvas::Fragment);
+
+impl gpui_kit::Global for Copied {}
+
+/// The one node of `nodes`, if there is exactly one.
+fn single(nodes: &BTreeSet<NodeId>) -> Option<NodeId> {
+    (nodes.len() == 1).then(|| nodes.first().cloned()).flatten()
 }
 
 super::dock_panel!(Editor, "Editor", fn tab_text);
@@ -69,11 +86,20 @@ pub(crate) fn graph_label(file: &rustbot_core::GraphFile) -> String {
 
 enum Drag {
     None,
-    /// Moving a node; `grab` is where it was held, relative to its corner.
-    Node {
-        id: NodeId,
-        grab: [f32; 2],
+    /// Moving the selected nodes, from where they were when `grabbed` was pressed at
+    /// `start` (D-220). With `shift`, the press added the node to the selection.
+    Nodes {
+        start: [f32; 2],
+        from: Vec<(NodeId, [f32; 2])>,
+        grabbed: NodeId,
         moved: bool,
+        shift: bool,
+    },
+    /// A selection box from `start` to `end`, adding to the nodes in `base` (D-219).
+    Box {
+        start: [f32; 2],
+        end: [f32; 2],
+        base: BTreeSet<NodeId>,
     },
     Pan {
         last: Point<Pixels>,
@@ -97,7 +123,11 @@ struct Picker {
 
 impl Editor {
     pub(crate) fn new(state: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
-        cx.observe(&state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&state, |this: &mut Self, state, cx| {
+            this.follow(state.read(cx));
+            cx.notify();
+        })
+        .detach();
         Self {
             focus: cx.focus_handle(),
             state,
@@ -109,7 +139,24 @@ impl Editor {
             drag: Drag::None,
             button: MouseButton::Left,
             space: false,
+            selection: BTreeSet::new(),
+            seen: (None, None),
+            pointer: None,
             picker: None,
+        }
+    }
+
+    /// Follows a node selected elsewhere, e.g. from Problems or the tree, and drops nodes
+    /// that are gone, e.g. after an undo (D-220).
+    fn follow(&mut self, state: &AppState) {
+        let now = (state.open_graph, state.selected_node.clone());
+        if now != self.seen {
+            self.selection = now.1.iter().cloned().collect();
+            self.seen = now;
+        }
+        if let Some(file) = state.open_file() {
+            self.selection
+                .retain(|id| file.graph.nodes.contains_key(id));
         }
     }
 
@@ -212,12 +259,102 @@ impl Editor {
         Some((hit, corner))
     }
 
-    fn select(&self, node: Option<NodeId>, cx: &mut Context<'_, Self>) {
+    /// Selects `nodes`; `primary` is the one Properties shows (D-220).
+    fn select(
+        &mut self,
+        nodes: BTreeSet<NodeId>,
+        primary: Option<NodeId>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.selection = nodes;
+        let seen = &mut self.seen;
         self.state.update(cx, |state, cx| {
-            state.selected_node = node;
+            state.selected_node = primary;
             state.bot_selected = false;
+            *seen = (state.open_graph, state.selected_node.clone());
             cx.notify();
         });
+    }
+
+    fn select_one(&mut self, node: Option<NodeId>, cx: &mut Context<'_, Self>) {
+        self.select(node.iter().cloned().collect(), node, cx);
+    }
+
+    /// The selected nodes, with the one Properties shows.
+    fn selected(&self, cx: &Context<'_, Self>) -> BTreeSet<NodeId> {
+        let mut nodes = self.selection.clone();
+        nodes.extend(self.state.read(cx).selected_node.clone());
+        nodes
+    }
+
+    /// A press on node `id`: it is selected, or with Shift added or taken out, and the
+    /// selection can then be dragged (D-220).
+    fn press_node(&mut self, id: NodeId, at: [f32; 2], shift: bool, cx: &mut Context<'_, Self>) {
+        let mut nodes = self.selection.clone();
+        if shift {
+            if !nodes.remove(&id) {
+                nodes.insert(id.clone());
+            }
+        } else if !nodes.contains(&id) {
+            nodes = BTreeSet::from([id.clone()]);
+        }
+        let primary = if nodes.contains(&id) {
+            Some(id.clone())
+        } else {
+            single(&nodes)
+        };
+        self.select(nodes, primary, cx);
+        let state = self.state.read(cx);
+        let Some(file) = state.open_file().filter(|_| self.selection.contains(&id)) else {
+            return;
+        };
+        let from = self
+            .selection
+            .iter()
+            .map(|node| (node.clone(), canvas::position(file, node)))
+            .collect();
+        self.drag = Drag::Nodes {
+            start: at,
+            from,
+            grabbed: id,
+            moved: false,
+            shift,
+        };
+    }
+
+    /// Copies the selected nodes for Ctrl+V (D-220).
+    fn copy(&self, cx: &mut Context<'_, Self>) {
+        let state = self.state.read(cx);
+        let Some(file) = state.open_file() else {
+            return;
+        };
+        let fragment = canvas::copy(file, &state.registry, &self.selected(cx));
+        if !fragment.is_empty() {
+            cx.set_global(Copied(fragment));
+        }
+    }
+
+    /// Adds `fragment` with its corner at `at`, or 40 px below and right of where it was
+    /// copied, and selects what was added (D-220).
+    fn paste(
+        &mut self,
+        fragment: &canvas::Fragment,
+        at: Option<[f32; 2]>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(corner) = fragment.corner() else {
+            return;
+        };
+        let offset = at.map_or([40., 40.], |at| [at[0] - corner[0], at[1] - corner[1]]);
+        let mut added = Vec::new();
+        self.state.update(cx, |state, cx| {
+            state.edit(true, cx, |file, _| {
+                added = canvas::paste(file, fragment, offset);
+            });
+        });
+        let nodes: BTreeSet<NodeId> = added.into_iter().collect();
+        let primary = single(&nodes);
+        self.select(nodes, primary, cx);
     }
 
     fn mouse_down(
@@ -239,16 +376,17 @@ impl Editor {
         let at = self.graph_point(event.position);
         match self.hit(at, cx) {
             Some((Hit::Pin(from, pin), _)) => self.drag = Drag::Wire { from, pin, to: at },
-            Some((Hit::Node(id), corner)) => {
-                self.select(Some(id.clone()), cx);
-                self.drag = Drag::Node {
-                    id,
-                    grab: [at[0] - corner[0], at[1] - corner[1]],
-                    moved: false,
+            Some((Hit::Node(id), _)) => self.press_node(id, at, event.modifiers.shift, cx),
+            // Shift+drag on empty canvas draws a box that adds to the selection (D-219).
+            _ if event.modifiers.shift => {
+                self.drag = Drag::Box {
+                    start: at,
+                    end: at,
+                    base: self.selection.clone(),
                 };
             }
             _ => {
-                self.select(None, cx);
+                self.select_one(None, cx);
                 self.drag = Drag::Pan {
                     last: event.position,
                 };
@@ -267,18 +405,32 @@ impl Editor {
             // The button was let go outside the canvas.
             return self.finish_drag(event.position, window, cx);
         }
+        self.pointer = Some(event.position);
         let at = self.graph_point(event.position);
         match &mut self.drag {
             Drag::None => return,
-            Drag::Node { id, grab, moved } => {
-                let corner = [at[0] - grab[0], at[1] - grab[1]];
-                let (id, undoable) = (id.clone(), !*moved);
+            Drag::Nodes {
+                start, from, moved, ..
+            } => {
+                let delta = [at[0] - start[0], at[1] - start[1]];
+                let (from, undoable) = (from.clone(), !*moved);
                 *moved = true;
                 self.state.update(cx, |state, cx| {
                     state.edit(undoable, cx, |file, _| {
-                        file.layout.nodes.insert(id, corner);
+                        for (id, [x, y]) in from {
+                            file.layout.nodes.insert(id, [x + delta[0], y + delta[1]]);
+                        }
                     });
                 });
+            }
+            Drag::Box { start, end, base } => {
+                *end = at;
+                let state = self.state.read(cx);
+                if let Some(file) = state.open_file() {
+                    let mut nodes = base.clone();
+                    nodes.extend(canvas::in_box(file, &state.registry, *start, at));
+                    self.selection = nodes;
+                }
             }
             Drag::Pan { last } => {
                 self.pan += event.position - *last;
@@ -294,7 +446,7 @@ impl Editor {
         self.finish_drag(event.position, window, cx);
         // A double click on empty canvas adds a node there (D-215). On release, as the
         // press moves the focus to the canvas.
-        if on_empty && event.click_count >= 2 {
+        if on_empty && event.click_count >= 2 && event.button == MouseButton::Left {
             let at = self.graph_point(event.position);
             self.open_picker(at, None, window, cx);
         }
@@ -308,21 +460,36 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if let Drag::Wire { from, pin, .. } = std::mem::replace(&mut self.drag, Drag::None) {
-            let at = self.graph_point(position);
-            match self.hit(at, cx) {
-                Some((Hit::Pin(to, other), _))
-                    if canvas::fits(&pin, &other) && to.node != from.node =>
-                {
-                    self.state.update(cx, |state, cx| {
-                        state.edit(true, cx, |file, _| {
-                            canvas::connect(file, (&from, &pin), &to);
+        match std::mem::replace(&mut self.drag, Drag::None) {
+            Drag::Wire { from, pin, .. } => {
+                let at = self.graph_point(position);
+                match self.hit(at, cx) {
+                    Some((Hit::Pin(to, other), _))
+                        if canvas::fits(&pin, &other) && to.node != from.node =>
+                    {
+                        self.state.update(cx, |state, cx| {
+                            state.edit(true, cx, |file, _| {
+                                canvas::connect(file, (&from, &pin), &to);
+                            });
                         });
-                    });
+                    }
+                    Some((Hit::Empty, _)) => self.open_picker(at, Some((from, pin)), window, cx),
+                    _ => {}
                 }
-                Some((Hit::Empty, _)) => self.open_picker(at, Some((from, pin)), window, cx),
-                _ => {}
             }
+            Drag::Box { .. } => {
+                let nodes = std::mem::take(&mut self.selection);
+                let primary = single(&nodes);
+                self.select(nodes, primary, cx);
+            }
+            // A click on one of several selected nodes selects it alone, as in Figma.
+            Drag::Nodes {
+                grabbed,
+                moved: false,
+                shift: false,
+                ..
+            } if self.selection.len() > 1 => self.select_one(Some(grabbed), cx),
+            _ => {}
         }
         cx.notify();
     }
@@ -436,7 +603,7 @@ impl Editor {
                 added = Some(id);
             });
         });
-        self.select(added, cx);
+        self.select_one(added, cx);
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
@@ -458,13 +625,49 @@ impl Editor {
                 cx.notify();
             }
             "delete" | "backspace" => {
-                let Some(node) = state.read(cx).selected_node.clone() else {
+                let nodes = self.selected(cx);
+                if nodes.is_empty() {
+                    return;
+                }
+                self.select_one(None, cx);
+                state.update(cx, |state, cx| {
+                    state.edit(true, cx, |file, _| {
+                        for node in &nodes {
+                            canvas::remove_node(file, node);
+                        }
+                    });
+                });
+            }
+            "a" if modifiers.control => {
+                let nodes: BTreeSet<NodeId> = state
+                    .read(cx)
+                    .open_file()
+                    .map_or_else(BTreeSet::new, |file| {
+                        file.graph.nodes.keys().cloned().collect()
+                    });
+                let primary = single(&nodes);
+                self.select(nodes, primary, cx);
+            }
+            "c" if modifiers.control => self.copy(cx),
+            "v" if modifiers.control => {
+                let Some(Copied(fragment)) = cx.try_global::<Copied>() else {
                     return;
                 };
-                state.update(cx, |state, cx| {
-                    state.selected_node = None;
-                    state.edit(true, cx, |file, _| canvas::remove_node(file, &node));
-                });
+                let fragment = fragment.clone();
+                // At the pointer when it is over the canvas.
+                let at = self
+                    .pointer
+                    .filter(|pointer| self.view.get().contains(pointer))
+                    .map(|pointer| self.graph_point(pointer));
+                self.paste(&fragment, at, cx);
+            }
+            "d" if modifiers.control => {
+                let app = state.read(cx);
+                let Some(file) = app.open_file() else {
+                    return;
+                };
+                let fragment = canvas::copy(file, &app.registry, &self.selected(cx));
+                self.paste(&fragment, None, cx);
             }
             "z" if modifiers.control => {
                 state.update(cx, |state, cx| state.undo(modifiers.shift, cx));
@@ -517,7 +720,8 @@ impl Editor {
         let all = registry.pins(node);
         let [x, y] = canvas::position(file, id);
         let [w, h] = canvas::size(&all);
-        let selected = self.state.read(cx).selected_node.as_ref() == Some(id);
+        let selected =
+            self.selection.contains(id) || self.state.read(cx).selected_node.as_ref() == Some(id);
         let accent = match kind.map(|kind| kind.category) {
             Some(Category::Trigger) => theme.blue,
             Some(Category::Action) => theme.green,
@@ -702,6 +906,44 @@ impl Editor {
             )
     }
 
+    /// The nodes on screen, marked with their problems and warnings.
+    fn render_nodes(&self, cx: &Context<'_, Self>) -> Vec<gpui_kit::AnyElement> {
+        let state = self.state.read(cx);
+        let (Some(file), Some(visible)) = (state.open_file(), self.visible()) else {
+            return Vec::new();
+        };
+        // shortcut: checks the graph every frame (0.7 ms for 500 nodes); keep the result in
+        // AppState per change if graphs grow or frames get slow.
+        let marks = marks(&state.registry, &file.graph);
+        file.graph
+            .nodes
+            .iter()
+            .filter(|(id, node)| {
+                let corner = canvas::position(file, id);
+                let [width, height] = canvas::size(&state.registry.pins(node));
+                canvas::in_view(visible, corner, [corner[0] + width, corner[1] + height])
+            })
+            .map(|(id, _)| {
+                self.render_node(file, &state.registry, id, marks.get(id).copied(), cx)
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    /// The selection box between graph points `a` and `b` (D-219).
+    fn render_box(&self, a: [f32; 2], b: [f32; 2], cx: &Context<'_, Self>) -> gpui_kit::Div {
+        let ring = cx.theme().ring;
+        div()
+            .absolute()
+            .left(self.pan.x + self.scaled(a[0].min(b[0])))
+            .top(self.pan.y + self.scaled(a[1].min(b[1])))
+            .w(self.scaled((a[0] - b[0]).abs()))
+            .h(self.scaled((a[1] - b[1]).abs()))
+            .border_1()
+            .border_color(ring)
+            .bg(ring.opacity(0.08))
+    }
+
     fn render_picker(
         &self,
         picker: &Picker,
@@ -795,39 +1037,20 @@ impl Render for Editor {
                 );
             }
         }
-        // shortcut: checks the graph every frame (0.7 ms for 500 nodes); keep the result in
-        // AppState per change if graphs grow or frames get slow.
-        let marks = marks(&state.registry, &file.graph);
-        let visible = self.visible();
-        if visible.is_none() {
+        if self.visible().is_none() {
             // The first frame only learns the canvas's size; the next one draws.
             window.request_animation_frame();
         }
-        let ids: Vec<NodeId> = file
-            .graph
-            .nodes
-            .iter()
-            .filter(|(id, node)| {
-                let [x, y] = canvas::position(file, id);
-                let [w, h] = canvas::size(&state.registry.pins(node));
-                visible.is_some_and(|visible| canvas::in_view(visible, [x, y], [x + w, y + h]))
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
-        let nodes: Vec<_> = ids
-            .iter()
-            .map(|id| {
-                let state = self.state.read(cx);
-                let file = state.open_file().expect("checked above");
-                self.render_node(file, &state.registry, id, marks.get(id).copied(), cx)
-                    .into_any_element()
-            })
-            .collect();
+        let nodes = self.render_nodes(cx);
         let picker = self
             .picker
             .as_ref()
             .map(|picker| self.render_picker(picker, cx).into_any_element());
         let add = Self::render_corner(cx);
+        let selecting = match &self.drag {
+            Drag::Box { start, end, .. } => Some(self.render_box(*start, *end, cx)),
+            _ => None,
+        };
 
         // Space held offers a hand, and panning holds it (D-219).
         if !self.focus.is_focused(window) {
@@ -849,9 +1072,7 @@ impl Render for Editor {
             .when_some(cursor, Styled::cursor)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
-            .on_mouse_up(MouseButton::Middle, cx.listener(|this, event: &MouseUpEvent, window, cx| {
-                this.finish_drag(event.position, window, cx);
-            }))
+            .on_mouse_up(MouseButton::Middle, cx.listener(Self::mouse_up))
             // On release: a press moves the focus to the canvas, away from the list's search.
             .on_mouse_up(
                 MouseButton::Right,
@@ -871,6 +1092,7 @@ impl Render for Editor {
             .on_key_up(cx.listener(Self::key_up))
             .child(wire_layer)
             .children(nodes)
+            .children(selecting)
             .child(add)
             .children(picker)
             .into_any_element()
@@ -1089,6 +1311,133 @@ mod tests {
         });
         send(cx, KeyUpEvent { keystroke: space });
         editor.read_with(cx, |editor, _| assert!(!editor.space));
+    }
+
+    /// A left press and release at `at`, with Shift if `shift`.
+    fn click(cx: &mut VisualTestContext, at: gpui_kit::Point<gpui_kit::Pixels>, shift: bool) {
+        let modifiers = gpui_kit::Modifiers {
+            shift,
+            ..Default::default()
+        };
+        send(
+            cx,
+            gpui_kit::MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers,
+                click_count: 1,
+                first_mouse: false,
+            },
+        );
+        send(
+            cx,
+            gpui_kit::MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers,
+                click_count: 1,
+            },
+        );
+        // Shift is let go again, as the window learns it from mouse events.
+        send(cx, gpui_kit::ModifiersChangedEvent::default());
+    }
+
+    /// Shift+click and a Shift+drag box select several nodes, which move, undo and are
+    /// deleted together (D-220).
+    #[gpui_kit::test]
+    fn several_nodes_are_selected_moved_and_deleted(cx: &mut TestAppContext) {
+        let (editor, state, cx, _dir) = editor_view(cx);
+        let (on_n1, on_n2) = (point(px(150.), px(135.)), point(px(450.), px(135.)));
+        click(cx, on_n1, false);
+        click(cx, on_n2, true);
+        let selection =
+            |cx: &mut VisualTestContext| editor.read_with(cx, |editor, _| editor.selection.clone());
+        assert_eq!(selection(cx), [id("n1"), id("n2")].into());
+        cx.read(|cx| assert_eq!(state.read(cx).selected_node, Some(id("n2"))));
+        cx.update(|window, cx| window.drag(on_n1, on_n1 + point(px(100.), px(50.)), cx));
+        let at = |node: &str, cx: &mut VisualTestContext| {
+            cx.read(|cx| state.read(cx).open_file().unwrap().layout.nodes[&id(node)])
+        };
+        assert_eq!((at("n1", cx), at("n2", cx)), ([180., 170.], [480., 170.]));
+        cx.update(|window, cx| window.press("ctrl-z", cx));
+        assert_eq!((at("n1", cx), at("n2", cx)), ([80., 120.], [380., 120.]));
+        // A click on empty canvas clears the selection; a box selects both again.
+        click(cx, point(px(700.), px(500.)), false);
+        assert!(selection(cx).is_empty());
+        let shift = gpui_kit::Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        let (from, to) = (point(px(50.), px(100.)), point(px(700.), px(300.)));
+        send(
+            cx,
+            gpui_kit::MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers: shift,
+                click_count: 1,
+                first_mouse: false,
+            },
+        );
+        send(
+            cx,
+            gpui_kit::MouseMoveEvent {
+                position: to,
+                pressed_button: Some(MouseButton::Left),
+                modifiers: shift,
+            },
+        );
+        send(
+            cx,
+            gpui_kit::MouseUpEvent {
+                button: MouseButton::Left,
+                position: to,
+                modifiers: shift,
+                click_count: 1,
+            },
+        );
+        send(cx, gpui_kit::ModifiersChangedEvent::default());
+        assert_eq!(selection(cx), [id("n1"), id("n2")].into());
+        cx.read(|cx| assert_eq!(state.read(cx).selected_node, None));
+        cx.update(|window, cx| window.press("delete", cx));
+        cx.read(|cx| assert!(state.read(cx).open_file().unwrap().graph.nodes.is_empty()));
+        cx.update(|window, cx| window.press("ctrl-z", cx));
+        cx.read(|cx| assert_eq!(state.read(cx).open_file().unwrap().graph.nodes.len(), 2));
+    }
+
+    /// Ctrl+A, Ctrl+C and Ctrl+V paste at the pointer, leaving the trigger out, and
+    /// Ctrl+D duplicates beside (D-220).
+    #[gpui_kit::test]
+    fn copy_paste_and_duplicate(cx: &mut TestAppContext) {
+        let (editor, state, cx, _dir) = editor_view(cx);
+        click(cx, point(px(700.), px(500.)), false);
+        cx.update(|window, cx| {
+            window.press("ctrl-a", cx);
+            window.press("ctrl-c", cx);
+        });
+        send(
+            cx,
+            gpui_kit::MouseMoveEvent {
+                position: point(px(600.), px(400.)),
+                ..Default::default()
+            },
+        );
+        cx.update(|window, cx| window.press("ctrl-v", cx));
+        cx.read(|cx| {
+            let file = state.read(cx).open_file().unwrap();
+            assert_eq!(file.graph.nodes[&id("n3")].kind, "core.reply");
+            assert_eq!(file.layout.nodes[&id("n3")], [600., 400.]);
+            assert!(!file.graph.nodes.contains_key(&id("n4")));
+        });
+        editor.read_with(cx, |editor, _| {
+            assert_eq!(editor.selection, [id("n3")].into());
+        });
+        cx.update(|window, cx| window.press("ctrl-d", cx));
+        cx.read(|cx| {
+            let file = state.read(cx).open_file().unwrap();
+            assert_eq!(file.layout.nodes[&id("n4")], [640., 440.]);
+            assert_eq!(state.read(cx).selected_node, Some(id("n4")));
+        });
     }
 
     /// A double click on empty canvas opens the node list there (D-215).
