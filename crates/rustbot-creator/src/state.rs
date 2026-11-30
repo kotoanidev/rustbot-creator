@@ -113,6 +113,16 @@ pub(crate) struct AppState {
     /// Graphs changed since they were last saved.
     unsaved: BTreeSet<usize>,
     save: Option<Task<()>>,
+    /// The code made last, for [`Self::generated`].
+    generated: std::cell::RefCell<Option<Generated>>,
+}
+
+/// Generated code and what it was made from.
+struct Generated {
+    graphs: Vec<(rustbot_core::GraphKind, String, rustbot_core::Graph)>,
+    manifest: rustbot_core::Manifest,
+    plugins: std::sync::Arc<crate::plugins::Plugins>,
+    output: Option<std::sync::Arc<rustbot_codegen::Output>>,
 }
 
 /// The bot settings ask for the Developer Portal guide (D-133).
@@ -172,6 +182,7 @@ impl AppState {
             redo: Vec::new(),
             unsaved: BTreeSet::new(),
             save: None,
+            generated: std::cell::RefCell::default(),
         }
     }
 
@@ -184,6 +195,38 @@ impl AppState {
     /// `generated/` for the project, with the plugins' nodes.
     pub(crate) fn generate(&self) -> Result<rustbot_codegen::Output, rustbot_codegen::Error> {
         rustbot_codegen::generate_with(&self.project, &self.registry, &*self.plugins)
+    }
+
+    /// [`Self::generate`] for showing, `None` when it fails. It is made again only when
+    /// the graphs, the manifest or the plugins changed: dragging a node moves it on every
+    /// frame but changes no code, and a large project takes longer than a frame (D-038).
+    pub(crate) fn generated(&self) -> Option<std::sync::Arc<rustbot_codegen::Output>> {
+        let same = |made: &Generated| {
+            std::sync::Arc::ptr_eq(&made.plugins, &self.plugins)
+                && made.manifest == self.project.manifest
+                && made.graphs.len() == self.project.graphs.len()
+                && self.project.graphs.iter().zip(&made.graphs).all(
+                    |(file, (kind, name, graph))| {
+                        file.kind == *kind && file.name == *name && file.graph == *graph
+                    },
+                )
+        };
+        if let Some(made) = self.generated.borrow().as_ref().filter(|made| same(made)) {
+            return made.output.clone();
+        }
+        let output = self.generate().ok().map(std::sync::Arc::new);
+        *self.generated.borrow_mut() = Some(Generated {
+            graphs: self
+                .project
+                .graphs
+                .iter()
+                .map(|file| (file.kind, file.name.clone(), file.graph.clone()))
+                .collect(),
+            manifest: self.project.manifest.clone(),
+            plugins: self.plugins.clone(),
+            output: output.clone(),
+        });
+        output
     }
 
     /// Adds a line to the Logs panel.
@@ -505,6 +548,30 @@ pub(crate) fn memory_uses(project: &Project, name: &str) -> Vec<(usize, NodeId)>
 #[cfg(test)]
 mod tests {
     use super::{Level, Line, Source};
+
+    /// A node moved changes no code, so the code is not made again; an edit makes it.
+    #[gpui_kit::test]
+    fn code_is_made_again_only_when_it_can_change(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+        let dir = tempfile::tempdir().unwrap();
+        let project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
+        let state = cx.new(|cx| {
+            let mut state = super::AppState::new(project, cx);
+            state.toolchain = None;
+            state
+        });
+        cx.update(|cx| {
+            state.update(cx, |state, _| {
+                let first = state.generated().unwrap();
+                let file = &mut state.project.graphs[0];
+                let node = file.graph.nodes.keys().next().unwrap().clone();
+                file.layout.nodes.insert(node.clone(), [500.0, 500.0]);
+                assert!(std::sync::Arc::ptr_eq(&first, &state.generated().unwrap()));
+                state.project.graphs[0].name.push_str("_two");
+                assert!(!std::sync::Arc::ptr_eq(&first, &state.generated().unwrap()));
+            });
+        });
+    }
 
     fn level(source: Source, text: &str, stderr: bool) -> Level {
         Line::output(source, text.to_owned(), stderr).level

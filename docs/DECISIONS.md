@@ -2580,9 +2580,11 @@ alternatives that were considered, and why.
     Fluent.
   - **Left as they are:**
     - rust-analyzer's own error texts, which reach only the editor's help;
-    - no `didClose`, since a tab is kept for the session;
-    - the project tree generating the bot on each change. It is fast for usual projects,
-      and is measured before it is cached (D-038).
+    - no `didClose`, since a tab is kept for the session.
+  - **Generated code for showing:** `AppState::generated` keeps the last output, and
+    makes it again only when the graphs, the manifest or the plugins changed. The
+    project tree and the generated tabs use it. A drag changes the layout on every
+    frame, and generating the D-038 project takes 25 ms in release, more than a frame.
 
 ### C-049 — Fixes from the review of phases 8–14 (D-205)
 - **Date:** 2026-11-30

@@ -516,18 +516,18 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - rust-analyzer kept old text after reloads;
   - English error texts.
 
-  Not changed:
-  - binary files for Cloud are an open question;
-  - the project tree's regeneration waits for a measurement.
+  Not changed: binary files for Cloud are an open question.
 
   `generated_bot_compiles` passed against real djs-rs with the new "Custom code" call.
   The automated security review's finding was fixed too: plugin texts in the install
   warning are one short line, with the node id.
   The README now lists the advanced mode, GitHub, Cloudflare, plugins and the
   marketplace.
-- **Next, round 3:**
-  - measure the project tree's regeneration on a large project (`RUSTBOT_MEASURE=frames`)
-    and cache it if it shows;
+- **Round 3, step 1 is ✅ done.** Generating the D-038 project (501 nodes) takes 25 ms in
+  release. A node drag edits the layout on every mouse move, and the project tree and
+  each generated tab made the code again each time. `AppState::generated` now keeps the
+  output until the graphs, the manifest or the plugins change (C-050).
+- **Next, round 3, step 2:**
   - read the phase 5–7 and 10–11 code (wizard, export, hosting, packaging, Windows) for
     the same kinds of bugs;
   - then report to the owner and ask what comes next (D-043).
