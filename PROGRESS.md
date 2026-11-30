@@ -611,7 +611,7 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     first (`settings::remember`, called from `Workspace::show`);
   - the welcome screen lists those that exist, each opening with a click.
 
-### Phase 17 — Canvas controls (D-218–D-220), in progress
+### Phase 17 — Canvas controls (D-218–D-220) ✅
 - The owner asked for canvas controls like professional editors, and chose every
   recommended option (D-218–D-220).
 - **Step 1 is ✅ done:** in `Editor::scroll`, a wheel notch (`ScrollDelta::Lines`) zooms by
@@ -637,11 +637,16 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - a dragged node snaps to the grid, with the rest of the selection following it, and
     Alt turns this off;
   - nodes added from the list or pasted at the pointer land on the grid.
-- **Next, step 5:**
-  - animated zoom (wheel notches, buttons, shortcuts) and Fit, done in `render` with
-    `request_animation_frame`; pinch and touchpad stay immediate;
-  - while a node, a wire or a box is dragged near the canvas's edge, the canvas scrolls
-    by itself, from a timer task.
+- **Step 5 is ✅ done:**
+  - a `Glide` animates wheel notches, the zoom buttons and shortcuts, and Fit over 180 ms
+    in `render` (`step_glide`, eased out, zoom in log scale). Notches in a row build on
+    the target;
+  - pinch and touchpad zoom stay immediate, and any press stops a glide;
+  - a node, a wire or a box dragged within 40 px of the canvas's edge scrolls it by up to
+    14 px a frame, from a 16 ms timer task (`scroll_at_edge`);
+  - tests see glides end at once (`GLIDE` is zero under `cfg(test)`).
+- **Next:** the owner tries the canvas with a mouse and a touchpad. Then ask what comes
+  next (D-043).
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

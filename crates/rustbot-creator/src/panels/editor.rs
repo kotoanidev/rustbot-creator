@@ -5,6 +5,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Sizable as _;
@@ -52,8 +53,44 @@ pub(crate) struct Editor {
     seen: (Option<usize>, Option<NodeId>),
     /// Where the pointer last was in the window, for pasting there.
     pointer: Option<Point<Pixels>>,
+    /// Alt was held at the last pointer move, so dragged nodes do not snap (D-220).
+    alt: bool,
+    /// A zoom or fit in progress (D-220).
+    glide: Option<Glide>,
+    /// The canvas scrolls by itself while a drag holds near its edge (D-220).
+    edge_scroll: Option<gpui_kit::Task<()>>,
     picker: Option<Picker>,
 }
+
+/// A zoom or fit in progress (D-220): the zoom goes from `zoom.0` to `zoom.1`, while the
+/// graph point shown at `on`, a point of the canvas, slides from `at.0` to `at.1`.
+struct Glide {
+    start: Instant,
+    zoom: (f32, f32),
+    at: ([f32; 2], [f32; 2]),
+    on: Point<Pixels>,
+}
+
+impl Glide {
+    /// The zoom and the pan at `progress`, from 0 to 1, eased out.
+    fn at(&self, progress: f32) -> (f32, Point<Pixels>) {
+        let eased = 1. - (1. - progress.clamp(0., 1.)).powi(3);
+        let zoom = (self.zoom.0.ln() + (self.zoom.1.ln() - self.zoom.0.ln()) * eased).exp();
+        let shown = [
+            self.at.0[0] + (self.at.1[0] - self.at.0[0]) * eased,
+            self.at.0[1] + (self.at.1[1] - self.at.0[1]) * eased,
+        ];
+        let pan = self.on - point(px(shown[0] * zoom), px(shown[1] * zoom));
+        (zoom, pan)
+    }
+}
+
+/// How long a zoom or fit takes. Tests see the end at once.
+const GLIDE: Duration = if cfg!(test) {
+    Duration::ZERO
+} else {
+    Duration::from_millis(180)
+};
 
 /// The nodes Ctrl+C copied, for Ctrl+V in any graph (D-220).
 struct Copied(canvas::Fragment);
@@ -143,6 +180,9 @@ impl Editor {
             selection: BTreeSet::new(),
             seen: (None, None),
             pointer: None,
+            alt: false,
+            glide: None,
+            edge_scroll: None,
             picker: None,
         }
     }
@@ -174,16 +214,64 @@ impl Editor {
 
     /// Zooms by `factor` keeping the graph point under `anchor`, a window position, still.
     fn zoom_at(&mut self, factor: f32, anchor: Point<Pixels>) {
+        self.glide = None;
         let before = self.graph_point(anchor);
         self.zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
         let origin = self.view.get().origin;
         self.pan = anchor - origin - point(self.scaled(before[0]), self.scaled(before[1]));
     }
 
-    /// Zooms by `factor` around the middle of the canvas.
+    /// Zooms smoothly by `factor`, keeping the graph point under `anchor`, a window
+    /// position, still. Notches in quick succession build on where the glide is going
+    /// (D-220).
+    fn glide_zoom(&mut self, factor: f32, anchor: Point<Pixels>) {
+        let target = self.glide.as_ref().map_or(self.zoom, |glide| glide.zoom.1);
+        let at = self.graph_point(anchor);
+        self.glide = Some(Glide {
+            start: Instant::now(),
+            zoom: (self.zoom, (target * factor).clamp(MIN_ZOOM, MAX_ZOOM)),
+            at: (at, at),
+            on: anchor - self.view.get().origin,
+        });
+    }
+
+    /// Zooms smoothly by `factor` around the middle of the canvas.
     fn zoom_centre(&mut self, factor: f32) {
         let middle = self.view.get().center();
-        self.zoom_at(factor, middle);
+        self.glide_zoom(factor, middle);
+    }
+
+    /// Glides to show the whole graph (D-220).
+    fn glide_fit(&mut self, cx: &Context<'_, Self>) {
+        let Some((zoom, centre)) = self.fit_target(cx) else {
+            return;
+        };
+        let view = self.view.get();
+        let middle = view.center();
+        self.glide = Some(Glide {
+            start: Instant::now(),
+            zoom: (self.zoom, zoom),
+            at: (self.graph_point(middle), centre),
+            on: middle - view.origin,
+        });
+    }
+
+    /// Moves a glide on, asking for the next frame until it ends.
+    fn step_glide(&mut self, window: &mut Window) {
+        let Some(glide) = &self.glide else {
+            return;
+        };
+        let progress = if GLIDE.is_zero() {
+            1.
+        } else {
+            glide.start.elapsed().as_secs_f32() / GLIDE.as_secs_f32()
+        };
+        (self.zoom, self.pan) = glide.at(progress);
+        if progress < 1. {
+            window.request_animation_frame();
+        } else {
+            self.glide = None;
+        }
     }
 
     /// The arrow keys move the selected nodes by a grid step, or with nothing selected the
@@ -211,29 +299,39 @@ impl Editor {
     /// Shows the whole graph: zoomed out as far as it needs, never in past 100%, and
     /// centred (D-215). Nothing happens before the canvas has a size.
     fn fit(&mut self, cx: &Context<'_, Self>) {
+        let Some((zoom, [x, y])) = self.fit_target(cx) else {
+            return;
+        };
         let size = self.view.get().size;
-        let state = self.state.read(cx);
-        let Some(file) = state.open_file() else {
-            return;
-        };
-        let Some([left, top, right, bottom]) = bounds(file, &state.registry) else {
-            self.pan = Point::default();
-            self.zoom = 1.;
-            return;
-        };
+        self.glide = None;
+        self.zoom = zoom;
+        self.pan = point(
+            size.width / 2. - px(x * zoom),
+            size.height / 2. - px(y * zoom),
+        );
+    }
+
+    /// The zoom that shows the whole graph and the graph point to centre: the middle of
+    /// the canvas at 100% for an empty graph. `None` before the canvas has a size.
+    fn fit_target(&self, cx: &Context<'_, Self>) -> Option<(f32, [f32; 2])> {
+        let size = self.view.get().size;
         let (width, height) = (f32::from(size.width), f32::from(size.height));
         if width <= 0. || height <= 0. {
-            return;
+            return None;
         }
+        let state = self.state.read(cx);
+        let file = state.open_file()?;
+        let Some([left, top, right, bottom]) = bounds(file, &state.registry) else {
+            return Some((1., [width / 2., height / 2.]));
+        };
         let margin = 40.;
         let zoom = ((width - 2. * margin) / (right - left))
             .min((height - 2. * margin) / (bottom - top))
             .clamp(MIN_ZOOM, 1.);
-        self.zoom = zoom;
-        self.pan = point(
-            px(width / 2. - f32::midpoint(left, right) * zoom),
-            px(height / 2. - f32::midpoint(top, bottom) * zoom),
-        );
+        Some((
+            zoom,
+            [f32::midpoint(left, right), f32::midpoint(top, bottom)],
+        ))
     }
 
     /// A newly opened graph is shown as laid out if that fits the canvas, and fitted if
@@ -396,6 +494,7 @@ impl Editor {
     ) {
         self.focus.focus(window, cx);
         self.picker = None;
+        self.glide = None;
         self.button = event.button;
         // The middle button, or the left with Space held, pans (D-219).
         if event.button == MouseButton::Middle || self.space {
@@ -437,7 +536,14 @@ impl Editor {
             return self.finish_drag(event.position, window, cx);
         }
         self.pointer = Some(event.position);
-        let at = self.graph_point(event.position);
+        self.alt = event.modifiers.alt;
+        self.drag_to(event.position, cx);
+        self.scroll_at_edge(cx);
+    }
+
+    /// Carries the drag to the window position `position`.
+    fn drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<'_, Self>) {
+        let at = self.graph_point(position);
         match &mut self.drag {
             Drag::None => return,
             Drag::Nodes {
@@ -450,7 +556,7 @@ impl Editor {
                 let mut delta = [at[0] - start[0], at[1] - start[1]];
                 // The grabbed node snaps to the grid, and the others keep their places
                 // around it; Alt turns snapping off (D-220).
-                if !event.modifiers.alt
+                if !self.alt
                     && let Some((_, [x, y])) = from.iter().find(|(id, _)| id == grabbed)
                 {
                     delta = [snap(x + delta[0]) - x, snap(y + delta[1]) - y];
@@ -475,12 +581,68 @@ impl Editor {
                 }
             }
             Drag::Pan { last } => {
-                self.pan += event.position - *last;
-                *last = event.position;
+                self.pan += position - *last;
+                *last = position;
             }
             Drag::Wire { to, .. } => *to = at,
         }
         cx.notify();
+    }
+
+    /// How far a frame scrolls the canvas while a node, a wire or a box is dragged within
+    /// `EDGE` of its sides: faster the closer to the side (D-220).
+    fn edge_push(&self) -> Point<Pixels> {
+        const EDGE: f32 = 40.;
+        const FASTEST: f32 = 14.;
+        let dragging = matches!(
+            self.drag,
+            Drag::Nodes { .. } | Drag::Wire { .. } | Drag::Box { .. }
+        );
+        let Some(pointer) = self.pointer.filter(|_| dragging) else {
+            return Point::default();
+        };
+        let view = self.view.get();
+        let push = |near: f32, far: f32| {
+            if near < EDGE {
+                FASTEST * (1. - near.max(0.) / EDGE)
+            } else if far < EDGE {
+                -FASTEST * (1. - far.max(0.) / EDGE)
+            } else {
+                0.
+            }
+        };
+        let from = pointer - view.origin;
+        let (x, y) = (f32::from(from.x), f32::from(from.y));
+        let (width, height) = (f32::from(view.size.width), f32::from(view.size.height));
+        point(px(push(x, width - x)), px(push(y, height - y)))
+    }
+
+    /// Starts scrolling by itself while a drag holds near the canvas's edge (D-220).
+    fn scroll_at_edge(&mut self, cx: &mut Context<'_, Self>) {
+        if self.edge_scroll.is_some() || self.edge_push() == Point::default() {
+            return;
+        }
+        self.edge_scroll = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let going = this.update(cx, |this, cx| {
+                    let push = this.edge_push();
+                    let pointer = this.pointer.filter(|_| push != Point::default());
+                    let Some(pointer) = pointer else {
+                        this.edge_scroll = None;
+                        return false;
+                    };
+                    this.pan += push;
+                    this.drag_to(pointer, cx);
+                    true
+                });
+                if !matches!(going, Ok(true)) {
+                    break;
+                }
+            }
+        }));
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -716,10 +878,11 @@ impl Editor {
             }
             "y" if modifiers.control => state.update(cx, |state, cx| state.undo(true, cx)),
             "f" if !modifiers.control && !modifiers.alt => {
-                self.fit(cx);
+                self.glide_fit(cx);
                 cx.notify();
             }
             "0" if modifiers.control => {
+                self.glide = None;
                 self.zoom_centre(1. / self.zoom);
                 cx.notify();
             }
@@ -752,12 +915,17 @@ impl Editor {
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
         let wheel = !event.delta.precise() && event.source == ScrollSource::Pointer;
         if wheel || event.modifiers.control || event.modifiers.platform {
-            let notches = match event.delta {
-                ScrollDelta::Lines(lines) => lines.y,
-                ScrollDelta::Pixels(pixels) => f32::from(pixels.y) / 50.,
-            };
-            self.zoom_at(WHEEL_ZOOM.powf(notches), event.position);
+            match event.delta {
+                // Wheel notches glide, and a touchpad follows the fingers (D-220).
+                ScrollDelta::Lines(lines) => {
+                    self.glide_zoom(WHEEL_ZOOM.powf(lines.y), event.position);
+                }
+                ScrollDelta::Pixels(pixels) => {
+                    self.zoom_at(WHEEL_ZOOM.powf(f32::from(pixels.y) / 50.), event.position);
+                }
+            }
         } else {
+            self.glide = None;
             self.pan += event.delta.pixel_delta(px(20.));
         }
         cx.notify();
@@ -989,6 +1157,7 @@ impl Editor {
                     t("canvas-zoom-reset"),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
+                    this.glide = None;
                     this.zoom_centre(1. / this.zoom);
                     cx.notify();
                 })),
@@ -1004,7 +1173,7 @@ impl Editor {
             .child(
                 button("fit-graph", t("canvas-fit"), t("canvas-fit-hint")).on_click(cx.listener(
                     |this, _, _, cx| {
-                        this.fit(cx);
+                        this.glide_fit(cx);
                         cx.notify();
                     },
                 )),
@@ -1117,6 +1286,7 @@ fn pin_color(kind: PinKind, cx: &gpui_kit::App) -> Hsla {
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         crate::measure::keep_drawing(window);
+        self.step_glide(window);
         if self.visible().is_some() {
             self.fit_new_graph(cx);
         }
@@ -1621,6 +1791,77 @@ mod tests {
         editor.read_with(cx, |editor, _| {
             assert_eq!(editor.pan, pan + point(px(60.), px(0.)));
         });
+    }
+
+    /// A glide eases the zoom from one value to the other in log scale, and keeps the
+    /// graph point it slides to under its canvas point (D-220).
+    #[test]
+    fn a_glide_eases_and_keeps_its_point() {
+        let glide = super::Glide {
+            start: std::time::Instant::now(),
+            zoom: (1., 2.),
+            at: ([0., 0.], [100., 50.]),
+            on: point(px(300.), px(200.)),
+        };
+        let (zoom, pan) = glide.at(0.);
+        assert!((zoom - 1.).abs() < 1e-6);
+        assert_eq!(pan, point(px(300.), px(200.)));
+        let (zoom, pan) = glide.at(1.);
+        assert!((zoom - 2.).abs() < 1e-5);
+        assert_eq!(pan, point(px(100.), px(100.)));
+        // Eased out: well past half the way at half the time.
+        let (zoom, _) = glide.at(0.5);
+        assert!(zoom > 2f32.powf(0.8) && zoom < 2., "{zoom}");
+    }
+
+    /// A node held near the canvas's edge scrolls the canvas and moves along, until it is
+    /// let go (D-220).
+    #[gpui_kit::test]
+    fn a_drag_at_the_edge_scrolls(cx: &mut TestAppContext) {
+        let (editor, state, cx, _dir) = editor_view(cx);
+        let width = cx.update(|window, _| window.viewport_size().width);
+        let (on_n1, edge) = (point(px(150.), px(135.)), point(width - px(5.), px(135.)));
+        send(
+            cx,
+            gpui_kit::MouseDownEvent {
+                button: MouseButton::Left,
+                position: on_n1,
+                click_count: 1,
+                ..Default::default()
+            },
+        );
+        send(
+            cx,
+            gpui_kit::MouseMoveEvent {
+                position: edge,
+                pressed_button: Some(MouseButton::Left),
+                ..Default::default()
+            },
+        );
+        let (pan, x) = (
+            editor.read_with(cx, |editor, _| editor.pan),
+            cx.read(|cx| state.read(cx).open_file().unwrap().layout.nodes[&id("n1")][0]),
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(300));
+        cx.run_until_parked();
+        let scrolled = editor.read_with(cx, |editor, _| editor.pan);
+        assert!(scrolled.x < pan.x - px(100.), "{pan:?} {scrolled:?}");
+        let moved = cx.read(|cx| state.read(cx).open_file().unwrap().layout.nodes[&id("n1")][0]);
+        assert!(moved > x + 100., "{x} {moved}");
+        send(
+            cx,
+            gpui_kit::MouseUpEvent {
+                button: MouseButton::Left,
+                position: edge,
+                click_count: 1,
+                ..Default::default()
+            },
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(300));
+        cx.run_until_parked();
+        editor.read_with(cx, |editor, _| assert_eq!(editor.pan, scrolled));
     }
 
     /// A double click on empty canvas opens the node list there (D-215).

@@ -187,13 +187,13 @@ layer, before the scope widens.
 - [x] "Bot" in the project tree for the token, the test server and the license (D-217)
 - [x] Recent projects on the welcome screen (D-217)
 
-## Phase 17 — Canvas controls (D-218–D-220)
+## Phase 17 — Canvas controls (D-218–D-220) ✅
 - [x] The wheel zooms, a touchpad pans and pinches, the middle button and Space+drag pan
 - [x] Several nodes: Shift+click, Shift+drag box, moved and deleted together, Ctrl+A,
       Ctrl+C/V/D
 - [x] Zoom controls in a corner; Ctrl+0, Ctrl+=, Ctrl+−; arrow keys
 - [x] A dot grid, and nodes snapping to it (Alt turns it off)
-- [ ] Animated zoom and fit; the canvas scrolls while dragging at its edge
+- [x] Animated zoom and fit; the canvas scrolls while dragging at its edge
 
 # Later (order still to be decided)
 - Paid marketplace items through RustBot Cloud (D-197); plugin panels and integrations
