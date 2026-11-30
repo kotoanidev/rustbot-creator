@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::v_flex;
@@ -177,6 +178,34 @@ impl Editor {
         self.zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
         let origin = self.view.get().origin;
         self.pan = anchor - origin - point(self.scaled(before[0]), self.scaled(before[1]));
+    }
+
+    /// Zooms by `factor` around the middle of the canvas.
+    fn zoom_centre(&mut self, factor: f32) {
+        let middle = self.view.get().center();
+        self.zoom_at(factor, middle);
+    }
+
+    /// The arrow keys move the selected nodes by a grid step, or with nothing selected the
+    /// view; Shift moves five times as far (D-220).
+    fn arrow(&mut self, [x, y]: [f32; 2], shift: bool, cx: &mut Context<'_, Self>) {
+        let step = if shift { 5. } else { 1. };
+        let nodes = self.selected(cx);
+        if nodes.is_empty() {
+            self.pan -= point(px(x * step * 60.), px(y * step * 60.));
+            return cx.notify();
+        }
+        let (dx, dy) = (x * step * GRID, y * step * GRID);
+        self.state.update(cx, |state, cx| {
+            state.edit(true, cx, |file, _| {
+                for node in &nodes {
+                    let [left, top] = canvas::position(file, node);
+                    file.layout
+                        .nodes
+                        .insert(node.clone(), [left + dx, top + dy]);
+                }
+            });
+        });
     }
 
     /// Shows the whole graph: zoomed out as far as it needs, never in past 100%, and
@@ -677,6 +706,22 @@ impl Editor {
                 self.fit(cx);
                 cx.notify();
             }
+            "0" if modifiers.control => {
+                self.zoom_centre(1. / self.zoom);
+                cx.notify();
+            }
+            "=" | "+" if modifiers.control => {
+                self.zoom_centre(BUTTON_ZOOM);
+                cx.notify();
+            }
+            "-" if modifiers.control => {
+                self.zoom_centre(1. / BUTTON_ZOOM);
+                cx.notify();
+            }
+            "left" => self.arrow([-1., 0.], modifiers.shift, cx),
+            "right" => self.arrow([1., 0.], modifiers.shift, cx),
+            "up" => self.arrow([0., -1.], modifiers.shift, cx),
+            "down" => self.arrow([0., 1.], modifiers.shift, cx),
             _ => return,
         }
         cx.stop_propagation();
@@ -877,7 +922,7 @@ impl Editor {
         .size_full()
     }
 
-    /// "+ Node" and "Fit" in the canvas's corner (D-215).
+    /// "+ Node" in the canvas's corner (D-215).
     fn render_corner(cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
         gpui_kit::component::h_flex()
             .absolute()
@@ -895,14 +940,59 @@ impl Editor {
                         this.open_picker(at, None, window, cx);
                     })),
             )
+    }
+
+    /// −, the zoom in percent, + and Fit in the bottom right corner (D-220).
+    fn render_zoom(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let button = |id: &'static str, label: String, tip: String| {
+            Button::new(id).ghost().small().label(label).tooltip(tip)
+        };
+        gpui_kit::component::h_flex()
+            .absolute()
+            .bottom(px(8.))
+            .right(px(8.))
+            .p(px(2.))
+            .gap(px(2.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.popover)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                Button::new("fit-graph")
-                    .label(t("canvas-fit"))
-                    .tooltip(t("canvas-fit-hint"))
-                    .on_click(cx.listener(|this, _, _, cx| {
+                button("zoom-out", "−".to_owned(), t("canvas-zoom-out")).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.zoom_centre(1. / BUTTON_ZOOM);
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                button(
+                    "zoom-reset",
+                    format!("{:.0}%", self.zoom * 100.),
+                    t("canvas-zoom-reset"),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.zoom_centre(1. / this.zoom);
+                    cx.notify();
+                })),
+            )
+            .child(
+                button("zoom-in", "+".to_owned(), t("canvas-zoom-in")).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.zoom_centre(BUTTON_ZOOM);
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                button("fit-graph", t("canvas-fit"), t("canvas-fit-hint")).on_click(cx.listener(
+                    |this, _, _, cx| {
                         this.fit(cx);
                         cx.notify();
-                    })),
+                    },
+                )),
             )
     }
 
@@ -1047,6 +1137,7 @@ impl Render for Editor {
             .as_ref()
             .map(|picker| self.render_picker(picker, cx).into_any_element());
         let add = Self::render_corner(cx);
+        let zoom = self.render_zoom(cx);
         let selecting = match &self.drag {
             Drag::Box { start, end, .. } => Some(self.render_box(*start, *end, cx)),
             _ => None,
@@ -1094,6 +1185,7 @@ impl Render for Editor {
             .children(nodes)
             .children(selecting)
             .child(add)
+            .child(zoom)
             .children(picker)
             .into_any_element()
     }
@@ -1104,6 +1196,10 @@ const MIN_ZOOM: f32 = 0.3;
 const MAX_ZOOM: f32 = 2.;
 /// How much one notch of a mouse wheel zooms (D-218).
 const WHEEL_ZOOM: f32 = 1.15;
+/// How much the zoom buttons and Ctrl+= and Ctrl+− zoom (D-220).
+const BUTTON_ZOOM: f32 = 1.25;
+/// The grid's step in graph units, which the arrow keys move nodes by (D-220).
+const GRID: f32 = 20.;
 
 /// The graph's extent, `[left, top, right, bottom]` in graph units, or `None` without
 /// nodes.
@@ -1437,6 +1533,42 @@ mod tests {
             let file = state.read(cx).open_file().unwrap();
             assert_eq!(file.layout.nodes[&id("n4")], [640., 440.]);
             assert_eq!(state.read(cx).selected_node, Some(id("n4")));
+        });
+    }
+
+    /// The zoom buttons and Ctrl+=, Ctrl+− and Ctrl+0 zoom around the middle, and the
+    /// arrow keys move the selected node or the view (D-220).
+    #[gpui_kit::test]
+    fn zoom_buttons_shortcuts_and_arrows(cx: &mut TestAppContext) {
+        let (editor, state, cx, _dir) = editor_view(cx);
+        let zoom = |cx: &mut VisualTestContext| editor.read_with(cx, |editor, _| editor.zoom);
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        cx.update(|window, cx| window.click("zoom-in", cx));
+        assert!(near(zoom(cx), super::BUTTON_ZOOM));
+        cx.update(|window, cx| window.click("zoom-reset", cx));
+        assert!(near(zoom(cx), 1.));
+        click(cx, point(px(150.), px(135.)), false);
+        cx.update(|window, cx| window.press("ctrl-=", cx));
+        assert!(near(zoom(cx), super::BUTTON_ZOOM));
+        cx.update(|window, cx| window.press("ctrl-0", cx));
+        assert!(near(zoom(cx), 1.));
+        cx.update(|window, cx| window.press("ctrl--", cx));
+        assert!(near(zoom(cx), 1. / super::BUTTON_ZOOM));
+        cx.update(|window, cx| window.press("ctrl-0", cx));
+        // n1 is selected: the arrows move it by a grid step, or five with Shift.
+        cx.update(|window, cx| {
+            window.press("right", cx);
+            window.press("shift-down", cx);
+        });
+        cx.read(|cx| {
+            let file = state.read(cx).open_file().unwrap();
+            assert_eq!(file.layout.nodes[&id("n1")], [100., 220.]);
+        });
+        click(cx, point(px(700.), px(500.)), false);
+        let pan = editor.read_with(cx, |editor, _| editor.pan);
+        cx.update(|window, cx| window.press("left", cx));
+        editor.read_with(cx, |editor, _| {
+            assert_eq!(editor.pan, pan + point(px(60.), px(0.)));
         });
     }
 

@@ -626,10 +626,15 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - Ctrl+A selects all;
   - Ctrl+C, Ctrl+V and Ctrl+D use `canvas::copy` and `canvas::paste` with the in-app
     `Copied` global.
-- **Next, step 3:** zoom controls in a corner (−, %, +, Fit), Ctrl+0, Ctrl+= and Ctrl+−,
-  and arrow keys that move the view or the selected nodes.
-- Then step 4 (dot grid, snapping, Alt) and step 5 (animated zoom and fit, auto-scroll at
-  the edge).
+- **Step 3 is ✅ done:**
+  - `render_zoom` puts −, the zoom, + and Fit in the bottom right corner;
+  - Ctrl+=, Ctrl+− (by 25%) and Ctrl+0 zoom around the middle (`zoom_centre`);
+  - the arrow keys move the selected nodes by a grid step (20), or the view by 60 px.
+    Shift moves five times as far (`Editor::arrow`).
+- **Next, step 4:** a faint dot grid painted under the wires, moving with the view and
+  sparser when zoomed out. A dragged node and a node added from the list snap to `GRID`,
+  and Alt turns snapping off.
+- Then step 5 (animated zoom and fit, auto-scroll at the edge).
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

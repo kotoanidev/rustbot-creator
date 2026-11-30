@@ -191,7 +191,7 @@ layer, before the scope widens.
 - [x] The wheel zooms, a touchpad pans and pinches, the middle button and Space+drag pan
 - [x] Several nodes: Shift+click, Shift+drag box, moved and deleted together, Ctrl+A,
       Ctrl+C/V/D
-- [ ] Zoom controls in a corner; Ctrl+0, Ctrl+=, Ctrl+−; arrow keys
+- [x] Zoom controls in a corner; Ctrl+0, Ctrl+=, Ctrl+−; arrow keys
 - [ ] A dot grid, and nodes snapping to it (Alt turns it off)
 - [ ] Animated zoom and fit; the canvas scrolls while dragging at its edge
 

@@ -86,7 +86,10 @@ problem-not-a-number = Pole „{ $prop }” musi być liczbą albo zmienną.
 canvas-add = Dodaj węzeł
 canvas-add-short = + Węzeł
 canvas-fit = Dopasuj
-canvas-fit-hint = Pokaż cały graf (F). Ctrl+kółko przybliża, kółko przewija.
+canvas-fit-hint = Pokaż cały graf (F)
+canvas-zoom-in = Przybliż (Ctrl+=)
+canvas-zoom-out = Oddal (Ctrl+−)
+canvas-zoom-reset = Wróć do 100% (Ctrl+0)
 picker-search = Szukaj węzłów…
 picker-empty = Żaden węzeł tu nie pasuje.
 error-save = Nie udało się zapisać { $file }: { $error }
