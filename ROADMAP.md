@@ -184,7 +184,7 @@ layer, before the scope widens.
 - [x] Canvas: fit on open and with F, wheel scrolling, Ctrl+wheel zoom, a double click
       to add, "+ Node" (D-215)
 - [x] A toolbar above the editor: Run/Stop with the bot's state, Export, Host (D-217)
-- [ ] "Bot" in the project tree for the token, the test server and the license (D-217)
+- [x] "Bot" in the project tree for the token, the test server and the license (D-217)
 - [ ] Recent projects on the welcome screen (D-217)
 
 # Later (order still to be decided)

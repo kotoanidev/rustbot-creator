@@ -208,6 +208,7 @@ impl Editor {
     fn select(&self, node: Option<NodeId>, cx: &mut Context<'_, Self>) {
         self.state.update(cx, |state, cx| {
             state.selected_node = node;
+            state.bot_selected = false;
             cx.notify();
         });
     }

@@ -91,6 +91,9 @@ pub(crate) struct AppState {
     pub(crate) open_graph: Option<usize>,
     /// The node whose form the properties panel shows.
     pub(crate) selected_node: Option<NodeId>,
+    /// "Bot" is selected in the project tree, so Properties shows the bot's settings
+    /// while no node is selected (D-217).
+    pub(crate) bot_selected: bool,
     /// Requests for the editor to bring the selected node into view, counted (D-090).
     pub(crate) reveal: u64,
     /// Counted up when Logs should open (an error, or Run or an export starting), and
@@ -174,6 +177,7 @@ impl AppState {
             plugins,
             open_graph,
             selected_node: None,
+            bot_selected: false,
             reveal: 0,
             show_logs: 0,
             show_problems: 0,
@@ -271,6 +275,7 @@ impl AppState {
     ) {
         self.open_graph = Some(graph);
         self.selected_node = node;
+        self.bot_selected = false;
         self.reveal += 1;
         cx.notify();
     }

@@ -2579,7 +2579,7 @@ impl Render for Properties {
                     .children(notes)
                     .into_any_element()
             }
-            _ => match &self.bot {
+            _ => match self.bot.as_ref().filter(|_| state.bot_selected) {
                 Some(bot) => {
                     let app = self.state.read(cx);
                     Self::render_bot_form(bot, &app.hosted, &app.published, cx).into_any_element()

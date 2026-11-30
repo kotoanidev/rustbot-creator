@@ -46,6 +46,9 @@ const CODE: &str = "code";
 const GENERATED: &str = "generated";
 const FILE: &str = "file:";
 
+/// The bot's settings: token, test server, license, hosting and GitHub (D-217).
+const BOT: &str = "bot";
+
 /// The tree's folder of memory variables (D-109). A variable's id is `memory:<index>`, and
 /// a node using it is `use:<index>:<graph>:<node>`.
 const MEMORY: &str = "memory";
@@ -54,13 +57,13 @@ impl ProjectTree {
     pub(crate) fn new(state: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
         let initial = items(state.read(cx));
         let tree = cx.new(|cx| TreeState::new(cx).items(initial));
-        let open = state.read(cx).open_graph;
-        tree.update(cx, |tree, cx| select_graph(tree, open, cx));
+        let open = selected(state.read(cx));
+        tree.update(cx, |tree, cx| select(tree, open.as_deref(), cx));
         cx.observe(&state, |this, state, cx| {
-            let (items, open) = (items(state.read(cx)), state.read(cx).open_graph);
+            let (items, open) = (items(state.read(cx)), selected(state.read(cx)));
             this.tree.update(cx, |tree, cx| {
                 tree.set_items(items, cx);
-                select_graph(tree, open, cx);
+                select(tree, open.as_deref(), cx);
             });
         })
         .detach();
@@ -234,7 +237,8 @@ fn confirm_delete(
 /// the code the graphs generate now (D-177).
 fn items(state: &AppState) -> Vec<TreeItem> {
     let project = &state.project;
-    let mut items = graph_items(project);
+    let mut items = vec![TreeItem::new(BOT, t("tree-bot"))];
+    items.extend(graph_items(project));
     let file = |path: &std::path::Path| {
         let label = path
             .iter()
@@ -312,12 +316,21 @@ fn graph_items(project: &Project) -> Vec<TreeItem> {
     items
 }
 
-/// Highlights the open graph, whose tree id is its index (D-215).
-fn select_graph(tree: &mut TreeState, open: Option<usize>, cx: &mut Context<'_, TreeState>) {
-    let id = open.map(|ix| ix.to_string());
+/// The tree id to highlight: "Bot" while it is selected, else the open graph, whose id
+/// is its index (D-215, D-217).
+fn selected(state: &AppState) -> Option<String> {
+    if state.bot_selected {
+        Some(BOT.to_owned())
+    } else {
+        state.open_graph.map(|ix| ix.to_string())
+    }
+}
+
+/// Highlights the item `id`.
+fn select(tree: &mut TreeState, id: Option<&str>, cx: &mut Context<'_, TreeState>) {
     let index = (0..)
         .map_while(|ix| tree.entry(ix).map(|entry| (ix, entry.item().id.clone())))
-        .find(|(_, item)| id.as_deref() == Some(item.as_ref()))
+        .find(|(_, item)| id == Some(item.as_ref()))
         .map(|(ix, _)| ix);
     tree.set_selected_index(index, cx);
 }
@@ -392,83 +405,104 @@ fn item_menu(
     )
 }
 
+/// A row of the tree, with what clicking it does and its "+" button.
+fn tree_row(
+    ix: usize,
+    entry: &gpui_kit::component::tree::TreeEntry,
+    selected: bool,
+    state: &Entity<AppState>,
+    this: &WeakEntity<ProjectTree>,
+) -> ListItem {
+    let item = entry.item();
+    let mut row = ListItem::new(ix)
+        .selected(selected)
+        .pl(px(8.
+            + 12.
+                * f32::from(
+                    u8::try_from(entry.depth()).unwrap_or(u8::MAX),
+                )))
+        .child(item.label.clone());
+    if let Ok(graph) = item.id.parse::<usize>() {
+        let state = state.clone();
+        row = row.on_click(move |_, _, cx| {
+            state.update(cx, |state, cx| {
+                state.open_graph = Some(graph);
+                state.selected_node = None;
+                state.bot_selected = false;
+                cx.notify();
+            });
+        });
+    } else if item.id.as_ref() == BOT {
+        let state = state.clone();
+        row = row.on_click(move |_, _, cx| {
+            state.update(cx, |state, cx| {
+                state.selected_node = None;
+                state.bot_selected = true;
+                cx.notify();
+            });
+        });
+    } else if let Some(path) = item.id.strip_prefix(FILE) {
+        let (state, path) = (state.clone(), std::path::PathBuf::from(path));
+        row = row.on_click(move |_, _, cx| {
+            let path = path.clone();
+            state.update(cx, |_, cx| {
+                cx.emit(crate::state::OpenCode { path, line: None });
+            });
+        });
+    } else if item.id.as_ref() == CODE {
+        let this = this.clone();
+        row = row.suffix(move |_, _| {
+            let this = this.clone();
+            Button::new("add-file")
+                .ghost()
+                .xsmall()
+                .label("+")
+                .on_click(move |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.start_adding(Adding::File, window, cx);
+                    });
+                })
+        });
+    } else if let Some((graph, node)) = memory_use(&item.id) {
+        let state = state.clone();
+        row = row.on_click(move |_, _, cx| {
+            let node = node.clone();
+            state.update(cx, |state, cx| state.show_node(graph, Some(node), cx));
+        });
+    } else if item.id.as_ref() == GraphKind::Command.dir() {
+        let this = this.clone();
+        row = row.suffix(move |_, _| {
+            let this = this.clone();
+            Button::new("add-command")
+                .ghost()
+                .xsmall()
+                .label("+")
+                .on_click(move |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.start_adding(Adding::Command, window, cx);
+                    });
+                })
+        });
+    } else if item.id.as_ref() == GraphKind::Event.dir() {
+        let state = state.clone();
+        row = row.suffix(move |_, _| {
+            let state = state.clone();
+            Button::new("add-event")
+                .ghost()
+                .xsmall()
+                .label("+")
+                .dropdown_menu(move |menu, _, cx| event_menu(&state, menu, cx))
+        });
+    }
+    row
+}
+
 impl Render for ProjectTree {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.state.clone();
         let this = cx.entity().downgrade();
         let tree = tree(&self.tree, move |ix, entry, selected, _, _| {
-            let item = entry.item();
-            let mut row = ListItem::new(ix)
-                .selected(selected)
-                .pl(px(8.
-                    + 12.
-                        * f32::from(
-                            u8::try_from(entry.depth()).unwrap_or(u8::MAX),
-                        )))
-                .child(item.label.clone());
-            if let Ok(graph) = item.id.parse::<usize>() {
-                let state = state.clone();
-                row = row.on_click(move |_, _, cx| {
-                    state.update(cx, |state, cx| {
-                        state.open_graph = Some(graph);
-                        state.selected_node = None;
-                        cx.notify();
-                    });
-                });
-            } else if let Some(path) = item.id.strip_prefix(FILE) {
-                let (state, path) = (state.clone(), std::path::PathBuf::from(path));
-                row = row.on_click(move |_, _, cx| {
-                    let path = path.clone();
-                    state.update(cx, |_, cx| {
-                        cx.emit(crate::state::OpenCode { path, line: None });
-                    });
-                });
-            } else if item.id.as_ref() == CODE {
-                let this = this.clone();
-                row = row.suffix(move |_, _| {
-                    let this = this.clone();
-                    Button::new("add-file")
-                        .ghost()
-                        .xsmall()
-                        .label("+")
-                        .on_click(move |_, window, cx| {
-                            let _ = this.update(cx, |this, cx| {
-                                this.start_adding(Adding::File, window, cx);
-                            });
-                        })
-                });
-            } else if let Some((graph, node)) = memory_use(&item.id) {
-                let state = state.clone();
-                row = row.on_click(move |_, _, cx| {
-                    let node = node.clone();
-                    state.update(cx, |state, cx| state.show_node(graph, Some(node), cx));
-                });
-            } else if item.id.as_ref() == GraphKind::Command.dir() {
-                let this = this.clone();
-                row = row.suffix(move |_, _| {
-                    let this = this.clone();
-                    Button::new("add-command")
-                        .ghost()
-                        .xsmall()
-                        .label("+")
-                        .on_click(move |_, window, cx| {
-                            let _ = this.update(cx, |this, cx| {
-                                this.start_adding(Adding::Command, window, cx);
-                            });
-                        })
-                });
-            } else if item.id.as_ref() == GraphKind::Event.dir() {
-                let state = state.clone();
-                row = row.suffix(move |_, _| {
-                    let state = state.clone();
-                    Button::new("add-event")
-                        .ghost()
-                        .xsmall()
-                        .label("+")
-                        .dropdown_menu(move |menu, _, cx| event_menu(&state, menu, cx))
-                });
-            }
-            row
+            tree_row(ix, entry, selected, &state, &this)
         })
         .context_menu({
             let (state, this) = (self.state.clone(), cx.entity().downgrade());
@@ -611,7 +645,7 @@ mod tests {
         let state = state.unwrap();
         let ids = |cx: &mut gpui_kit::VisualTestContext| {
             cx.read(|cx| {
-                super::items(state.read(cx))[2]
+                super::items(state.read(cx))[3]
                     .children
                     .iter()
                     .map(|var| (var.id.to_string(), var.children.len()))

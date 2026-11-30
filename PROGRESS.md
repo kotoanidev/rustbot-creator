@@ -601,9 +601,13 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   It holds Run (primary) or Stop (danger), then Export, Host and Publish (outlined), then
   the bot's state (C-055). The status bar keeps Logs, Problems, Rust, the language, the
   Marketplace and Settings.
-- **Next, step 4:** a "Bot" item at the top of the project tree. Selecting it shows the
-  bot's settings (token, test server, license, hosting, GitHub) in Properties. With
-  nothing selected, Properties shows a short empty state instead of those settings.
+- **Step 4 is ✅ done:** "Bot" heads the project tree. Selecting it sets
+  `AppState::bot_selected`, and Properties then shows the bot's settings while no node is
+  selected. Selecting a node or a graph clears it. With nothing selected, Properties says
+  where to look.
+- **Next, step 5:** recent projects on the welcome screen. They are kept in
+  `settings.toml`, which needs a new settings field (D-217). Each opens with one click,
+  and a missing folder is left out.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

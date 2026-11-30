@@ -931,6 +931,13 @@ mod tests {
         cx.update(gpui_kit::init);
         let (workspace, cx) =
             cx.add_window_view(|window, cx| super::Workspace::new(Some(root.clone()), window, cx));
+        workspace.update(cx, |workspace, cx| {
+            let (state, _) = workspace.open.as_ref().unwrap();
+            state.update(cx, |state, cx| {
+                state.bot_selected = true;
+                cx.notify();
+            });
+        });
         cx.update(|window, cx| {
             window.render_frame(cx);
             window.click("connect-discord", cx);
@@ -978,6 +985,7 @@ mod tests {
                 let (state, _) = workspace.open.as_ref().unwrap();
                 state.update(cx, |state, cx| {
                     state.published = published;
+                    state.bot_selected = true;
                     cx.notify();
                 });
             });
