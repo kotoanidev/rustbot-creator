@@ -5,7 +5,7 @@ use std::path::Path;
 
 use gpui_kit::component::button::Button;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme as _, IndexPath, ThemeRegistry};
+use gpui_kit::component::{ActiveTheme as _, IndexPath};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AppContext as _, Context, Entity, FocusHandle, FontWeight, IntoElement, ParentElement as _,
@@ -51,13 +51,9 @@ fn language_labels() -> Vec<SharedString> {
         .collect()
 }
 
-/// The themes the registry knows, by name, built-in and the user's.
+/// The themes by name: the app's, then the user's.
 fn theme_names(cx: &gpui_kit::App) -> Vec<SharedString> {
-    ThemeRegistry::global(cx)
-        .sorted_themes()
-        .iter()
-        .map(|theme| theme.name.clone())
-        .collect()
+    settings::themes(cx)
 }
 
 fn theme_labels(themes: &[SharedString]) -> Vec<SharedString> {

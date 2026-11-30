@@ -30,12 +30,12 @@ struct Look {
 }
 
 const DARK: Look = Look {
-    theme: "Default Dark",
+    theme: "RustBot Dark",
     language: "pl",
     size: (1280., 800.),
 };
 const LIGHT: Look = Look {
-    theme: "Default Light",
+    theme: "RustBot Light",
     ..DARK
 };
 const ENGLISH: Look = Look {

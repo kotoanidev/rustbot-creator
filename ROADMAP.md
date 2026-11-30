@@ -198,7 +198,7 @@ layer, before the scope widens.
 ## Phase 18 — Redesign (D-221–D-225)
 - [x] Every screen rendered to PNG without a window (C-057); component icons drawn
 - [x] Mock-ups, and the owner's choice: look A, 13 px, four new functions (D-222–D-225)
-- [ ] Themes: the app's own dark and light themes by default, 13 px
+- [x] Themes: the app's own dark and light themes by default, 13 px (C-058)
 - [ ] Shell: the toolbar with the project, undo and redo, and the Hosting menu; panel
       headers; the status bar
 - [ ] Project tree: icons, sections that fold, counts, no overlapping rows
@@ -207,7 +207,7 @@ layer, before the scope widens.
 - [ ] The Discord preview
 - [ ] Start page, wizard, Settings, Marketplace, Logs and Problems
 - [ ] Search with Ctrl+K
-- [ ] Emoji: reported upstream, and a workaround
+- [ ] Emoji: reported upstream ([gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267)), and a workaround
 
 # Later (order still to be decided)
 - Paid marketplace items through RustBot Cloud (D-197); plugin panels and integrations

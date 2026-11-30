@@ -949,9 +949,10 @@ impl Editor {
         let selected =
             self.selection.contains(id) || self.state.read(cx).selected_node.as_ref() == Some(id);
         let accent = match kind.map(|kind| kind.category) {
-            Some(Category::Trigger) => theme.blue,
+            // D-222: blue is the accent, so it marks no category.
+            Some(Category::Trigger) => theme.yellow,
             Some(Category::Action) => theme.green,
-            Some(Category::Logic) => theme.yellow,
+            Some(Category::Logic) => theme.cyan,
             Some(Category::Data) => theme.magenta,
             None => theme.danger,
         };
@@ -1344,7 +1345,7 @@ impl Render for Editor {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(theme.muted)
+            .bg(canvas_color(theme))
             .when_some(cursor, Styled::cursor)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
@@ -1383,6 +1384,14 @@ fn snap(value: f32) -> f32 {
 
 /// The dot grid under the wires, moving with the view (D-220). Zoomed out, every second
 /// or fourth dot is left out, so dots stay at least `MIN_DOTS` apart.
+/// The canvas: darker than the panels around it, so nodes stand above it (D-222). The
+/// app's themes give the active tab the same colour (`themes/rustbot.json`).
+pub(crate) fn canvas_color(theme: &gpui_kit::component::Theme) -> Hsla {
+    let mut color = theme.background;
+    color.l *= if theme.mode.is_dark() { 0.78 } else { 0.96 };
+    color
+}
+
 fn paint_grid(
     window: &mut Window,
     bounds: Bounds<Pixels>,

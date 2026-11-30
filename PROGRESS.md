@@ -650,8 +650,15 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   drawn now. The owner chose from HTML mock-ups (kept only in the session's scratchpad):
   look A, cool graphite with one blue accent (D-222); 13 px text (D-223); the Discord
   preview, content on nodes, Ctrl+K search and a Hosting menu (D-224); and emoji reported
-  upstream with a workaround to try (D-225). **Next:** build it in the order of phase 18
-  in `ROADMAP.md`, rendering the screens with `shots` after each step.
+  upstream with a workaround to try (D-225).
+  - **Step 1 is ✅ done:** "RustBot Dark" and "RustBot Light" (C-058) are the default
+    themes, and text is 13 px by default.
+  - **Emoji** are blank on Fedora because its only emoji font is COLRv1. This is reported
+    as [gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267), and the
+    sources of gpui-kit 0.12.0 still have it. A workaround with an emoji font built into
+    the app waits for the owner's answer on its size and licence.
+  - **Next:** the shell (toolbar, panel headers, status bar), then the rest of phase 18
+    in `ROADMAP.md` in order, rendering the screens with `shots` after each step.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

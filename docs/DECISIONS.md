@@ -2745,6 +2745,22 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-058 — The app's own themes (D-222)
+- **Date:** 2026-11-30
+- **Choice:**
+  - **Where they live:** "RustBot Dark" and "RustBot Light" are built into the app from
+    `themes/rustbot.json`. They are applied directly, not through gpui-kit's theme
+    registry, which drops every theme it did not load from a folder whenever the user's
+    themes change.
+  - **gpui-kit's themes:** its "Default Dark" and "Default Light" are no longer offered,
+    and a setting that names them gets the app's themes instead.
+  - **Contrast:** every text colour has at least 4.5:1 on the surfaces it is used on
+    (WCAG AA), white on the accent included.
+  - **Node categories:** triggers are orange (the theme's yellow), actions green, logic
+    cyan and data magenta. Blue is left to the accent.
+  - **The canvas** is the background, 22% darker in a dark theme and 4% in a light one.
+    The active tab and the code editor have the same colour.
+
 ### C-057 — The app is looked at in pictures rendered without a window (D-221)
 - **Date:** 2026-11-30
 - **Choice:** the ignored test `shots` renders every screen to PNG files with gpui's

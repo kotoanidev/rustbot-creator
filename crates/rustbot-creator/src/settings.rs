@@ -2,9 +2,10 @@
 //! applying them: the language, the theme (D-127) and the font size.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use gpui_kit::component::{Theme, ThemeRegistry};
-use gpui_kit::{App, Global, Window, px};
+use gpui_kit::component::{Theme, ThemeConfig, ThemeRegistry, ThemeSet};
+use gpui_kit::{App, Global, SharedString, Window, px};
 
 /// What the user chose. A missing or unknown value is the default, so an older or newer
 /// file still loads.
@@ -13,7 +14,7 @@ use gpui_kit::{App, Global, Window, px};
 pub(crate) struct Settings {
     /// `en` or `pl`; empty for the system's.
     pub(crate) language: String,
-    /// A theme's name; empty to follow the system with the built-in light and dark.
+    /// A theme's name; empty to follow the system with the app's light and dark (D-222).
     pub(crate) theme: String,
     /// The text size in pixels, one of [`FONT_SIZES`].
     pub(crate) font_size: u16,
@@ -36,10 +37,61 @@ impl Default for Settings {
 static DEFAULT: Settings = Settings {
     language: String::new(),
     theme: String::new(),
-    font_size: 16,
+    // D-223.
+    font_size: 13,
     first_run_done: false,
     recent: Vec::new(),
 };
+
+/// The app's own themes (D-222). They are kept out of the theme registry, which drops
+/// themes it did not load from a folder whenever the user's themes change.
+struct Own {
+    light: Rc<ThemeConfig>,
+    dark: Rc<ThemeConfig>,
+}
+
+thread_local! {
+    static OWN: Own = Own::load();
+}
+
+impl Own {
+    fn load() -> Self {
+        let set: ThemeSet = serde_json::from_str(include_str!("../themes/rustbot.json"))
+            .expect("the app's themes are valid");
+        let mut themes = set.themes.into_iter().map(Rc::new);
+        let (Some(dark), Some(light)) = (themes.next(), themes.next()) else {
+            unreachable!("the app's themes are a dark one and a light one");
+        };
+        Self { light, dark }
+    }
+
+    /// The theme named `name`, also by gpui-kit's own names, which these replace (C-058).
+    fn named(&self, name: &str) -> Option<Rc<ThemeConfig>> {
+        match name {
+            "Default Dark" => Some(self.dark.clone()),
+            "Default Light" => Some(self.light.clone()),
+            _ => [&self.dark, &self.light]
+                .into_iter()
+                .find(|theme| theme.name.as_ref() == name)
+                .cloned(),
+        }
+    }
+}
+
+/// The themes Settings offer after "Follow the system": the app's, then the user's.
+pub(crate) fn themes(cx: &App) -> Vec<SharedString> {
+    OWN.with(|own| {
+        let mut names = vec![own.dark.name.clone(), own.light.name.clone()];
+        names.extend(
+            ThemeRegistry::global(cx)
+                .sorted_themes()
+                .iter()
+                .filter(|theme| own.named(&theme.name).is_none())
+                .map(|theme| theme.name.clone()),
+        );
+        names
+    })
+}
 
 /// The text sizes Settings offer.
 pub(crate) const FONT_SIZES: [u16; 7] = [12, 13, 14, 15, 16, 18, 20];
@@ -141,12 +193,14 @@ pub(crate) fn apply(window: Option<&mut Window>, cx: &mut App) {
     let settings = get(cx).clone();
     crate::i18n::set_language(&settings.language);
     gpui_kit::component::set_locale(crate::i18n::language());
-    let registry = ThemeRegistry::global(cx);
-    let chosen = registry.themes().get(settings.theme.as_str()).cloned();
-    let (light, dark) = (
-        registry.default_light_theme().clone(),
-        registry.default_dark_theme().clone(),
-    );
+    let (light, dark, own) = OWN.with(|own| {
+        let named = own.named(&settings.theme);
+        (own.light.clone(), own.dark.clone(), named)
+    });
+    let chosen = match settings.theme.as_str() {
+        "" => None,
+        name => own.or_else(|| ThemeRegistry::global(cx).themes().get(name).cloned()),
+    };
     if let Some(config) = chosen {
         let mode = config.mode;
         Theme::update(cx, |theme| {
@@ -173,6 +227,18 @@ pub(crate) fn apply(window: Option<&mut Window>, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::{Settings, load, save};
+
+    /// The app's two themes load, and gpui-kit's names lead to them (D-222, C-058).
+    #[test]
+    fn the_apps_themes_load_and_replace_gpui_kits() {
+        super::OWN.with(|own| {
+            assert!(own.dark.mode.is_dark());
+            assert!(!own.light.mode.is_dark());
+            assert_eq!(own.named("Default Dark").unwrap().name, own.dark.name);
+            assert_eq!(own.named("RustBot Light").unwrap().name, own.light.name);
+            assert!(own.named("Nord").is_none());
+        });
+    }
 
     #[test]
     fn settings_last_and_a_damaged_file_gives_the_defaults() {
