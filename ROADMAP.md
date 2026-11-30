@@ -181,7 +181,7 @@ layer, before the scope widens.
 ## Phase 16 — UI ergonomics (D-214–D-217)
 - [x] Layout: properties on the right (D-216); the bottom panel lower and opened on Run
       and problems; the editor tab named after the graph, highlighted in the tree
-- [ ] Canvas: fit on open and with F, wheel scrolling, Ctrl+wheel zoom, a double click
+- [x] Canvas: fit on open and with F, wheel scrolling, Ctrl+wheel zoom, a double click
       to add, "+ Node" (D-215)
 - [ ] A toolbar above the editor: Run/Stop with the bot's state, Export, Host (D-217)
 - [ ] "Bot" in the project tree for the token, the test server and the license (D-217)

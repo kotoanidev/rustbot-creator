@@ -588,12 +588,17 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     "Problems: N", which toggle it (`show_logs` and `show_problems` in `AppState`);
   - the editor's tab is the graph's name ("/ban"), commands read "/ban" in the tree, and
     the open graph is highlighted there.
-- **Next, step 2, the canvas (D-215):**
-  - a zoom factor in `Editor`, with node positions, sizes and text scaled;
-  - wheel and touchpad scrolling, Ctrl+wheel zoom around the pointer;
-  - fit the graph on open and on F, plus a fit button;
-  - a double click on empty canvas opens the picker there;
+- **Step 2 is ✅ done, the canvas (D-215):**
+  - `Editor.zoom` (30–200%) scales node positions, sizes, text and wires, and
+    `graph_point` divides by it;
+  - the wheel and touchpad scroll, and Ctrl+wheel zooms around the pointer;
+  - a graph opened for the first time is fitted if it does not fit at 100%;
+  - F and "Fit" show the whole graph;
+  - a double click on empty canvas opens the node list there, on release as the right
+    click does;
   - "+ Node" in the corner.
+- **Next, step 3:** a toolbar above the editor with Run/Stop and the bot's state,
+  Export and Host, taken out of the status bar (`run_controls` in `workspace.rs`).
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

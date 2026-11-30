@@ -30,6 +30,10 @@ pub(crate) struct Editor {
     state: Entity<AppState>,
     /// How far the view is scrolled: graph `[0, 0]` is drawn at the canvas origin + `pan`.
     pan: Point<Pixels>,
+    /// How large the graph is drawn: a graph point `p` is at origin + `pan` + `p * zoom`.
+    zoom: f32,
+    /// The graph the view was last set up for, so a newly opened one is fitted (D-215).
+    fitted: Option<usize>,
     /// The last of `AppState::reveal` handled.
     revealed: u64,
     /// Where the canvas is in the window, from the last frame.
@@ -93,6 +97,8 @@ impl Editor {
             focus: cx.focus_handle(),
             state,
             pan: Point::default(),
+            zoom: 1.,
+            fitted: None,
             revealed: 0,
             view: Rc::default(),
             drag: Drag::None,
@@ -103,7 +109,70 @@ impl Editor {
     /// A window position in graph coordinates.
     fn graph_point(&self, position: Point<Pixels>) -> [f32; 2] {
         let at = position - self.view.get().origin - self.pan;
-        [at.x.into(), at.y.into()]
+        [f32::from(at.x) / self.zoom, f32::from(at.y) / self.zoom]
+    }
+
+    /// Graph length `value` on screen.
+    fn scaled(&self, value: f32) -> Pixels {
+        px(value * self.zoom)
+    }
+
+    /// Zooms by `factor` keeping the graph point under `anchor`, a window position, still.
+    fn zoom_at(&mut self, factor: f32, anchor: Point<Pixels>) {
+        let before = self.graph_point(anchor);
+        self.zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
+        let origin = self.view.get().origin;
+        self.pan = anchor - origin - point(self.scaled(before[0]), self.scaled(before[1]));
+    }
+
+    /// Shows the whole graph: zoomed out as far as it needs, never in past 100%, and
+    /// centred (D-215). Nothing happens before the canvas has a size.
+    fn fit(&mut self, cx: &Context<'_, Self>) {
+        let size = self.view.get().size;
+        let state = self.state.read(cx);
+        let Some(file) = state.open_file() else {
+            return;
+        };
+        let Some([left, top, right, bottom]) = bounds(file, &state.registry) else {
+            self.pan = Point::default();
+            self.zoom = 1.;
+            return;
+        };
+        let (width, height) = (f32::from(size.width), f32::from(size.height));
+        if width <= 0. || height <= 0. {
+            return;
+        }
+        let margin = 40.;
+        let zoom = ((width - 2. * margin) / (right - left))
+            .min((height - 2. * margin) / (bottom - top))
+            .clamp(MIN_ZOOM, 1.);
+        self.zoom = zoom;
+        self.pan = point(
+            px(width / 2. - f32::midpoint(left, right) * zoom),
+            px(height / 2. - f32::midpoint(top, bottom) * zoom),
+        );
+    }
+
+    /// A newly opened graph is shown as laid out if that fits the canvas, and fitted if
+    /// not (D-215).
+    fn fit_new_graph(&mut self, cx: &Context<'_, Self>) {
+        let size = self.view.get().size;
+        let state = self.state.read(cx);
+        if self.fitted == state.open_graph || size.width <= px(0.) {
+            return;
+        }
+        self.fitted = state.open_graph;
+        let fits = state.open_file().is_some_and(|file| {
+            bounds(file, &state.registry).is_none_or(|[_, _, right, bottom]| {
+                right <= f32::from(size.width) && bottom <= f32::from(size.height)
+            })
+        });
+        if fits {
+            self.pan = Point::default();
+            self.zoom = 1.;
+        } else {
+            self.fit(cx);
+        }
     }
 
     /// The part of the graph on screen, with a margin, as `[left, top, right, bottom]`.
@@ -115,13 +184,13 @@ impl Editor {
             return None;
         }
         let margin = 40.;
-        let left = -f32::from(self.pan.x) - margin;
-        let top = -f32::from(self.pan.y) - margin;
+        let left = -f32::from(self.pan.x) / self.zoom - margin;
+        let top = -f32::from(self.pan.y) / self.zoom - margin;
         Some([
             left,
             top,
-            left + f32::from(size.width) + 2. * margin,
-            top + f32::from(size.height) + 2. * margin,
+            left + f32::from(size.width) / self.zoom + 2. * margin,
+            top + f32::from(size.height) / self.zoom + 2. * margin,
         ])
     }
 
@@ -205,7 +274,14 @@ impl Editor {
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let on_empty = matches!(self.drag, Drag::Pan { .. });
         self.finish_drag(event.position, window, cx);
+        // A double click on empty canvas adds a node there (D-215). On release, as the
+        // press moves the focus to the canvas.
+        if on_empty && event.click_count >= 2 {
+            let at = self.graph_point(event.position);
+            self.open_picker(at, None, window, cx);
+        }
     }
 
     /// Ends a drag. A wire dropped on a fitting pin joins it; dropped on empty canvas, it
@@ -374,6 +450,10 @@ impl Editor {
                 state.update(cx, |state, cx| state.undo(modifiers.shift, cx));
             }
             "y" if modifiers.control => state.update(cx, |state, cx| state.undo(true, cx)),
+            "f" if !modifiers.control && !modifiers.alt => {
+                self.fit(cx);
+                cx.notify();
+            }
             _ => return,
         }
         cx.stop_propagation();
@@ -420,20 +500,20 @@ impl Editor {
                     .unwrap_or_else(|| t_or(&format!("pin-{}", pin.name), &pin.name));
                 let label = div()
                     .absolute()
-                    .top(px(pin_y - 8.))
-                    .text_xs()
+                    .top(self.scaled(pin_y - 8.))
+                    .text_size(self.scaled(12.))
                     .text_color(theme.muted_foreground)
                     .child(name);
                 let label = if direction == Direction::In {
-                    label.left(px(12.))
+                    label.left(self.scaled(12.))
                 } else {
-                    label.right(px(12.))
+                    label.right(self.scaled(12.))
                 };
                 let dot = div()
                     .absolute()
-                    .left(px(pin_x - 5.))
-                    .top(px(pin_y - 5.))
-                    .size(px(10.))
+                    .left(self.scaled(pin_x - 5.))
+                    .top(self.scaled(pin_y - 5.))
+                    .size(self.scaled(10.))
                     .rounded_full()
                     .border_1()
                     .border_color(theme.background)
@@ -443,11 +523,11 @@ impl Editor {
             .collect();
         div()
             .absolute()
-            .left(self.pan.x + px(x))
-            .top(self.pan.y + px(y))
-            .w(px(w))
-            .h(px(h))
-            .rounded(px(6.))
+            .left(self.pan.x + self.scaled(x))
+            .top(self.pan.y + self.scaled(y))
+            .w(self.scaled(w))
+            .h(self.scaled(h))
+            .rounded(self.scaled(6.))
             // A problem's colour wins; a selected node's border is thicker instead.
             .when(!selected, Styled::border_1)
             .when(selected, Styled::border_2)
@@ -460,13 +540,14 @@ impl Editor {
             .bg(theme.popover)
             .child(
                 div()
-                    .h(px(canvas::HEADER))
-                    .px(px(10.))
+                    .h(self.scaled(canvas::HEADER))
+                    .px(self.scaled(10.))
                     .flex()
                     .items_center()
-                    .rounded_t(px(6.))
+                    .overflow_hidden()
+                    .rounded_t(self.scaled(6.))
                     .bg(accent.opacity(0.18))
-                    .text_sm()
+                    .text_size(self.scaled(14.))
                     .child(title),
             )
             .children(pins.into_iter().flatten())
@@ -516,7 +597,7 @@ impl Editor {
             canvas::in_view(visible, min, max)
         });
         let view = self.view.clone();
-        let pan = self.pan;
+        let (pan, zoom) = (self.pan, self.zoom);
         canvas(
             move |bounds, _, _| view.set(bounds),
             move |bounds, (), window, _| {
@@ -524,14 +605,14 @@ impl Editor {
                 // single-wire paths cost more than the rest of the frame.
                 let mut paths: Vec<(Hsla, PathBuilder)> = Vec::new();
                 for (a, b, color) in wires {
-                    let a = bounds.origin + pan + point(px(a[0]), px(a[1]));
-                    let b = bounds.origin + pan + point(px(b[0]), px(b[1]));
-                    let bend = ((b.x - a.x).abs() * 0.5).max(px(40.));
+                    let a = bounds.origin + pan + point(px(a[0] * zoom), px(a[1] * zoom));
+                    let b = bounds.origin + pan + point(px(b[0] * zoom), px(b[1] * zoom));
+                    let bend = ((b.x - a.x).abs() * 0.5).max(px(40. * zoom));
                     let ix = paths
                         .iter()
                         .position(|(c, _)| *c == color)
                         .unwrap_or_else(|| {
-                            paths.push((color, PathBuilder::stroke(px(2.))));
+                            paths.push((color, PathBuilder::stroke(px((2. * zoom).max(1.)))));
                             paths.len() - 1
                         });
                     let path = &mut paths[ix].1;
@@ -547,6 +628,35 @@ impl Editor {
         )
         .absolute()
         .size_full()
+    }
+
+    /// "+ Node" and "Fit" in the canvas's corner (D-215).
+    fn render_corner(cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+        gpui_kit::component::h_flex()
+            .absolute()
+            .top(px(8.))
+            .left(px(8.))
+            .gap(px(6.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                Button::new("add-node")
+                    .label(t("canvas-add-short"))
+                    .tooltip(t("canvas-add"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let origin = this.view.get().origin;
+                        let at = this.graph_point(origin + point(px(120.), px(80.)));
+                        this.open_picker(at, None, window, cx);
+                    })),
+            )
+            .child(
+                Button::new("fit-graph")
+                    .label(t("canvas-fit"))
+                    .tooltip(t("canvas-fit-hint"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.fit(cx);
+                        cx.notify();
+                    })),
+            )
     }
 
     fn render_picker(
@@ -570,8 +680,8 @@ impl Editor {
             });
         v_flex()
             .absolute()
-            .left(self.pan.x + px(picker.at[0]))
-            .top(self.pan.y + px(picker.at[1]))
+            .left(self.pan.x + self.scaled(picker.at[0]))
+            .top(self.pan.y + self.scaled(picker.at[1]))
             .w(px(240.))
             .p(px(4.))
             .gap(px(4.))
@@ -617,6 +727,9 @@ fn pin_color(kind: PinKind, cx: &gpui_kit::App) -> Hsla {
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         crate::measure::keep_drawing(window);
+        if self.visible().is_some() {
+            self.fit_new_graph(cx);
+        }
         let state = self.state.read(cx);
         let Some(file) = state.open_file() else {
             return super::placeholder(t("editor-empty"), cx).into_any_element();
@@ -634,8 +747,8 @@ impl Render for Editor {
                 let [w, h] = canvas::size(&state.registry.pins(node));
                 let size = self.view.get().size;
                 self.pan = point(
-                    size.width / 2. - px(x + w / 2.),
-                    size.height / 2. - px(y + h / 2.),
+                    size.width / 2. - self.scaled(x + w / 2.),
+                    size.height / 2. - self.scaled(y + h / 2.),
                 );
             }
         }
@@ -671,20 +784,7 @@ impl Render for Editor {
             .picker
             .as_ref()
             .map(|picker| self.render_picker(picker, cx).into_any_element());
-        let add = div()
-            .absolute()
-            .top(px(8.))
-            .left(px(8.))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                Button::new("add-node")
-                    .label("+")
-                    .tooltip(t("canvas-add"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        let at = [120. - f32::from(this.pan.x), 80. - f32::from(this.pan.y)];
-                        this.open_picker(at, None, window, cx);
-                    })),
-            );
+        let add = Self::render_corner(cx);
 
         let theme = cx.theme();
         div()
@@ -706,7 +806,13 @@ impl Render for Editor {
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
-                this.pan += event.delta.pixel_delta(px(20.));
+                let delta = event.delta.pixel_delta(px(20.));
+                // Ctrl+wheel zooms around the pointer; the wheel and touchpad scroll (D-215).
+                if event.modifiers.control || event.modifiers.platform {
+                    this.zoom_at((f32::from(delta.y) * 0.0025).exp(), event.position);
+                } else {
+                    this.pan += delta;
+                }
                 cx.notify();
             }))
             .on_key_down(cx.listener(Self::key_down))
@@ -716,6 +822,25 @@ impl Render for Editor {
             .children(picker)
             .into_any_element()
     }
+}
+
+/// The smallest and largest zoom (D-215).
+const MIN_ZOOM: f32 = 0.3;
+const MAX_ZOOM: f32 = 2.;
+
+/// The graph's extent, `[left, top, right, bottom]` in graph units, or `None` without
+/// nodes.
+fn bounds(file: &GraphFile, registry: &Registry) -> Option<[f32; 4]> {
+    file.graph.nodes.iter().fold(None, |extent, (id, node)| {
+        let [left, top] = canvas::position(file, id);
+        let [width, height] = canvas::size(&registry.pins(node));
+        let (right, bottom) = (left + width, top + height);
+        Some(
+            extent.map_or([left, top, right, bottom], |[l, t, r, b]: [f32; 4]| {
+                [l.min(left), t.min(top), r.max(right), b.max(bottom)]
+            }),
+        )
+    })
 }
 
 /// The nodes Problems lists, as the editor marks them: `true` for a problem, which blocks
@@ -765,17 +890,100 @@ mod tests {
     fn editor(
         cx: &mut TestAppContext,
     ) -> (Entity<AppState>, &mut VisualTestContext, tempfile::TempDir) {
+        let (_, state, cx, dir) = editor_view(cx);
+        (state, cx, dir)
+    }
+
+    /// [`editor`], with the editor itself.
+    fn editor_view(
+        cx: &mut TestAppContext,
+    ) -> (
+        Entity<Editor>,
+        Entity<AppState>,
+        &mut VisualTestContext,
+        tempfile::TempDir,
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
         cx.update(gpui_kit::init);
         let mut state = None;
-        let (_, cx) = cx.add_window_view(|_, cx| {
+        let (editor, cx) = cx.add_window_view(|_, cx| {
             let app = cx.new(|cx| AppState::new(project, cx));
             state = Some(app.clone());
             Editor::new(app, cx)
         });
         cx.update(gpui_kit::test::TestWindowExt::render_frame);
-        (state.unwrap(), cx, dir)
+        (editor, state.unwrap(), cx, dir)
+    }
+
+    /// A double click on empty canvas opens the node list there (D-215).
+    #[gpui_kit::test]
+    fn a_double_click_adds_a_node(cx: &mut TestAppContext) {
+        let (state, cx, _dir) = editor(cx);
+        let at = point(px(700.), px(400.));
+        cx.update(|window, cx| {
+            for click_count in 1..=2 {
+                let down = gpui_kit::MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: gpui_kit::Modifiers::default(),
+                    click_count,
+                    first_mouse: false,
+                };
+                window.dispatch_event(gpui_kit::InputEvent::to_platform_input(down), cx);
+                let up = gpui_kit::MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: gpui_kit::Modifiers::default(),
+                    click_count,
+                };
+                window.dispatch_event(gpui_kit::InputEvent::to_platform_input(up), cx);
+                window.render_frame(cx);
+            }
+        });
+        let reply = super::node_name("core.reply");
+        cx.update(|window, cx| window.input(&reply, cx));
+        cx.update(|window, cx| window.press("enter", cx));
+        cx.read(|cx| {
+            let file = state.read(cx).open_file().unwrap();
+            assert_eq!(file.graph.nodes[&id("n3")].kind, "core.reply");
+        });
+    }
+
+    /// Ctrl+wheel keeps the graph point under the pointer still, and F shows the whole
+    /// graph (D-215).
+    #[gpui_kit::test]
+    fn zoom_and_fit(cx: &mut TestAppContext) {
+        let (editor, state, cx, _dir) = editor_view(cx);
+        let pointer = point(px(300.), px(200.));
+        editor.update(cx, |editor, _| {
+            let before = editor.graph_point(pointer);
+            editor.zoom_at(1.5, pointer);
+            let after = editor.graph_point(pointer);
+            assert!((before[0] - after[0]).abs() < 0.01, "{before:?} {after:?}");
+            assert!((before[1] - after[1]).abs() < 0.01, "{before:?} {after:?}");
+            assert!((editor.zoom - 1.5).abs() < 1e-6);
+        });
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| {
+                state.edit(false, cx, |file, _| {
+                    file.layout.nodes.insert(id("n2"), [4000., 3000.]);
+                });
+            });
+            window.render_frame(cx);
+            window.drag(point(px(5.), px(5.)), point(px(5.), px(5.)), cx);
+            window.press("f", cx);
+        });
+        editor.update(cx, |editor, cx| {
+            let view = editor.view.get();
+            let [left, top] = editor.graph_point(view.origin);
+            let [right, bottom] =
+                editor.graph_point(view.origin + point(view.size.width, view.size.height));
+            let state = editor.state.read(cx);
+            let [l, t, r, b] = super::bounds(state.open_file().unwrap(), &state.registry).unwrap();
+            assert!(left <= l && top <= t && right >= r && bottom >= b);
+            assert!(editor.zoom < 1.);
+        });
     }
 
     fn id(id: &str) -> NodeId {

@@ -82,6 +82,9 @@ problem-not-a-number = The field “{ $prop }” must be a number, or a variable
 
 ## The graph canvas.
 canvas-add = Add a node
+canvas-add-short = + Node
+canvas-fit = Fit
+canvas-fit-hint = Show the whole graph (F). Ctrl+wheel zooms, the wheel scrolls.
 picker-search = Search nodes…
 picker-empty = No node fits here.
 error-save = Could not save { $file }: { $error }
