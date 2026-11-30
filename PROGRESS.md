@@ -547,8 +547,25 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - D-207: `sys-locale` reads the system language (done);
   - D-208: Cloud takes text only for the pilot;
   - D-209: new bot templates come next.
-- **Next:** plan the new templates (D-209), asking the owner which ones and whether
-  they are free.
+
+### Phase 15 — New templates (D-209–D-213), in progress
+- The owner chose:
+  - tickets, verification, economy and suggestions (D-210), simple and free, with
+    richer versions kept for the paid shelf (D-211);
+  - published in the marketplace (D-212);
+  - "Random number" and "Cooldown" core nodes before the economy (D-213).
+- **Step 1 is ✅ done (C-052).** `tickets`, `verification` and `suggestions` 1.0.0 are
+  in the marketplace index (commit `21a83c3` there). `marketplace_templates_compile`
+  built all three against djs-rs with clippy. The only warning is the ticket's "Close",
+  on purpose.
+- **Next, step 2:** the "Random number" and "Cooldown" core nodes (D-213):
+  - in `core_nodes.rs`, codegen with snapshots, Fluent texts, a node in
+    `generated_bot_compiles`;
+  - `fastrand` in the generated `Cargo.toml` only when "Random number" is used;
+  - "Cooldown" keeps the time in a memory variable the user picks, whose scope
+    (member, user, server, bot) is the cooldown's.
+
+  Then step 3, the economy template.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

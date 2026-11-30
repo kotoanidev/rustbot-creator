@@ -1827,6 +1827,39 @@ alternatives that were considered, and why.
 - **Alternatives:** plugin panels and integrations; Cloudflare Workers bots; wait for
   the owner's live tests.
 
+### D-210 — Four new templates: tickets, verification, economy and suggestions
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** tickets (a button opens a private channel for the author and a staff
+  role, and "Close" deletes it), verification (a button or `/verify` gives a role),
+  economy (a balance per member, with `/balance`, `/pay`, `/top` and `/give` for admins,
+  then `/daily` and `/work`), and suggestions (`/suggest` posts to a channel with 👍 and
+  👎).
+- **Alternatives:** any subset.
+
+### D-211 — Simple versions are free now; richer ones are kept for a paid shelf
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** the four templates are simple and free, to bring users in. Richer
+  versions, e.g. an economy with collecting or tickets with transcripts, stay for the
+  future paid shelf (`docs/BUSINESS.md`, kept local).
+- **Alternatives:** everything free; build them but publish nothing until the paid
+  shelf exists.
+
+### D-212 — The new templates are published in the marketplace
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** they are D-201 JSON files in `kotoanidev/rustbot-marketplace`, under
+  `items/templates/<id>/<version>/`, listed in its index. The app does not grow, and a
+  template can be fixed without an app release.
+- **Alternatives:** built into the app next to the six templates of D-115; both.
+
+### D-213 — Two new core nodes: "Random number" and "Cooldown"
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** they come before the economy template, which uses them for `/work` and
+  `/daily`. The other three templates do not wait for them.
+  - **"Random number":** a whole number in a range, for the nodes after it. Bots that
+    use it get `fastrand` as a direct dependency (djs-rs already brings it).
+  - **"Cooldown":** "not more often than every X", with the time kept in memory.
+- **Alternatives:** economy without them now and the nodes later; no new nodes.
+
 ---
 
 ## Defaults chosen by Claude (reviewable)
@@ -2588,6 +2621,25 @@ alternatives that were considered, and why.
   - **A deploy without a `Cargo.lock`** gets one from the fetch step, which resolves it
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
+
+### C-052 — The first marketplace templates
+- **Date:** 2026-11-30
+- **Choice:**
+  - **Where they live:** `tickets`, `verification` and `suggestions` 1.0.0 are in
+    `items/templates/<id>/1.0.0/<id>.json` of the marketplace. Their texts are their own
+    `tpl-<id>-…` keys (D-201), so each has its own "failed" text.
+  - **The buttons always work (D-097):**
+    - the ticket panel and its "Close", and the verification panel, keep working after
+      the bot restarts;
+    - "Close" deletes `channel`, the channel it was clicked in.
+  - **Close and permissions:** "Close" has no permission check, so it warns that a
+    member without Manage Channels can reach it. That is on purpose: only the member and
+    the staff see the ticket channel, and the member may close their own ticket.
+  - **Left for the user to fill in:** the ticket category and the staff role, the
+    verified role, and the suggestions channel.
+  - **The check:** `marketplace_templates_compile` (ignored, `RUSTBOT_TEMPLATES`) reads
+    each file, fills the empty IDs, needs no problems, prints the warnings, and builds
+    the bot with clippy `-D warnings`.
 
 ### C-051 — Fixes from the review of phases 5–7, 10 and 11 (D-205)
 - **Date:** 2026-11-30

@@ -172,6 +172,12 @@ layer, before the scope widens.
 - [x] `kotoanidev/rustbot-marketplace` with the index, the authors' guide and CI (D-204)
 - [ ] The owner's live check: install the example plugin from the Marketplace tab
 
+## Phase 15 — New templates (D-209–D-213)
+- [x] Tickets, verification and suggestions in the marketplace (D-210–D-212, C-052)
+- [ ] The "Random number" and "Cooldown" core nodes (D-213)
+- [ ] Economy: balance, `/pay`, `/give`, `/top`, `/daily` and `/work` (D-210)
+- [ ] The owner's live check: the templates on a test server
+
 # Later (order still to be decided)
 - Paid marketplace items through RustBot Cloud (D-197); plugin panels and integrations
   with capability grants (D-189)

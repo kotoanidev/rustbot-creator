@@ -495,34 +495,78 @@ mod tests {
     }
 
     /// The bots the templates make build against djs-rs with clippy, their IDs filled in.
+    /// Fills the empty IDs a template leaves for the user, checks that nothing else is a
+    /// problem, and builds the bot with clippy.
+    fn fill_and_compile(mut project: rustbot_core::Project, name: &str) {
+        let target =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/generated-bots");
+        let mut registry = rustbot_core::Registry::with_core();
+        registry.set_memory(project.manifest.memory.clone());
+        for file in &mut project.graphs {
+            for problem in registry.validate(&file.graph) {
+                if let ProblemKind::MissingProp(prop) = problem.kind {
+                    let node = file.graph.nodes.get_mut(&problem.node.unwrap()).unwrap();
+                    node.props.insert(prop, "123456789012345678".into());
+                }
+            }
+            let left = registry.validate(&file.graph);
+            assert_eq!(left, Vec::new(), "{name}: {}", file.name);
+            // Shown, not refused: a ticket's "Close" deletes its own channel on purpose.
+            for warning in registry.warnings(&file.graph) {
+                eprintln!("{name}: {}: warning: {warning:?}", file.name);
+            }
+        }
+        let output = rustbot_codegen::generate(&project, &registry).unwrap();
+        rustbot_codegen::write(&project, &output).unwrap();
+        let status = std::process::Command::new(env!("CARGO"))
+            .args(["clippy", "--quiet", "--", "-D", "warnings"])
+            .current_dir(project.root.join("generated"))
+            .env("CARGO_TARGET_DIR", &target)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{name}");
+    }
+
     /// Run by hand (see CLAUDE.md): CI's compile job does not build the app.
     #[test]
     #[ignore = "builds bots: needs network or a filled cargo cache"]
     fn template_bots_compile() {
-        let target =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/generated-bots");
         for template in &TEMPLATES {
             let dir = tempfile::tempdir().unwrap();
-            let mut project = super::create(&dir.path().join("bot"), template).unwrap();
-            let mut registry = rustbot_core::Registry::with_core();
-            registry.set_memory(project.manifest.memory.clone());
-            for file in &mut project.graphs {
-                for problem in registry.validate(&file.graph) {
-                    if let ProblemKind::MissingProp(prop) = problem.kind {
-                        let node = file.graph.nodes.get_mut(&problem.node.unwrap()).unwrap();
-                        node.props.insert(prop, "123456789012345678".into());
-                    }
-                }
-            }
-            let output = rustbot_codegen::generate(&project, &registry).unwrap();
-            rustbot_codegen::write(&project, &output).unwrap();
-            let status = std::process::Command::new(env!("CARGO"))
-                .args(["clippy", "--quiet", "--", "-D", "warnings"])
-                .current_dir(project.root.join("generated"))
-                .env("CARGO_TARGET_DIR", &target)
-                .status()
-                .unwrap();
-            assert!(status.success(), "{}", template.id);
+            let project = super::create(&dir.path().join("bot"), template).unwrap();
+            fill_and_compile(project, template.id);
         }
+    }
+
+    /// The marketplace's templates (D-212) in `RUSTBOT_TEMPLATES`, e.g. a clone's
+    /// `items/templates`: each file reads, makes a project with no problems, and builds.
+    #[test]
+    #[ignore = "needs RUSTBOT_TEMPLATES, and builds bots"]
+    fn marketplace_templates_compile() {
+        let folder = std::env::var_os("RUSTBOT_TEMPLATES").expect("RUSTBOT_TEMPLATES");
+        let mut files: Vec<std::path::PathBuf> = walk(std::path::Path::new(&folder));
+        files.retain(|path| path.extension().is_some_and(|e| e == "json"));
+        assert_ne!(files, Vec::<std::path::PathBuf>::new());
+        for path in files {
+            let file = super::TemplateFile::parse(&std::fs::read(&path).unwrap())
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let dir = tempfile::tempdir().unwrap();
+            let project = super::create_from_file(&dir.path().join("bot"), &file).unwrap();
+            fill_and_compile(project, &file.id);
+            eprintln!("{}: ok", file.id);
+        }
+    }
+
+    fn walk(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                found.extend(walk(&path));
+            } else {
+                found.push(path);
+            }
+        }
+        found
     }
 }
