@@ -666,8 +666,11 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
       space, and tabs that close show ×;
     - text is 13 px, with 12 px secondary text and 11 px labels (`ui.rs`);
     - the search field joins the toolbar with Ctrl+K (step 8).
-  - **Next:** the project tree (step 3: icons, sections that fold, counts, 26 px rows,
-    no overlapping rows), then the rest of phase 18 in `ROADMAP.md` in order, rendering
+  - **Step 3 is ✅ done, the project tree (C-060):** section icons, fold arrows that
+    stay as set, counts, a variable's type, 26 px rows that end long names in "…", and
+    a warning on "Bot" while no token is saved (`AppState::token_saved`).
+  - **Next:** the canvas (step 4: nodes that show what they do, pins, wires, the zoom
+    control, "Add node"), then the rest of phase 18 in `ROADMAP.md` in order, rendering
     the screens with `shots` after each step.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and

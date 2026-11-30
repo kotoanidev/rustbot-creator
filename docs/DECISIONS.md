@@ -2745,6 +2745,27 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-060 — The project tree (D-222)
+- **Date:** 2026-11-30
+- **Choice:**
+  - **Rows:** each is 26 px. A section has a fold arrow, an icon and, at its end, how many
+    it holds:
+    - "Bot" a robot;
+    - Commands a slash in a square;
+    - Events a lightning bolt;
+    - Memory a database;
+    - "Code (src/)" a code file;
+    - the generated code a lock, since it is read-only.
+
+    Items sit under their section's name, a long name ends in "…", and a variable shows
+    its type.
+  - **Folds:** a folder opened or closed by hand stays so while the tree is made again.
+    A variable's uses (D-109) and the generated code start closed, one click away.
+  - **"Bot"** shows a warning sign, with "No token is saved yet." as its tooltip, while the
+    keyring has no token. It is read when the bot settings first look and when a token
+    is saved. When the keyring cannot be read, nothing is shown.
+  - **"+"** is a quiet icon with a tooltip: "New command", "New event", "New file".
+
 ### C-059 — The toolbar, the status bar and the type scale (D-223, D-224)
 - **Date:** 2026-11-30
 - **Choice:**

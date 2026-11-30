@@ -94,6 +94,9 @@ pub(crate) struct AppState {
     /// "Bot" is selected in the project tree, so Properties shows the bot's settings
     /// while no node is selected (D-217).
     pub(crate) bot_selected: bool,
+    /// Whether the bot's token is in the keyring, once the bot settings have looked;
+    /// `None` while unknown, or when the keyring cannot be read.
+    pub(crate) token_saved: Option<bool>,
     /// Requests for the editor to bring the selected node into view, counted (D-090).
     pub(crate) reveal: u64,
     /// Counted up when Logs should open (an error, or Run or an export starting), and
@@ -190,6 +193,7 @@ impl AppState {
             open_graph,
             selected_node: None,
             bot_selected: false,
+            token_saved: None,
             reveal: 0,
             show_logs: 0,
             show_problems: 0,

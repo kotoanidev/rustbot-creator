@@ -352,6 +352,8 @@ fn editor_screens(shots: &mut Shots) {
 fn node_screens(shots: &mut Shots) {
     let root = shots.project("moderation");
     let shot = shots.open(DARK, Some(root));
+    // The rig has no keyring, so the bot settings cannot tell; a new bot has no token.
+    shots.state(&shot, |state, _| state.token_saved = Some(false));
     shots.save(&shot, "editor");
     shots.press(&shot, "escape");
     shots.state(&shot, select_kind(0, "core.slash_command"));

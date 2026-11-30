@@ -692,6 +692,9 @@ problem-code-value = Wejście { $input }: wartość nie daje jego typu, np. licz
 ## The code editor (D-177)
 tree-code = Kod (src/)
 tree-generated = Wygenerowany kod
+tree-add-command = Nowa komenda
+tree-add-event = Nowe zdarzenie
+tree-add-file = Nowy plik
 new-file-placeholder = nazwa pliku, np. points.rs
 new-file-invalid = Nazwa pliku jak points.rs: małe litery, cyfry i _, potem .rs.
 new-file-taken = W src/ jest już plik o tej nazwie.

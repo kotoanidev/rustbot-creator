@@ -30,7 +30,20 @@ pub(crate) fn panel_header(name: &str, cx: &App) -> impl IntoElement + use<> {
         .child(name.to_uppercase())
 }
 
-gpui_kit::assets::icon_assets!(ExtraIcons, [Cloud, Server, Store, Terminal]);
+gpui_kit::assets::icon_assets!(
+    ExtraIcons,
+    [
+        Cloud,
+        Database,
+        FileCode,
+        Lock,
+        Server,
+        SquareSlash,
+        Store,
+        Terminal,
+        Zap
+    ]
+);
 
 /// gpui-kit's icons, and the few more the app draws.
 pub(crate) struct Assets;

@@ -1938,12 +1938,9 @@ impl Properties {
         // Whether a token is stored; the keyring may be slow or ask to be unlocked.
         let check = cx.background_spawn(async move { rustbot_secrets::bot_token(project) });
         cx.spawn(async move |this, cx| {
-            let found = check.await;
+            let found = check.await.map(|token| token.is_some());
             let _ = this.update(cx, |this, cx| {
-                if let Some(bot) = &mut this.bot {
-                    bot.token_status = token_status(found.map(|token| token.is_some()));
-                    cx.notify();
-                }
+                this.token_found(found, cx);
             });
         })
         .detach();
@@ -1977,15 +1974,27 @@ impl Properties {
         let save =
             cx.background_spawn(async move { rustbot_secrets::set_bot_token(project, &token) });
         cx.spawn(async move |this, cx| {
-            let saved = save.await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some(bot) = &mut this.bot {
-                    bot.token_status = token_status(saved.map(|()| true));
-                    cx.notify();
-                }
-            });
+            let saved = save.await.map(|()| true);
+            let _ = this.update(cx, |this, cx| this.token_found(saved, cx));
         })
         .detach();
+    }
+
+    /// Shows whether a token is stored, and tells the project tree (D-222).
+    fn token_found(
+        &mut self,
+        found: Result<bool, rustbot_secrets::Error>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let saved = found.as_ref().ok().copied();
+        self.state.update(cx, |state, cx| {
+            state.token_saved = saved;
+            cx.notify();
+        });
+        if let Some(bot) = &mut self.bot {
+            bot.token_status = token_status(found);
+            cx.notify();
+        }
     }
 
     fn save_server(&mut self, cx: &mut Context<'_, Self>) {

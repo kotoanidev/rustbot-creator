@@ -692,6 +692,9 @@ problem-code-value = Input { $input }: the value does not give its type, e.g. a 
 ## The code editor (D-177)
 tree-code = Code (src/)
 tree-generated = Generated code
+tree-add-command = New command
+tree-add-event = New event
+tree-add-file = New file
 new-file-placeholder = file name, e.g. points.rs
 new-file-invalid = A file name like points.rs: lower-case letters, digits and _, then .rs.
 new-file-taken = src/ has a file with this name already.

@@ -1,18 +1,23 @@
 //! The project tree in the side bar: the project's commands, events and memory, its own
 //! code in `src/` and the code generated from the graphs (D-177).
 
+use std::collections::BTreeMap;
+
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::tree::{TreeItem, TreeState, tree};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, IntoElement, ParentElement as _,
-    PromptLevel, Render, Styled as _, Subscription, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement as _, PromptLevel, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use rustbot_core::registry::{Category, valid_command_name, valid_memory_name};
-use rustbot_core::{GraphKind, NodeId, Project};
+use rustbot_core::{GraphKind, MemoryType, NodeId, Project};
 
 use crate::i18n::{t, t_with};
 use crate::panels::editor::node_name;
@@ -27,6 +32,8 @@ pub(crate) struct ProjectTree {
     /// (D-109).
     adding: Option<(Adding, Entity<InputState>, Subscription)>,
     error: Option<String>,
+    /// The folders opened or closed by hand, kept while the tree is made again.
+    expanded: BTreeMap<SharedString, bool>,
 }
 
 super::dock_panel!(
@@ -64,12 +71,21 @@ const MEMORY: &str = "memory";
 
 impl ProjectTree {
     pub(crate) fn new(state: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
-        let initial = items(state.read(cx));
+        let initial = items(state.read(cx), &BTreeMap::new());
         let tree = cx.new(|cx| TreeState::new(cx).items(initial));
         let open = selected(state.read(cx));
         tree.update(cx, |tree, cx| select(tree, open.as_deref(), cx));
+        cx.subscribe(&tree, |this, _, event: &TreeEvent, _| {
+            let (id, open) = match event {
+                TreeEvent::Expanded(id) => (id, true),
+                TreeEvent::Collapsed(id) => (id, false),
+            };
+            this.expanded.insert(id.clone(), open);
+        })
+        .detach();
         cx.observe(&state, |this, state, cx| {
-            let (items, open) = (items(state.read(cx)), selected(state.read(cx)));
+            let items = items(state.read(cx), &this.expanded);
+            let open = selected(state.read(cx));
             this.tree.update(cx, |tree, cx| {
                 tree.set_items(items, cx);
                 select(tree, open.as_deref(), cx);
@@ -82,6 +98,7 @@ impl ProjectTree {
             tree,
             adding: None,
             error: None,
+            expanded: BTreeMap::new(),
         }
     }
 
@@ -243,11 +260,13 @@ fn confirm_delete(
 
 /// A folder per graph kind, where a graph's id is its index in `project.graphs`, the
 /// memory variables with the nodes that use them (D-109), the user's code in `src/`, and
-/// the code the graphs generate now (D-177).
-fn items(state: &AppState) -> Vec<TreeItem> {
+/// the code the graphs generate now (D-177). A folder opened or closed by hand stays so;
+/// a variable's uses and the generated code start closed (C-060).
+fn items(state: &AppState, expanded: &BTreeMap<SharedString, bool>) -> Vec<TreeItem> {
+    let open = |id: &str, default: bool| expanded.get(id).copied().unwrap_or(default);
     let project = &state.project;
     let mut items = vec![TreeItem::new(BOT, t("tree-bot"))];
-    items.extend(graph_items(project));
+    items.extend(graph_items(project, &open));
     let file = |path: &std::path::Path| {
         let label = path
             .iter()
@@ -263,32 +282,34 @@ fn items(state: &AppState) -> Vec<TreeItem> {
         .unwrap_or_default();
     items.push(
         TreeItem::new(CODE, t("tree-code"))
-            .expanded(true)
+            .expanded(open(CODE, true))
             .children(own.iter().map(|path| file(path))),
     );
     let generated: Vec<std::path::PathBuf> = state
         .generated()
         .map_or_else(Vec::new, |output| output.files.keys().cloned().collect());
     items.push(
-        TreeItem::new(GENERATED, t("tree-generated")).children(
-            generated
-                .iter()
-                .filter(|path| path.starts_with("generated/src"))
-                .map(|path| {
-                    let mut item = file(path);
-                    item.label = path.strip_prefix("generated/src").map_or_else(
-                        |_| item.label.clone(),
-                        |p| p.display().to_string().replace('\\', "/").into(),
-                    );
-                    item
-                }),
-        ),
+        TreeItem::new(GENERATED, t("tree-generated"))
+            .expanded(open(GENERATED, false))
+            .children(
+                generated
+                    .iter()
+                    .filter(|path| path.starts_with("generated/src"))
+                    .map(|path| {
+                        let mut item = file(path);
+                        item.label = path.strip_prefix("generated/src").map_or_else(
+                            |_| item.label.clone(),
+                            |p| p.display().to_string().replace('\\', "/").into(),
+                        );
+                        item
+                    }),
+            ),
     );
     items
 }
 
 /// The graphs' folders and the memory variables.
-fn graph_items(project: &Project) -> Vec<TreeItem> {
+fn graph_items(project: &Project, open: &dyn Fn(&str, bool) -> bool) -> Vec<TreeItem> {
     let mut items: Vec<TreeItem> = [
         (GraphKind::Command, "tree-commands"),
         (GraphKind::Event, "tree-events"),
@@ -296,13 +317,15 @@ fn graph_items(project: &Project) -> Vec<TreeItem> {
     .into_iter()
     .map(|(kind, label)| {
         let graphs = project.graphs.iter().enumerate();
-        TreeItem::new(kind.dir(), t(label)).expanded(true).children(
-            graphs
-                .filter(|(_, file)| file.kind == kind)
-                .map(|(ix, file)| {
-                    TreeItem::new(ix.to_string(), crate::panels::editor::graph_label(file))
-                }),
-        )
+        TreeItem::new(kind.dir(), t(label))
+            .expanded(open(kind.dir(), true))
+            .children(
+                graphs
+                    .filter(|(_, file)| file.kind == kind)
+                    .map(|(ix, file)| {
+                        TreeItem::new(ix.to_string(), crate::panels::editor::graph_label(file))
+                    }),
+            )
     })
     .collect();
     let memory = project.manifest.memory.iter().enumerate().map(|(ix, var)| {
@@ -313,13 +336,14 @@ fn graph_items(project: &Project) -> Vec<TreeItem> {
             let label = format!("{place} › {}", node_name(&file.graph.nodes[&node].kind));
             TreeItem::new(format!("use:{ix}:{graph}:{}", node.0), label)
         });
-        TreeItem::new(format!("{MEMORY}:{ix}"), var.name.clone())
-            .expanded(true)
+        let id = format!("{MEMORY}:{ix}");
+        TreeItem::new(id.clone(), var.name.clone())
+            .expanded(open(&id, false))
             .children(uses)
     });
     items.push(
         TreeItem::new(MEMORY, t("tree-memory"))
-            .expanded(true)
+            .expanded(open(MEMORY, true))
             .children(memory),
     );
     items
@@ -414,23 +438,119 @@ fn item_menu(
     )
 }
 
-/// A row of the tree, with what clicking it does and its "+" button.
+/// The icon of a section of the tree (D-222).
+fn section_icon(id: &str) -> Option<IconName> {
+    Some(match id {
+        BOT => IconName::Bot,
+        MEMORY => IconName::Database,
+        CODE => IconName::FileCode,
+        GENERATED => IconName::Lock,
+        _ if id == GraphKind::Command.dir() => IconName::SquareSlash,
+        _ if id == GraphKind::Event.dir() => IconName::Zap,
+        _ => return None,
+    })
+}
+
+/// What a row shows at its end: how many a section holds, a variable's type, or that the
+/// bot has no token yet (D-222).
+fn meta(id: &str, state: &AppState, cx: &App) -> Option<AnyElement> {
+    let theme = cx.theme();
+    let text = |text: String| {
+        div()
+            .flex_shrink_0()
+            .text_size(SMALL)
+            .text_color(theme.muted_foreground)
+            .child(text)
+            .into_any_element()
+    };
+    let project = &state.project;
+    let graphs = |kind: GraphKind| {
+        project
+            .graphs
+            .iter()
+            .filter(|file| file.kind == kind)
+            .count()
+    };
+    match id {
+        BOT => (state.token_saved == Some(false)).then(|| {
+            let tip = t("bot-token-missing");
+            div()
+                .id("bot-no-token")
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .child(Icon::new(IconName::TriangleAlert).text_color(theme.warning))
+                .into_any_element()
+        }),
+        MEMORY => Some(text(project.manifest.memory.len().to_string())),
+        _ if id == GraphKind::Command.dir() => Some(text(graphs(GraphKind::Command).to_string())),
+        _ if id == GraphKind::Event.dir() => Some(text(graphs(GraphKind::Event).to_string())),
+        _ => {
+            let var = project.manifest.memory.get(memory_ix(id)?)?;
+            Some(text(t(match var.ty {
+                MemoryType::Number => "type-number",
+                MemoryType::Text => "type-text",
+            })))
+        }
+    }
+}
+
+/// The "+" at the end of a section's row, quieter than the names.
+fn add_button(id: &'static str, tip: &str, cx: &App) -> Button {
+    let muted = cx.theme().muted_foreground;
+    Button::new(id)
+        .ghost()
+        .with_size(px(20.))
+        .icon(Icon::new(IconName::Plus).text_color(muted))
+        .tooltip(t(tip))
+}
+
+/// A row of the tree, 26 px high (D-222): a section with its fold arrow, icon and count,
+/// or an item under it. A long name ends in "…". With what clicking it does and its "+".
 fn tree_row(
     ix: usize,
-    entry: &gpui_kit::component::tree::TreeEntry,
+    entry: &TreeEntry,
     selected: bool,
     state: &Entity<AppState>,
     this: &WeakEntity<ProjectTree>,
+    cx: &App,
 ) -> ListItem {
     let item = entry.item();
+    let muted = cx.theme().muted_foreground;
+    let mut content = h_flex().gap(px(6.)).min_w_0();
+    if entry.depth() == 0 {
+        let arrow = entry.is_folder().then(|| {
+            let icon = if entry.is_expanded() {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            };
+            Icon::new(icon).with_size(px(14.)).text_color(muted)
+        });
+        content = content
+            .child(div().w(px(14.)).flex_shrink_0().children(arrow))
+            .children(section_icon(&item.id).map(|icon| Icon::new(icon).text_color(muted)));
+    }
+    let content = content
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(item.label.clone()),
+        )
+        .children(meta(&item.id, state.read(cx), cx));
+    // Items sit under their section's name, past the arrow and the icon.
+    let indent = match entry.depth() {
+        0 => 8.,
+        1 => 42.,
+        _ => 56.,
+    };
     let mut row = ListItem::new(ix)
         .selected(selected)
-        .pl(px(8.
-            + 12.
-                * f32::from(
-                    u8::try_from(entry.depth()).unwrap_or(u8::MAX),
-                )))
-        .child(item.label.clone());
+        .h(px(26.))
+        .py_0()
+        .pl(px(indent))
+        .pr(px(6.))
+        .child(content);
     if let Ok(graph) = item.id.parse::<usize>() {
         let state = state.clone();
         row = row.on_click(move |_, _, cx| {
@@ -460,17 +580,13 @@ fn tree_row(
         });
     } else if item.id.as_ref() == CODE {
         let this = this.clone();
-        row = row.suffix(move |_, _| {
+        row = row.suffix(move |_, cx| {
             let this = this.clone();
-            Button::new("add-file")
-                .ghost()
-                .xsmall()
-                .label("+")
-                .on_click(move |_, window, cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        this.start_adding(Adding::File, window, cx);
-                    });
-                })
+            add_button("add-file", "tree-add-file", cx).on_click(move |_, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.start_adding(Adding::File, window, cx);
+                });
+            })
         });
     } else if let Some((graph, node)) = memory_use(&item.id) {
         let state = state.clone();
@@ -480,26 +596,19 @@ fn tree_row(
         });
     } else if item.id.as_ref() == GraphKind::Command.dir() {
         let this = this.clone();
-        row = row.suffix(move |_, _| {
+        row = row.suffix(move |_, cx| {
             let this = this.clone();
-            Button::new("add-command")
-                .ghost()
-                .xsmall()
-                .label("+")
-                .on_click(move |_, window, cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        this.start_adding(Adding::Command, window, cx);
-                    });
-                })
+            add_button("add-command", "tree-add-command", cx).on_click(move |_, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.start_adding(Adding::Command, window, cx);
+                });
+            })
         });
     } else if item.id.as_ref() == GraphKind::Event.dir() {
         let state = state.clone();
-        row = row.suffix(move |_, _| {
+        row = row.suffix(move |_, cx| {
             let state = state.clone();
-            Button::new("add-event")
-                .ghost()
-                .xsmall()
-                .label("+")
+            add_button("add-event", "tree-add-event", cx)
                 .dropdown_menu(move |menu, _, cx| event_menu(&state, menu, cx))
         });
     }
@@ -510,8 +619,8 @@ impl Render for ProjectTree {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.state.clone();
         let this = cx.entity().downgrade();
-        let tree = tree(&self.tree, move |ix, entry, selected, _, _| {
-            tree_row(ix, entry, selected, &state, &this)
+        let tree = tree(&self.tree, move |ix, entry, selected, _, cx| {
+            tree_row(ix, entry, selected, &state, &this, cx)
         })
         .context_menu({
             let (state, this) = (self.state.clone(), cx.entity().downgrade());
@@ -656,7 +765,7 @@ mod tests {
         let state = state.unwrap();
         let ids = |cx: &mut gpui_kit::VisualTestContext| {
             cx.read(|cx| {
-                super::items(state.read(cx))[3]
+                super::items(state.read(cx), &std::collections::BTreeMap::new())[3]
                     .children
                     .iter()
                     .map(|var| (var.id.to_string(), var.children.len()))
