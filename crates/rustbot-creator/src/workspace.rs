@@ -678,7 +678,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         cx.update(|cx| {
             gpui_kit::init(cx);
-            crate::settings::init(dir.path().join("settings.toml"), cx);
+            crate::settings::init(Some(dir.path().join("settings.toml")), cx);
         });
         let (workspace, cx) =
             cx.add_window_view(|window, cx| super::Workspace::new(None, window, cx));
@@ -719,7 +719,7 @@ mod tests {
         let settings = dir.path().join("settings.toml");
         cx.update(|cx| {
             gpui_kit::init(cx);
-            crate::settings::init(settings.clone(), cx);
+            crate::settings::init(Some(settings.clone()), cx);
         });
         let (workspace, cx) =
             cx.add_window_view(|window, cx| super::Workspace::new(None, window, cx));

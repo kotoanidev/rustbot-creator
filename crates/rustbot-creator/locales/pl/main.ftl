@@ -503,6 +503,7 @@ host-section = Hosting na tym komputerze
 host-none = Nie jest hostowany. „Hostuj…” uruchamia bota w tle od każdego logowania.
 host-update = Zaktualizuj
 host-start = Włącz
+host-wait-run = Najpierw zatrzymaj test: jeden token może być online tylko raz.
 host-state-running = Hostowany: działa
 host-state-starting = Hostowany: uruchamia się
 host-state-stopped = Hostowany: zatrzymany

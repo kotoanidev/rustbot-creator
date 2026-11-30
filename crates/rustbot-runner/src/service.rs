@@ -107,17 +107,22 @@ fn follow_file(path: &Path, lines: usize, logs: Sender<LogLine>) -> Arc<AtomicBo
             .is_ok()
         };
         let mut read = 0;
+        let mut partial = String::new();
         if let Ok(bytes) = fs::read(&path) {
             let text = String::from_utf8_lossy(&bytes);
-            let all: Vec<&str> = text.lines().collect();
+            // A last line still being written waits for its end, like later ones.
+            let (whole, rest) = text
+                .rfind('\n')
+                .map_or(("", &*text), |end| text.split_at(end + 1));
+            let all: Vec<&str> = whole.lines().collect();
             for line in &all[all.len().saturating_sub(lines)..] {
                 if !send(line) {
                     return;
                 }
             }
+            rest.clone_into(&mut partial);
             read = bytes.len() as u64;
         }
-        let mut partial = String::new();
         while !stopped.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(250));
             let Ok(mut file) = fs::File::open(&path) else {
@@ -125,7 +130,9 @@ fn follow_file(path: &Path, lines: usize, logs: Sender<LogLine>) -> Arc<AtomicBo
             };
             let length = file.metadata().map_or(0, |m| m.len());
             if length < read {
+                // A new file: the old one's unfinished line is not glued to it.
                 read = 0;
+                partial.clear();
             }
             if length == read || file.seek(SeekFrom::Start(read)).is_err() {
                 continue;
@@ -174,7 +181,8 @@ mod tests {
     fn a_log_file_is_followed() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bot.log");
-        std::fs::write(&path, "one\r\ntwo\nthree\n").unwrap();
+        // The last line is still being written when following starts.
+        std::fs::write(&path, "one\r\ntwo\nthree\nth").unwrap();
         let (logs, lines) = std::sync::mpsc::channel();
         let stop = super::follow_file(&path, 2, logs);
         let next = || lines.recv_timeout(Duration::from_secs(5)).unwrap().text;
@@ -183,11 +191,16 @@ mod tests {
             .append(true)
             .open(&path)
             .unwrap();
+        std::io::Write::write_all(&mut file, b"ree and a half\n").unwrap();
+        assert_eq!(next(), "three and a half");
         std::io::Write::write_all(&mut file, b"four\r\nfi").unwrap();
         assert_eq!(next(), "four");
         std::io::Write::write_all(&mut file, b"ve\n").unwrap();
         assert_eq!(next(), "five");
+        // A rotation mid-line: the old fragment is not glued to the new file.
+        std::io::Write::write_all(&mut file, b"cut").unwrap();
         drop(file);
+        std::thread::sleep(Duration::from_millis(600));
         std::fs::write(&path, "new\n").unwrap();
         assert_eq!(next(), "new");
         stop.store(true, Ordering::Relaxed);

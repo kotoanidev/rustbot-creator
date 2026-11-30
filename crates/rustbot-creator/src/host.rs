@@ -300,7 +300,8 @@ fn saw(
                 .and_then(|(s, file)| s.journal(&file, 30, logs).ok());
         }
         // Graphs with problems generate nothing; the last answer stands then.
-        if let Ok(output) = state.generate() {
+        // `generated`: made again only when the graphs changed, not every 5 s (D-038).
+        if let Some(output) = state.generated() {
             state.hosted.out_of_date =
                 version.is_none_or(|v| v.trim() != fingerprint(&state.project, &output));
         }
@@ -349,7 +350,7 @@ async fn snapshot(state: &Entity<AppState>, cx: &mut AsyncWindowContext) -> Resu
             Some((service_of(state)?, hosted_dir(state)?))
         })
         .ok_or_else(|| t("error-no-home"))?;
-    let launcher = std::env::current_exe().map_err(|e| failed(e.to_string()))?;
+    let launcher = launcher(std::env::current_exe().map_err(|e| failed(e.to_string()))?);
     let version = fingerprint(&project, &output);
     let (package, name) = (project.manifest.bot.package, project.manifest.bot.name);
     cx.background_spawn(async move {
@@ -372,6 +373,15 @@ async fn snapshot(state: &Entity<AppState>, cx: &mut AsyncWindowContext) -> Resu
 
 /// Stop or Start in the bot settings.
 pub(crate) fn switch(state: &Entity<AppState>, on: bool, cx: &mut App) {
+    // One token answers once: not while Run tests the bot (D-141), even if the hosted
+    // copy was already stopped when Run began.
+    if on && !matches!(state.read(cx).run, Run::Stopped) {
+        state.update(cx, |state, cx| {
+            state.log_error(t("host-wait-run"));
+            cx.notify();
+        });
+        return;
+    }
     let Some(service) = service_of(state.read(cx)) else {
         return;
     };
@@ -496,10 +506,28 @@ pub(crate) async fn resume(state: &Entity<AppState>, cx: &mut AsyncWindowContext
     });
 }
 
+/// The program the service runs. After a package upgrade replaced it while the app was
+/// open, Linux names the running one `<path> (deleted)`, and the new one is at `<path>`.
+fn launcher(exe: PathBuf) -> PathBuf {
+    if exe.exists() {
+        return exe;
+    }
+    exe.to_str()
+        .and_then(|path| path.strip_suffix(" (deleted)"))
+        .map(PathBuf::from)
+        .filter(|path| path.exists())
+        .unwrap_or(exe)
+}
+
 /// When the app quits during Run: the test bot stops first, then the hosted one starts
 /// again, so the bot is not left offline until the next login.
 pub(crate) fn resume_on_quit(state: &mut AppState) {
     if !state.hosted.paused {
+        return;
+    }
+    // shortcut: a Stop still in progress owns the bot, which may not have exited, so the
+    // hosted copy is left to start at the next login rather than run beside it.
+    if matches!(state.run, Run::Busy(_)) {
         return;
     }
     // Dropping the running bot stops it.
@@ -515,6 +543,16 @@ mod tests {
     use rustbot_runner::service::State;
 
     use super::Hosted;
+
+    #[test]
+    fn an_upgraded_program_is_found_at_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("rustbot-creator");
+        std::fs::write(&program, "").unwrap();
+        let deleted = dir.path().join("rustbot-creator (deleted)");
+        assert_eq!(super::launcher(deleted), program);
+        assert_eq!(super::launcher(program.clone()), program);
+    }
 
     #[test]
     fn the_label_tells_the_state_and_an_old_snapshot() {

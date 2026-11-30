@@ -527,10 +527,24 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   release. A node drag edits the layout on every mouse move, and the project tree and
   each generated tab made the code again each time. `AppState::generated` now keeps the
   output until the graphs, the manifest or the plugins change (C-050).
-- **Next, round 3, step 2:**
-  - read the phase 5–7 and 10–11 code (wizard, export, hosting, packaging, Windows) for
-    the same kinds of bugs;
-  - then report to the owner and ask what comes next (D-043).
+- **Round 3, step 2 is ✅ done (C-051).** A `/code-review high` of phases 5–7, 10 and 11
+  (`c653c34~1..90afcdf`) gave 10 findings, and all were checked against the code. Fixed:
+  - after Stop, the hosted bot started before the test bot had exited;
+  - hosting's "Start" worked during Run;
+  - a quit during Stop could put two bots online;
+  - ` (deleted)` in the service's path after an upgrade;
+  - `args()` panicked on a non-UTF-8 path;
+  - settings landed in the current folder without a home;
+  - the license "None" was saved translated;
+  - the 5 s hosted check generated code each time;
+  - Windows log lines were split.
+
+  Open for the owner (in "Open questions"):
+  - `schtasks /End` and the child bot, on a real Windows PC;
+  - the Windows system language, which needs `sys-locale` as a direct dependency.
+- **Next:** the review round (D-205) is done in code. Ask the owner:
+  - the open questions above: Cloud binaries, `windows-sys`, `sys-locale`;
+  - what comes next (D-043).
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

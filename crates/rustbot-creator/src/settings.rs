@@ -40,7 +40,8 @@ pub(crate) const FONT_SIZES: [u16; 7] = [12, 13, 14, 15, 16, 18, 20];
 
 /// The settings and their file, for the whole app.
 struct Store {
-    path: PathBuf,
+    /// `None` without a home folder: the settings are not kept.
+    path: Option<PathBuf>,
     settings: Settings,
 }
 
@@ -87,8 +88,8 @@ fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
 }
 
 /// Reads the settings from `path` and applies them. Called once, before the window opens.
-pub(crate) fn init(path: PathBuf, cx: &mut App) {
-    let settings = load(&path);
+pub(crate) fn init(path: Option<PathBuf>, cx: &mut App) {
+    let settings = path.as_deref().map_or_else(Settings::default, load);
     cx.set_global(Store { path, settings });
     apply(None, cx);
 }
@@ -103,8 +104,10 @@ pub(crate) fn get(cx: &App) -> &Settings {
 pub(crate) fn change(cx: &mut App, edit: impl FnOnce(&mut Settings)) {
     let store = cx.global_mut::<Store>();
     edit(&mut store.settings);
-    if let Err(error) = save(&store.path, &store.settings) {
-        eprintln!("cannot save {}: {error}", store.path.display());
+    if let Some(path) = &store.path
+        && let Err(error) = save(path, &store.settings)
+    {
+        eprintln!("cannot save {}: {error}", path.display());
     }
     apply(None, cx);
 }
@@ -181,7 +184,7 @@ mod tests {
         let path = dir.path().join("settings.toml");
         cx.update(|cx| {
             gpui_kit::init(cx);
-            super::init(path.clone(), cx);
+            super::init(Some(path.clone()), cx);
             super::change(cx, |settings| settings.font_size = 18);
             assert_eq!(
                 gpui_kit::component::Theme::global(cx).font_size,

@@ -1897,16 +1897,20 @@ impl Properties {
             .iter()
             .position(|l| *l == current)
             .map(IndexPath::new);
-        let licenses: Vec<SharedString> = licenses.into_iter().map(license_name).collect();
-        let license = cx.new(|cx| SelectState::new(licenses, license_at, window, cx));
-        let license_changes = cx.subscribe(&license, |this, _, event, cx| {
+        // Each label with its value: "None" is translated in the language of the moment,
+        // which may change before one is picked.
+        let choices: Vec<(SharedString, String)> = licenses
+            .into_iter()
+            .map(|license| (license_name(license), license.to_owned()))
+            .collect();
+        let labels: Vec<SharedString> = choices.iter().map(|(label, _)| label.clone()).collect();
+        let license = cx.new(|cx| SelectState::new(labels, license_at, window, cx));
+        let license_changes = cx.subscribe(&license, move |this, _, event, cx| {
             let SelectEvent::Confirm(Some(label)) = event else {
                 return;
             };
-            let license = if *label == license_name("") {
-                ""
-            } else {
-                label.as_ref()
+            let Some((_, license)) = choices.iter().find(|(shown, _)| shown == label) else {
+                return;
             };
             this.state
                 .update(cx, |state, cx| state.set_license(license, cx));

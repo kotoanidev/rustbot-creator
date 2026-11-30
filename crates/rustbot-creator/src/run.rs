@@ -256,8 +256,10 @@ async fn follow(
                 state.push(Line::output(Source::Bot, line.text, stderr));
             }
             cx.notify();
+            // Stop sets Busy and hands the bot to a task until it has exited; the hosted
+            // copy may start only then (D-141), so this waits for Stopped.
             let Run::Running(bot) = &mut state.run else {
-                return true;
+                return !matches!(state.run, Run::Busy(_));
             };
             match bot.exit_status() {
                 Ok(None) => false,

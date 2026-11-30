@@ -2560,6 +2560,32 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-051 — Fixes from the review of phases 5–7, 10 and 11 (D-205)
+- **Date:** 2026-11-30
+- **Choice:**
+  - **One token online once (D-141):**
+    - after Stop, the hosted copy starts again only once the test bot has exited;
+    - "Start" under hosting is refused while Run is testing, also when the hosted copy
+      was already stopped when Run began;
+    - when the app quits while a Stop is still in progress, the hosted copy is left to
+      start at the next login.
+  - **Hosting:**
+    - the service runs the app's path without Linux's ` (deleted)`, which it has after a
+      package upgrade replaced the program while it was open;
+    - the 5 s check of whether the hosted copy is up to date uses
+      `AppState::generated`.
+  - **Windows log:** a line still being written when following starts waits for its
+    end, and a rotation drops the old file's unfinished line.
+  - **Start:**
+    - arguments are read with `args_os`, so a project path that is not UTF-8 opens;
+    - with no home folder, settings are not kept and no themes folder is made, instead
+      of both landing in the current folder.
+  - **License:** the pick is mapped back by its label as the list made it, so "None"
+    in another language is still none.
+  - **Open, for the owner:**
+    - whether `schtasks /End` leaves the bot running on Windows (it needs a real PC);
+    - the system language on Windows, which needs a new dependency.
+
 ### C-050 — Fixes from the review of phase 4 (D-205)
 - **Date:** 2026-11-30
 - **Choice:**
@@ -2855,6 +2881,14 @@ alternatives that were considered, and why.
   YAML into itself, so the app cannot add a Polish one at runtime. A few component
   strings, such as an input's context menu or "Search...", stay English. Contribute a
   Polish translation upstream to gpui-component, or ask gpui-kit for a runtime hook?
+- **Windows: does ending the task end the bot? (C-051)** The launcher starts the bot as
+  its child, and `schtasks /End` may end only the launcher. Then the pause while Run
+  tests, Stop and Update would leave the hosted bot online. Check it on a real PC. If it
+  holds, a job object that ends the child with the launcher needs `windows-sys` as a
+  direct dependency (it is already in the tree through gpui).
+- **Windows: the system language (C-051):** "Follow the system" reads `LANG` and the like,
+  which Windows does not set, so a Polish Windows starts in English. `sys-locale` 0.3.2,
+  already in the tree through gpui, would read it as a direct dependency.
 - **Binary files in RustBot Cloud (C-040):** publishing refuses a project with a file in
   `src/` that is not text, e.g. an image for `include_bytes!`, naming the file. Run and
   export take it. Should the Cloud payload carry binary files (base64), or is text only

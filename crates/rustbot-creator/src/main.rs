@@ -32,9 +32,11 @@ use gpui_kit::{AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOpt
 
 fn main() -> std::process::ExitCode {
     // What the hosted bot's service runs (D-138): no window, and no gpui.
-    let args: Vec<String> = std::env::args().skip(1).take(3).collect();
+    // `args_os`: a project path that is not UTF-8 must not panic here.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).take(3).collect();
     if let [flag, id, package] = args.as_slice()
         && flag == "--host"
+        && let (Some(id), Some(package)) = (id.to_str(), package.to_str())
     {
         return host::launch(id, package);
     }
@@ -42,13 +44,15 @@ fn main() -> std::process::ExitCode {
     let path = std::env::args_os().nth(1).map(std::path::PathBuf::from);
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
-        // Without a home folder the defaults are used, and changes are not kept.
-        let config = settings::config_dir().unwrap_or_default();
-        settings::init(config.join("settings.toml"), cx);
+        // Without a home folder the defaults are used, and changes are not kept: nothing
+        // is written to the current folder instead.
+        let config = settings::config_dir();
+        settings::init(config.as_ref().map(|dir| dir.join("settings.toml")), cx);
         plugins::init(cx);
         // The user's own themes (D-127), loaded again whenever one changes.
-        let themes = config.join("themes");
-        if std::fs::create_dir_all(&themes).is_ok() {
+        if let Some(themes) = config.map(|dir| dir.join("themes"))
+            && std::fs::create_dir_all(&themes).is_ok()
+        {
             let _ = gpui_kit::component::ThemeRegistry::watch_dir(themes, cx, |cx| {
                 settings::apply(None, cx);
             });

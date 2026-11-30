@@ -503,6 +503,7 @@ host-section = Hosting on this PC
 host-none = Not hosted. "Host…" runs the bot in the background from every login.
 host-update = Update
 host-start = Start
+host-wait-run = Stop the test run first: one token can be online only once.
 host-state-running = Hosted: running
 host-state-starting = Hosted: starting
 host-state-stopped = Hosted: stopped
