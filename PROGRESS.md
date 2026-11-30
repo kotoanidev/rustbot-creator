@@ -610,7 +610,23 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - `recent` in `settings.toml` keeps the last 8 project folders, canonical and newest
     first (`settings::remember`, called from `Workspace::show`);
   - the welcome screen lists those that exist, each opening with a click.
-- **Next:** the owner tries the new layout. Then ask what comes next (D-043).
+
+### Phase 17 — Canvas controls (D-218–D-220), in progress
+- The owner asked for canvas controls like professional editors, and chose every
+  recommended option (D-218–D-220).
+- **Step 1 is ✅ done:** in `Editor::scroll`, a wheel notch (`ScrollDelta::Lines`) zooms by
+  15% around the pointer, Ctrl+wheel zooms, and a touchpad (`Pixels`) pans. A pinch
+  (`on_pinch`) zooms. The middle button and Space+left drag pan, with a hand cursor.
+- **Next, step 2, several nodes (D-220):**
+  - `Editor.selection`, kept in step with `AppState::selected_node`, which stays the
+    node Properties shows;
+  - Shift+click toggles a node, and Shift+drag on empty canvas draws a box;
+  - a drag moves the whole selection, and Delete removes it;
+  - Ctrl+A selects all;
+  - Ctrl+C, Ctrl+V and Ctrl+D use an in-app clipboard. Triggers are not copied, since a
+    graph has one.
+- Then step 3 (zoom controls, Ctrl+0/=/−, arrows), step 4 (dot grid, snapping, Alt) and
+  step 5 (animated zoom and fit, auto-scroll at the edge).
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

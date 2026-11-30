@@ -1899,6 +1899,44 @@ alternatives that were considered, and why.
     with one click. They are kept in the settings.
 - **Alternatives:** any subset.
 
+### D-218 — The wheel zooms the canvas, the touchpad pans it (amends D-215)
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:**
+  - A mouse wheel zooms around the pointer, as in the node editors of Unreal, Blender
+    and ComfyUI. Ctrl+wheel zooms too.
+  - A touchpad is told apart from the wheel: two fingers pan, and a pinch zooms.
+- **Alternatives:** the wheel scrolls (Shift+wheel sideways) and Ctrl+wheel zooms, as
+  in Figma and VS Code, which is what D-215 did.
+
+### D-219 — Dragging empty canvas pans it
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:**
+  - A left drag on empty canvas pans, as before and as in ComfyUI.
+  - The middle button and Space+drag pan too.
+  - Shift+drag draws a selection box.
+- **Alternatives:** a left drag draws a selection box, as in Figma, Unreal and Blender,
+  and the middle button, Space+drag or a right drag pan.
+
+### D-220 — Several nodes at once, smoothness, zoom controls, a grid
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:**
+  - **Several nodes:**
+    - a box and Shift+click select several nodes, which move and are deleted
+      together;
+    - Ctrl+A selects all;
+    - Ctrl+C, Ctrl+V and Ctrl+D copy, paste and duplicate.
+  - **Smoothness:**
+    - zooming and "Fit" are animated;
+    - the canvas scrolls by itself while a node, a wire or a box is dragged to its
+      edge.
+  - **Zoom controls:**
+    - −, the zoom in percent (a click goes back to 100%), + and Fit in a corner;
+    - Ctrl+0, Ctrl+= and Ctrl+−;
+    - the arrow keys move the view, or the selected nodes.
+  - **Grid:** a faint dot grid moves with the view. Nodes snap to it, and Alt turns
+    snapping off.
+- **Alternatives:** any subset.
+
 ---
 
 ## Defaults chosen by Claude (reviewable)

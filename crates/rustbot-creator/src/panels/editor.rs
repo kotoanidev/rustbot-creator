@@ -13,10 +13,11 @@ use gpui_kit::component::list::ListItem;
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Bounds, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement as _, PathBuilder, Pixels, Point, Render, ScrollEvent, Styled, Subscription,
-    Window, canvas, div, point, px,
+    AppContext as _, Bounds, Context, CursorStyle, Entity, FocusHandle, Hsla,
+    InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, PathBuilder, PinchEvent, Pixels, Point,
+    Render, ScrollDelta, ScrollEvent, ScrollSource, Styled, Subscription, Window, canvas, div,
+    point, px,
 };
 use rustbot_core::registry::{Category, DataType, Direction, Pin, PinKind};
 use rustbot_core::{Graph, GraphFile, NodeId, PinRef, Registry};
@@ -39,6 +40,10 @@ pub(crate) struct Editor {
     /// Where the canvas is in the window, from the last frame.
     view: Rc<Cell<Bounds<Pixels>>>,
     drag: Drag,
+    /// The button that holds the drag: the left, or the middle for panning (D-219).
+    button: MouseButton,
+    /// Space is held, so a left drag pans (D-219).
+    space: bool,
     picker: Option<Picker>,
 }
 
@@ -102,6 +107,8 @@ impl Editor {
             revealed: 0,
             view: Rc::default(),
             drag: Drag::None,
+            button: MouseButton::Left,
+            space: false,
             picker: None,
         }
     }
@@ -221,6 +228,14 @@ impl Editor {
     ) {
         self.focus.focus(window, cx);
         self.picker = None;
+        self.button = event.button;
+        // The middle button, or the left with Space held, pans (D-219).
+        if event.button == MouseButton::Middle || self.space {
+            self.drag = Drag::Pan {
+                last: event.position,
+            };
+            return cx.notify();
+        }
         let at = self.graph_point(event.position);
         match self.hit(at, cx) {
             Some((Hit::Pin(from, pin), _)) => self.drag = Drag::Wire { from, pin, to: at },
@@ -248,7 +263,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if event.pressed_button != Some(MouseButton::Left) && !matches!(self.drag, Drag::None) {
+        if event.pressed_button != Some(self.button) && !matches!(self.drag, Drag::None) {
             // The button was let go outside the canvas.
             return self.finish_drag(event.position, window, cx);
         }
@@ -275,7 +290,7 @@ impl Editor {
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let on_empty = matches!(self.drag, Drag::Pan { .. });
+        let on_empty = matches!(self.drag, Drag::Pan { .. }) && !self.space;
         self.finish_drag(event.position, window, cx);
         // A double click on empty canvas adds a node there (D-215). On release, as the
         // press moves the focus to the canvas.
@@ -438,6 +453,10 @@ impl Editor {
         }
         let state = self.state.clone();
         match key {
+            "space" if !modifiers.modified() => {
+                self.space = true;
+                cx.notify();
+            }
             "delete" | "backspace" => {
                 let Some(node) = state.read(cx).selected_node.clone() else {
                     return;
@@ -458,6 +477,29 @@ impl Editor {
             _ => return,
         }
         cx.stop_propagation();
+    }
+
+    fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
+        if event.keystroke.key == "space" {
+            self.space = false;
+            cx.notify();
+        }
+    }
+
+    /// A mouse wheel zooms around the pointer. A touchpad or a touchscreen pans, and zooms
+    /// with Ctrl (D-218).
+    fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
+        let wheel = !event.delta.precise() && event.source == ScrollSource::Pointer;
+        if wheel || event.modifiers.control || event.modifiers.platform {
+            let notches = match event.delta {
+                ScrollDelta::Lines(lines) => lines.y,
+                ScrollDelta::Pixels(pixels) => f32::from(pixels.y) / 50.,
+            };
+            self.zoom_at(WHEEL_ZOOM.powf(notches), event.position);
+        } else {
+            self.pan += event.delta.pixel_delta(px(20.));
+        }
+        cx.notify();
     }
 
     /// Node `id`; `mark` is `Some(true)` for a problem and `Some(false)` for a warning.
@@ -787,6 +829,15 @@ impl Render for Editor {
             .map(|picker| self.render_picker(picker, cx).into_any_element());
         let add = Self::render_corner(cx);
 
+        // Space held offers a hand, and panning holds it (D-219).
+        if !self.focus.is_focused(window) {
+            self.space = false;
+        }
+        let cursor = match self.drag {
+            Drag::Pan { .. } => Some(CursorStyle::ClosedHand),
+            _ if self.space => Some(CursorStyle::OpenHand),
+            _ => None,
+        };
         let theme = cx.theme();
         div()
             .id("graph-canvas")
@@ -795,7 +846,12 @@ impl Render for Editor {
             .relative()
             .overflow_hidden()
             .bg(theme.muted)
+            .when_some(cursor, Styled::cursor)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
+            .on_mouse_up(MouseButton::Middle, cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                this.finish_drag(event.position, window, cx);
+            }))
             // On release: a press moves the focus to the canvas, away from the list's search.
             .on_mouse_up(
                 MouseButton::Right,
@@ -806,17 +862,13 @@ impl Render for Editor {
             )
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
-            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
-                let delta = event.delta.pixel_delta(px(20.));
-                // Ctrl+wheel zooms around the pointer; the wheel and touchpad scroll (D-215).
-                if event.modifiers.control || event.modifiers.platform {
-                    this.zoom_at((f32::from(delta.y) * 0.0025).exp(), event.position);
-                } else {
-                    this.pan += delta;
-                }
+            .on_scroll(cx.listener(Self::scroll))
+            .on_pinch(cx.listener(|this, event: &PinchEvent, _, cx| {
+                this.zoom_at(1. + event.delta, event.position);
                 cx.notify();
             }))
             .on_key_down(cx.listener(Self::key_down))
+            .on_key_up(cx.listener(Self::key_up))
             .child(wire_layer)
             .children(nodes)
             .child(add)
@@ -828,6 +880,8 @@ impl Render for Editor {
 /// The smallest and largest zoom (D-215).
 const MIN_ZOOM: f32 = 0.3;
 const MAX_ZOOM: f32 = 2.;
+/// How much one notch of a mouse wheel zooms (D-218).
+const WHEEL_ZOOM: f32 = 1.15;
 
 /// The graph's extent, `[left, top, right, bottom]` in graph units, or `None` without
 /// nodes.
@@ -915,6 +969,126 @@ mod tests {
         });
         cx.update(gpui_kit::test::TestWindowExt::render_frame);
         (editor, state.unwrap(), cx, dir)
+    }
+
+    /// Sends `event` to the window, then draws a frame.
+    fn send(cx: &mut VisualTestContext, event: impl gpui_kit::InputEvent) {
+        cx.update(|window, cx| {
+            window.dispatch_event(gpui_kit::InputEvent::to_platform_input(event), cx);
+            window.render_frame(cx);
+        });
+    }
+
+    /// A wheel notch zooms around the pointer, a touchpad pans, and a pinch zooms (D-218).
+    #[gpui_kit::test]
+    fn the_wheel_zooms_and_the_touchpad_pans(cx: &mut TestAppContext) {
+        use gpui_kit::{PinchEvent, ScrollDelta, ScrollEvent};
+        let (editor, _state, cx, _dir) = editor_view(cx);
+        let pointer = point(px(500.), px(300.));
+        let under = editor.read_with(cx, |editor, _| editor.graph_point(pointer));
+        send(
+            cx,
+            ScrollEvent {
+                position: pointer,
+                delta: ScrollDelta::Lines(point(0., 1.)),
+                ..Default::default()
+            },
+        );
+        editor.read_with(cx, |editor, _| {
+            assert!(
+                (editor.zoom - super::WHEEL_ZOOM).abs() < 1e-4,
+                "{}",
+                editor.zoom
+            );
+            let still = editor.graph_point(pointer);
+            assert!((still[0] - under[0]).abs() < 0.01 && (still[1] - under[1]).abs() < 0.01);
+        });
+        let (zoom, pan) = editor.read_with(cx, |editor, _| (editor.zoom, editor.pan));
+        send(
+            cx,
+            ScrollEvent {
+                position: pointer,
+                delta: ScrollDelta::Pixels(point(px(0.), px(-30.))),
+                ..Default::default()
+            },
+        );
+        editor.read_with(cx, |editor, _| {
+            assert!((editor.zoom - zoom).abs() < 1e-6);
+            assert_eq!(editor.pan, pan + point(px(0.), px(-30.)));
+        });
+        send(
+            cx,
+            PinchEvent {
+                position: pointer,
+                delta: 0.1,
+                ..Default::default()
+            },
+        );
+        editor.read_with(cx, |editor, _| {
+            assert!((editor.zoom - zoom * 1.1).abs() < 1e-4);
+        });
+    }
+
+    /// The middle button pans, and so does the left one while Space is held (D-219).
+    #[gpui_kit::test]
+    fn the_middle_button_and_space_pan(cx: &mut TestAppContext) {
+        use gpui_kit::{
+            KeyDownEvent, KeyUpEvent, Keystroke, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+        };
+        let (editor, state, cx, _dir) = editor_view(cx);
+        let pan = editor.read_with(cx, |editor, _| editor.pan);
+        let (from, to) = (point(px(600.), px(400.)), point(px(650.), px(420.)));
+        send(
+            cx,
+            MouseDownEvent {
+                button: MouseButton::Middle,
+                position: from,
+                click_count: 1,
+                ..Default::default()
+            },
+        );
+        send(
+            cx,
+            MouseMoveEvent {
+                position: to,
+                pressed_button: Some(MouseButton::Middle),
+                ..Default::default()
+            },
+        );
+        send(
+            cx,
+            MouseUpEvent {
+                button: MouseButton::Middle,
+                position: to,
+                click_count: 1,
+                ..Default::default()
+            },
+        );
+        editor.read_with(cx, |editor, _| {
+            assert_eq!(editor.pan, pan + point(px(50.), px(20.)));
+        });
+        // With Space held, dragging the slash command `n1` pans instead of moving it.
+        let space = Keystroke::parse("space").unwrap();
+        send(
+            cx,
+            KeyDownEvent {
+                keystroke: space.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            },
+        );
+        let pan = editor.read_with(cx, |editor, _| editor.pan);
+        let on_n1 = point(px(150.), px(135.)) + point(px(50.), px(20.));
+        cx.update(|window, cx| window.drag(on_n1, on_n1 + point(px(100.), px(100.)), cx));
+        editor.read_with(cx, |editor, _| {
+            assert_eq!(editor.pan, pan + point(px(100.), px(100.)));
+        });
+        cx.read(|cx| {
+            let file = state.read(cx).open_file().unwrap();
+            assert_eq!(file.layout.nodes[&id("n1")], [80., 120.]);
+        });
+        send(cx, KeyUpEvent { keystroke: space });
+        editor.read_with(cx, |editor, _| assert!(!editor.space));
     }
 
     /// A double click on empty canvas opens the node list there (D-215).
