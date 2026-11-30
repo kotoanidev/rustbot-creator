@@ -817,7 +817,7 @@ mod tests {
                 dock.read(cx).is_dock_open(DockPlacement::Bottom)
             })
         };
-        cx.update(|window, cx| window.render_frame(cx));
+        cx.update(gpui_kit::test::TestWindowExt::render_frame);
         assert!(!open(cx));
         let state = cx.read(|cx| workspace.read(cx).open.as_ref().unwrap().0.clone());
         cx.update(|_, cx| {
