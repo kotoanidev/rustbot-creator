@@ -25,8 +25,18 @@ problems-empty = Brak problemów.
 
 ## Pasek stanu.
 status-stopped = Bot zatrzymany
-status-language = Polski
 status-problems = Problemy: { $count }
+status-no-problems = Brak problemów
+save-saved = Zapisano
+save-pending = Zapisywanie…
+save-failed = Nie zapisano, zobacz Logi
+toolbar-undo = Cofnij (Ctrl+Z)
+toolbar-redo = Ponów (Ctrl+Y)
+hosting = Hosting
+hosting-export = Eksportuj bota…
+hosting-host = Hostuj na tym komputerze…
+hosting-publish = Opublikuj w RustBot Cloud…
+close-project = Zamknij projekt
 
 ## Problemy w grafie.
 problem-no-trigger = Graf nie ma wyzwalacza, np. komendy z ukośnikiem.
@@ -484,7 +494,6 @@ guide-server-ok = ✓ Serwer testowy to { $name }.
 guide-server-hint = ID serwera możesz też wpisać w ustawieniach bota.
 
 # Export (D-134-D-137)
-export = Eksport…
 export-busy = Eksportuję…
 export-title = Eksport bota
 export-detail = Kod źródłowy to projekt Rusta, który buduje się bez RustBot Creator. Gotowy build to program bota dla tego systemu, do uruchomienia samodzielnie.

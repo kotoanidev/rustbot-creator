@@ -12,6 +12,7 @@ use rustbot_core::template::TemplateError;
 
 use crate::i18n::{t, t_with};
 use crate::state::AppState;
+use crate::ui::SMALL;
 
 pub(crate) struct Problems {
     focus: FocusHandle,
@@ -63,7 +64,7 @@ impl Render for Problems {
         div()
             .size_full()
             .p(px(8.))
-            .text_sm()
+            .text_size(SMALL)
             .children(
                 lines
                     .into_iter()

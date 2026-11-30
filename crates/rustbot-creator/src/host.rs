@@ -54,7 +54,7 @@ impl Hosted {
             State::Stopped => "host-state-stopped",
             State::Failed => "host-state-failed",
         };
-        let label = format!("⌂ {}", t(key));
+        let label = t(key);
         Some(if self.out_of_date {
             format!("{label} · {}", t("host-out-of-date"))
         } else {
@@ -569,7 +569,7 @@ mod tests {
             ..Hosted::default()
         };
         let label = paused.label().unwrap();
-        assert!(label.starts_with("⌂ "));
+        assert!(label.starts_with(&crate::i18n::t("host-state-paused")));
         assert!(label.contains(&crate::i18n::t("host-state-paused")));
         assert!(label.contains(&crate::i18n::t("host-out-of-date")));
     }

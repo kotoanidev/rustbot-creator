@@ -25,8 +25,18 @@ problems-empty = No problems.
 
 ## The status bar.
 status-stopped = Bot stopped
-status-language = English
 status-problems = Problems: { $count }
+status-no-problems = No problems
+save-saved = Saved
+save-pending = Saving…
+save-failed = Not saved, see Logs
+toolbar-undo = Undo (Ctrl+Z)
+toolbar-redo = Redo (Ctrl+Y)
+hosting = Hosting
+hosting-export = Export the bot…
+hosting-host = Host on this computer…
+hosting-publish = Publish to RustBot Cloud…
+close-project = Close project
 
 ## Problems in a graph.
 problem-no-trigger = The graph has no trigger, such as a slash command.
@@ -484,7 +494,6 @@ guide-server-ok = ✓ The test server is { $name }.
 guide-server-hint = You can also type the server's ID in the bot settings.
 
 # Export (D-134-D-137)
-export = Export…
 export-busy = Exporting…
 export-title = Export the bot
 export-detail = The source code is a Rust project that builds without RustBot Creator. A ready build is the bot's program for this system, to run on its own.

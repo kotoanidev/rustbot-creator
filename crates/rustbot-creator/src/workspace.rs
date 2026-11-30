@@ -3,14 +3,16 @@
 
 use std::path::{Path, PathBuf};
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{DockArea, DockLayout, DockPlacement, DockSkin, panel_handle};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    Anchor, App, AppContext as _, Context, Entity, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, div, px,
 };
 use rustbot_core::Project;
 
@@ -21,7 +23,8 @@ use crate::panels::{
     SettingsPanel,
 };
 use crate::run::Run;
-use crate::state::AppState;
+use crate::state::{AppState, Save};
+use crate::ui::SMALL;
 use crate::wizard::{Done, Wizard};
 
 pub(crate) struct Workspace {
@@ -194,7 +197,11 @@ impl Workspace {
             gpui_kit::component::dock::PanelId::from(logs.entity_id()),
             gpui_kit::component::dock::PanelId::from(problems.entity_id()),
         );
-        let (dock, _) = DockSkin::dock_area("main", Some(1), window, cx);
+        let (dock, skin) = DockSkin::dock_area("main", Some(1), window, cx);
+        // The status bar opens and closes the bottom panel, so a closed one takes no
+        // space (D-224); tabs that close show their ×.
+        skin.set_collapsed_tab_bar_visible(false, cx);
+        skin.set_close_button_visible(true, cx);
         dock.update(cx, |dock, cx| {
             // The tree on the left, the graph in the centre, and the properties on the
             // right at full height (D-216).
@@ -462,10 +469,13 @@ impl Workspace {
             let path = folder.display().to_string();
             gpui_kit::component::list::ListItem::new(("recent", ix))
                 .child(
-                    h_flex()
-                        .gap(px(12.))
-                        .child(name)
-                        .child(div().text_xs().text_color(muted).truncate().child(path)),
+                    h_flex().gap(px(12.)).child(name).child(
+                        div()
+                            .text_size(SMALL)
+                            .text_color(muted)
+                            .truncate()
+                            .child(path),
+                    ),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_project(&folder, window, cx);
@@ -479,7 +489,7 @@ impl Workspace {
                 .child(
                     div()
                         .px(px(12.))
-                        .text_sm()
+                        .text_size(SMALL)
                         .text_color(muted)
                         .child(t("welcome-recent")),
                 )
@@ -557,7 +567,7 @@ fn template_cards(
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                 .child(
                     div()
-                        .text_sm()
+                        .text_size(SMALL)
                         .text_color(theme.muted_foreground)
                         .child(about),
                 )
@@ -584,7 +594,7 @@ fn template_cards(
         )
         .child(
             div()
-                .text_sm()
+                .text_size(SMALL)
                 .text_color(theme.muted_foreground)
                 .child(t("template-fill-hint")),
         )
@@ -644,7 +654,7 @@ impl Render for Workspace {
             return self.welcome(cx).into_any_element();
         };
         let toolbar = toolbar(state, cx);
-        let bottom_buttons = self.bottom_buttons(cx);
+        let status_bar = self.status_bar(cx);
         let theme = cx.theme();
         v_flex()
             .size_full()
@@ -652,42 +662,7 @@ impl Render for Workspace {
             .text_color(theme.foreground)
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(dock.clone()))
-            .child(
-                h_flex()
-                    .h(px(24.))
-                    .px(px(8.))
-                    .gap(px(16.))
-                    .justify_between()
-                    .bg(theme.status_bar)
-                    .border_t_1()
-                    .border_color(theme.status_bar_border)
-                    .text_xs()
-                    .child(h_flex().children(bottom_buttons))
-                    .child(
-                        h_flex()
-                            .gap(px(16.))
-                            .child(format!("Rust {}", rustbot_core::RUST_VERSION))
-                            .child(t("status-language"))
-                            .child(
-                                Button::new("status-market")
-                                    .ghost()
-                                    .xsmall()
-                                    .label(t("market"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.open_market(window, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("status-settings")
-                                    .ghost()
-                                    .xsmall()
-                                    .label(format!("⚙ {}", t("settings")))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.open_settings(window, cx);
-                                    })),
-                            ),
-                    ),
-            )
+            .children(status_bar)
             .child(crate::measure::frame_end())
             .into_any_element()
     }
@@ -704,116 +679,355 @@ fn problem_count(state: &AppState) -> usize {
 }
 
 impl Workspace {
-    /// "Logs" and "Problems: N" in the status bar, which open and close the bottom dock
-    /// on their tab (D-217).
-    fn bottom_buttons(&self, cx: &mut Context<'_, Self>) -> Option<impl IntoElement + use<>> {
+    /// Saves the open project and closes it, back to the start page (D-224).
+    fn close_project(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some((state, _)) = self.open.take() {
+            state.update(cx, |state, _| state.save_now());
+        }
+        self.bottom = None;
+        self.guide = None;
+        self.code.clear();
+        cx.notify();
+    }
+
+    /// The status bar (D-217, D-224): the problems and the logs, each opening and closing
+    /// the bottom panel on its tab, and the Rust that builds the bot.
+    fn status_bar(&self, cx: &mut Context<'_, Self>) -> Option<impl IntoElement + use<>> {
         let bottom = self.bottom.as_ref()?;
-        let (logs, problems) = (bottom.logs, bottom.problems);
+        let (logs, problems, count) = (bottom.logs, bottom.problems, bottom.count);
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let (icon, color, text) = if count == 0 {
+            (
+                IconName::CircleCheck,
+                theme.success,
+                t("status-no-problems"),
+            )
+        } else {
+            let count = count.to_string();
+            let text = t_with("status-problems", &[("count", &count)]);
+            (IconName::TriangleAlert, theme.warning, text)
+        };
         Some(
             h_flex()
-                .gap(px(4.))
+                .h(px(24.))
+                .flex_shrink_0()
+                .px(px(4.))
+                .bg(theme.status_bar)
+                .border_t_1()
+                .border_color(theme.status_bar_border)
+                .text_size(SMALL)
+                .text_color(muted)
                 .child(
-                    Button::new("status-logs")
-                        .ghost()
-                        .xsmall()
-                        .label(t("panel-logs"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.show_bottom(logs, true, window, cx);
-                        })),
+                    status_item(
+                        "status-problems",
+                        Icon::new(icon).text_color(color),
+                        text,
+                        muted,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.show_bottom(problems, true, window, cx);
+                    })),
+                )
+                .child(div().flex_1())
+                .child(
+                    status_item(
+                        "status-logs",
+                        Icon::new(IconName::Terminal),
+                        t("panel-logs"),
+                        muted,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.show_bottom(logs, true, window, cx);
+                    })),
                 )
                 .child(
-                    Button::new("status-problems")
-                        .ghost()
-                        .xsmall()
-                        .label(t_with(
-                            "status-problems",
-                            &[("count", &bottom.count.to_string())],
-                        ))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.show_bottom(problems, true, window, cx);
-                        })),
+                    div()
+                        .px(px(8.))
+                        .child(format!("Rust {}", rustbot_core::RUST_VERSION)),
                 ),
         )
     }
 }
 
-/// The toolbar above the dock: Run/Stop, Export, Host and Publish, then the bot's state
-/// (D-071, D-217).
+/// The toolbar above the dock (D-224): the project and its menu, undo and redo, and
+/// whether the changes are saved; then the bot's state, Run or Stop, and the Hosting
+/// menu; then the marketplace and Settings.
 fn toolbar(state: &Entity<AppState>, cx: &mut Context<'_, Workspace>) -> impl IntoElement + use<> {
-    let (button, label) = match &state.read(cx).run {
-        Run::Stopped => {
-            let state = state.clone();
-            let button = Button::new("run")
-                .primary()
-                .small()
-                .label(format!("▶ {}", t("run")))
-                .on_click(move |_, window, cx| crate::run::start(state.clone(), window, cx));
-            (Some(button), t("status-stopped"))
-        }
-        Run::Busy(text) => (None, text.clone()),
-        Run::Running(_) => {
-            let state = state.clone();
-            let button = Button::new("stop")
-                .danger()
-                .small()
-                .label(format!("■ {}", t("stop")))
-                .on_click(move |_, _, cx| crate::run::stop(&state, cx));
-            (Some(button), t("status-running"))
-        }
-    };
-    // Export and hosting build too, so they wait while the bot runs or builds (D-137).
-    let stopped = matches!(state.read(cx).run, Run::Stopped);
-    let export = stopped.then(|| {
-        let state = state.clone();
-        Button::new("export")
-            .outline()
-            .small()
-            .label(t("export"))
-            .on_click(move |_, window, cx| crate::export::start(state.clone(), window, cx))
-    });
-    let hosted = &state.read(cx).hosted;
-    let not_hosted = hosted.state == Some(rustbot_runner::service::State::Missing);
-    let host = (crate::host::AVAILABLE && stopped && not_hosted).then(|| {
-        let state = state.clone();
-        Button::new("host")
-            .outline()
-            .small()
-            .label(t("host"))
-            .on_click(move |_, window, cx| crate::host::host(state.clone(), window, cx))
-    });
-    // Publishing to Cloud, when signed in and not yet published (D-171).
-    let published = &state.read(cx).published;
-    let publish = (stopped && published.signed_in() && published.bot.is_none()).then(|| {
-        let state = state.clone();
-        Button::new("publish")
-            .outline()
-            .small()
-            .label(t("cloud-publish"))
-            .on_click(move |_, window, cx| crate::publish::publish(state.clone(), window, cx))
-    });
+    let app = state.read(cx);
     let theme = cx.theme();
+    let (save, save_color) = match app.save_state() {
+        Save::Saved => (t("save-saved"), theme.muted_foreground),
+        Save::Pending => (t("save-pending"), theme.muted_foreground),
+        Save::Failed => (t("save-failed"), theme.danger),
+    };
+    let undo = |redo: bool, id: &'static str, icon: IconName, tip: &str| {
+        let state = state.clone();
+        Button::new(id)
+            .ghost()
+            .icon(Icon::new(icon))
+            .tooltip(t(tip))
+            .disabled(!app.can_undo(redo))
+            .on_click(move |_, _, cx| state.update(cx, |state, cx| state.undo(redo, cx)))
+    };
     h_flex()
         .h(px(40.))
-        .px(px(8.))
-        .gap(px(8.))
         .flex_shrink_0()
-        .bg(theme.tab_bar)
+        .px(px(8.))
+        .gap(px(4.))
+        .bg(theme.background)
         .border_b_1()
         .border_color(theme.border)
-        .children(button)
-        .children(export)
-        .children(host)
-        .children(publish)
+        .child(project_button(state, cx))
+        .child(separator(cx))
+        .child(undo(false, "undo", IconName::Undo2, "toolbar-undo"))
+        .child(undo(true, "redo", IconName::Redo2, "toolbar-redo"))
+        .child(
+            div()
+                .ml(px(4.))
+                .text_size(SMALL)
+                .text_color(save_color)
+                .child(save),
+        )
+        .child(div().flex_1())
+        .child(bot_state(app, cx))
+        .child(run_button(state, &app.run))
+        .child(hosting_button(state))
+        .child(separator(cx))
+        .child(
+            Button::new("toolbar-market")
+                .ghost()
+                .icon(Icon::new(IconName::Store))
+                .tooltip(t("market"))
+                .on_click(cx.listener(|this, _, window, cx| this.open_market(window, cx))),
+        )
+        .child(
+            Button::new("toolbar-settings")
+                .ghost()
+                .icon(Icon::new(IconName::Settings))
+                .tooltip(t("settings"))
+                .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
+        )
+}
+
+/// The project's name, which opens its menu.
+fn project_button(
+    state: &Entity<AppState>,
+    cx: &Context<'_, Workspace>,
+) -> impl IntoElement + use<> {
+    let app = state.read(cx);
+    let (this, root) = (cx.entity().downgrade(), app.project.root.clone());
+    let stopped = matches!(app.run, Run::Stopped);
+    Button::new("project")
+        .ghost()
+        .large()
+        .icon(Icon::new(IconName::Bot))
+        .label(app.project.manifest.bot.name.clone())
+        .font_weight(FontWeight::SEMIBOLD)
+        .max_w(px(260.))
+        .dropdown_caret(true)
+        .dropdown_menu(move |menu, _, cx| project_menu(&this, &root, stopped, menu, cx))
+}
+
+/// The bot's state as a dot and a word, and whether it is hosted or published. In a
+/// narrow window these are cut short before the buttons are.
+fn bot_state(app: &AppState, cx: &App) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    let (dot, text) = match &app.run {
+        Run::Stopped => (theme.muted_foreground, t("status-stopped")),
+        Run::Busy(text) => (theme.primary, text.clone()),
+        Run::Running(_) => (theme.success, t("status-running")),
+    };
+    h_flex()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .mr(px(8.))
+        .gap(px(12.))
+        .text_size(SMALL)
+        .text_color(theme.muted_foreground)
         .child(
             h_flex()
-                .ml(px(8.))
-                .gap(px(16.))
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(label)
-                .children(hosted.label())
-                .children(published.label()),
+                .gap(px(6.))
+                .child(div().size(px(8.)).flex_shrink_0().rounded_full().bg(dot))
+                .child(text),
         )
+        .children(app.hosted.label())
+        .children(app.published.label())
+}
+
+/// Run, or Stop while the bot runs (D-071).
+fn run_button(state: &Entity<AppState>, run: &Run) -> Button {
+    let state = state.clone();
+    match run {
+        Run::Stopped => Button::new("run")
+            .primary()
+            .large()
+            .icon(Icon::new(IconName::Play))
+            .label(t("run"))
+            .on_click(move |_, window, cx| crate::run::start(state.clone(), window, cx)),
+        // Checking, building, starting or stopping: nothing to press until it ends.
+        Run::Busy(_) => Button::new("run")
+            .primary()
+            .large()
+            .loading(true)
+            .disabled(true)
+            .label(t("run")),
+        Run::Running(_) => Button::new("stop")
+            .danger()
+            .large()
+            .icon(Icon::new(IconName::Square))
+            .label(t("stop"))
+            .on_click(move |_, _, cx| crate::run::stop(&state, cx)),
+    }
+}
+
+/// The button of the Hosting menu (D-224).
+fn hosting_button(state: &Entity<AppState>) -> impl IntoElement + use<> {
+    let state = state.clone();
+    Button::new("hosting")
+        .outline()
+        .large()
+        .icon(Icon::new(IconName::Server))
+        .label(t("hosting"))
+        .dropdown_caret(true)
+        .dropdown_menu(move |menu, _, cx| hosting_menu(&state, menu, cx))
+        .anchor(Anchor::TopRight)
+}
+
+/// A button of the status bar, nearly as tall as the bar.
+fn status_item(id: &'static str, icon: Icon, text: String, color: Hsla) -> Button {
+    Button::new(id)
+        .ghost()
+        .xsmall()
+        .h(px(22.))
+        .px(px(6.))
+        .child(
+            h_flex()
+                .gap(px(5.))
+                .text_size(SMALL)
+                .text_color(color)
+                .child(icon)
+                .child(text),
+        )
+}
+
+/// A thin line between groups of the toolbar.
+fn separator(cx: &App) -> impl IntoElement + use<> {
+    div().w(px(1.)).h(px(20.)).mx(px(4.)).bg(cx.theme().border)
+}
+
+/// The project's menu (D-224): open another project, or close this one. Each waits while
+/// the bot runs or builds, since that belongs to this project.
+fn project_menu(
+    this: &WeakEntity<Workspace>,
+    root: &Path,
+    stopped: bool,
+    menu: PopupMenu,
+    cx: &App,
+) -> PopupMenu {
+    let open = this.clone();
+    let mut menu = menu.item(
+        PopupMenuItem::new(t("open-project"))
+            .disabled(!stopped)
+            .on_click(move |_, window, cx| {
+                let _ = open.update(cx, |_, cx| Workspace::pick_folder(window, cx));
+            }),
+    );
+    let recent: Vec<PathBuf> = crate::settings::get(cx)
+        .recent
+        .iter()
+        .map(PathBuf::from)
+        .filter(|folder| folder != root && folder.is_dir())
+        .collect();
+    if !recent.is_empty() {
+        menu = menu.separator().label(t("welcome-recent"));
+    }
+    let (home, muted) = (crate::settings::home(), cx.theme().muted_foreground);
+    for folder in recent {
+        let name = folder.file_name().map_or_else(
+            || folder.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let path = folder.strip_prefix(&home).map_or_else(
+            |_| folder.display().to_string(),
+            |inside| format!("~/{}", inside.display()),
+        );
+        let this = this.clone();
+        let item = PopupMenuItem::element(move |_, _| {
+            h_flex()
+                .gap(px(12.))
+                .child(name.clone())
+                .child(div().text_size(SMALL).text_color(muted).child(path.clone()))
+        })
+        .disabled(!stopped)
+        .on_click(move |_, window, cx| {
+            let _ = this.update(cx, |this, cx| this.open_project(&folder, window, cx));
+        });
+        menu = menu.item(item);
+    }
+    let close = this.clone();
+    menu.separator().item(
+        PopupMenuItem::new(t("close-project"))
+            .disabled(!stopped)
+            .on_click(move |_, _, cx| {
+                let _ = close.update(cx, Workspace::close_project);
+            }),
+    )
+}
+
+/// What the Hosting menu offers (D-224).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hosting {
+    Export,
+    Host,
+    Publish,
+}
+
+/// Export always, hosting on this PC while the bot is not hosted, and Cloud while signed
+/// in and not published, as the toolbar offered them before (D-217).
+fn hosting_actions(app: &AppState) -> Vec<Hosting> {
+    let mut actions = vec![Hosting::Export];
+    if crate::host::AVAILABLE && app.hosted.state == Some(rustbot_runner::service::State::Missing) {
+        actions.push(Hosting::Host);
+    }
+    if app.published.signed_in() && app.published.bot.is_none() {
+        actions.push(Hosting::Publish);
+    }
+    actions
+}
+
+/// The Hosting menu, and the bot settings that hold the rest. Each action builds the bot,
+/// so it waits while the bot runs or builds (D-137).
+fn hosting_menu(state: &Entity<AppState>, mut menu: PopupMenu, cx: &App) -> PopupMenu {
+    let app = state.read(cx);
+    let stopped = matches!(app.run, Run::Stopped);
+    for action in hosting_actions(app) {
+        let key = match action {
+            Hosting::Export => "hosting-export",
+            Hosting::Host => "hosting-host",
+            Hosting::Publish => "hosting-publish",
+        };
+        let state = state.clone();
+        let item = PopupMenuItem::new(t(key))
+            .disabled(!stopped)
+            .on_click(move |_, window, cx| match action {
+                Hosting::Export => crate::export::start(state.clone(), window, cx),
+                Hosting::Host => crate::host::host(state.clone(), window, cx),
+                Hosting::Publish => crate::publish::publish(state.clone(), window, cx),
+            });
+        menu = menu.item(item);
+    }
+    let state = state.clone();
+    menu.separator().item(
+        PopupMenuItem::new(t("bot-settings")).on_click(move |_, _, cx| {
+            state.update(cx, |state, cx| {
+                state.selected_node = None;
+                state.bot_selected = true;
+                cx.notify();
+            });
+        }),
+    )
 }
 
 #[cfg(test)]
@@ -921,7 +1135,7 @@ mod tests {
 
     /// Settings open over the welcome screen, and as a tab once a project is open (D-130).
     #[gpui_kit::test]
-    fn settings_open_from_the_welcome_screen_and_the_status_bar(cx: &mut gpui_kit::TestAppContext) {
+    fn settings_open_from_the_welcome_screen_and_the_toolbar(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::test::TestWindowExt as _;
         let dir = tempfile::tempdir().unwrap();
         cx.update(|cx| {
@@ -952,7 +1166,7 @@ mod tests {
         });
         cx.update(|window, cx| {
             window.render_frame(cx);
-            window.click("status-settings", cx);
+            window.click("toolbar-settings", cx);
             window.render_frame(cx);
         });
         cx.read(|cx| assert!(workspace.read(cx).open.is_some()));
@@ -1068,6 +1282,14 @@ mod tests {
             })
         };
         assert!(!shown("cloud-sign-in", cx));
+        // The Hosting menu offers publishing (D-224).
+        let offers_publishing = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.read(|cx| {
+                let (state, _) = workspace.read(cx).open.as_ref().unwrap();
+                super::hosting_actions(state.read(cx)).contains(&super::Hosting::Publish)
+            })
+        };
+        assert!(!offers_publishing(cx));
 
         let mut signed_out = Published::default();
         signed_out.address = Some("https://cloud.example.com".to_owned());
@@ -1079,7 +1301,7 @@ mod tests {
             cx,
         );
         assert!(shown("cloud-publish", cx));
-        assert!(shown("publish", cx));
+        assert!(offers_publishing(cx));
         assert!(!shown("cloud-sign-in", cx));
 
         let mut published = Published::signed_in_for_test("https://cloud.example.com", "Alice");
@@ -1100,7 +1322,7 @@ mod tests {
         for id in ["cloud-update", "cloud-switch", "cloud-delete"] {
             assert!(shown(id, cx), "{id}");
         }
-        assert!(!shown("publish", cx));
+        assert!(!offers_publishing(cx));
         cx.update(|window, cx| {
             window.render_frame(cx);
             assert!(window.try_find(("cloud-restore", 1usize)).is_some());

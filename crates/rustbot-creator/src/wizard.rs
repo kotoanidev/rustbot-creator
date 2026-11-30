@@ -12,6 +12,7 @@ use gpui_kit::{
 use crate::i18n::{t, t_with};
 use crate::install::{self, Progress};
 use crate::panels::SettingsPanel;
+use crate::ui::SMALL;
 
 /// The wizard is over.
 pub(crate) struct Done {
@@ -168,7 +169,7 @@ impl Wizard {
             Setup::Installing { step, lines } => {
                 body = body.child(step.clone()).child(
                     v_flex()
-                        .text_xs()
+                        .text_size(SMALL)
                         .text_color(theme.muted_foreground)
                         .children(lines.iter().cloned()),
                 );

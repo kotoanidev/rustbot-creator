@@ -12,6 +12,7 @@ use gpui_kit::{
 
 use crate::i18n::{t, t_with};
 use crate::state::AppState;
+use crate::ui::SMALL;
 
 pub(crate) struct GitHubSection {
     state: Entity<AppState>,
@@ -54,7 +55,7 @@ impl GitHubSection {
 /// A muted line of text.
 fn hint(text: String, cx: &Context<'_, GitHubSection>) -> gpui_kit::Div {
     div()
-        .text_xs()
+        .text_size(SMALL)
         .text_color(cx.theme().muted_foreground)
         .child(text)
 }
@@ -127,7 +128,11 @@ impl GitHubSection {
             .child(
                 h_flex()
                     .gap(px(8.))
-                    .child(div().text_xs().child(link.repository.full_name.clone()))
+                    .child(
+                        div()
+                            .text_size(SMALL)
+                            .child(link.repository.full_name.clone()),
+                    )
                     .child(
                         Button::new("github-open")
                             .ghost()
@@ -174,7 +179,7 @@ impl GitHubSection {
         let part = v_flex()
             .gap(px(6.))
             .pt(px(4.))
-            .child(div().text_xs().child(t("cloudflare-section")));
+            .child(div().text_size(SMALL).child(t("cloudflare-section")));
         if !link.cloudflare {
             return part
                 .child(hint(t("cloudflare-about"), cx))
@@ -280,7 +285,7 @@ impl Render for GitHubSection {
         let section = v_flex()
             .gap(px(6.))
             .pt(px(8.))
-            .child(div().text_sm().child(t("github-section")));
+            .child(div().text_size(SMALL).child(t("github-section")));
         let github = &self.state.read(cx).github;
         if !github.connected() {
             return self.connecting(section, cx);

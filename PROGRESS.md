@@ -657,8 +657,18 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     as [gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267), and the
     sources of gpui-kit 0.12.0 still have it. A workaround with an emoji font built into
     the app waits for the owner's answer on its size and licence.
-  - **Next:** the shell (toolbar, panel headers, status bar), then the rest of phase 18
-    in `ROADMAP.md` in order, rendering the screens with `shots` after each step.
+  - **Step 2 is ✅ done, the shell (C-059):**
+    - the toolbar has the project's menu (open, recent, close), undo and redo, the save
+      state, the bot's state, Run or Stop, the Hosting menu, the marketplace and
+      Settings;
+    - the status bar has the problems, Logs and the Rust version;
+    - the tree and Properties draw their own headers, a closed bottom panel takes no
+      space, and tabs that close show ×;
+    - text is 13 px, with 12 px secondary text and 11 px labels (`ui.rs`);
+    - the search field joins the toolbar with Ctrl+K (step 8).
+  - **Next:** the project tree (step 3: icons, sections that fold, counts, 26 px rows,
+    no overlapping rows), then the rest of phase 18 in `ROADMAP.md` in order, rendering
+    the screens with `shots` after each step.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use crate::i18n::{t, t_with};
 use crate::market::{Folders, Item, Kind, Status};
+use crate::ui::SMALL;
 
 /// Where the panel gets files: the network, or a stand-in in tests.
 type Source = Arc<crate::market::Fetch>;
@@ -278,13 +279,16 @@ impl MarketPanel {
                         })),
                 );
             } else {
-                actions = actions.child(div().text_sm().text_color(theme.muted_foreground).child(
-                    t(if status == Status::Theirs {
-                        "market-theirs"
-                    } else {
-                        "market-installed"
-                    }),
-                ));
+                actions = actions.child(
+                    div()
+                        .text_size(SMALL)
+                        .text_color(theme.muted_foreground)
+                        .child(t(if status == Status::Theirs {
+                            "market-theirs"
+                        } else {
+                            "market-installed"
+                        })),
+                );
             }
             if matches!(status, Status::Installed | Status::Update) {
                 let item = item.clone();
@@ -317,21 +321,21 @@ impl MarketPanel {
                             )
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_size(SMALL)
                                     .text_color(theme.muted_foreground)
                                     .child(kind),
                             ),
                     )
                     .child(
                         div()
-                            .text_sm()
+                            .text_size(SMALL)
                             .text_color(theme.muted_foreground)
                             .child(t_with(
                                 "market-by",
                                 &[("version", &item.version), ("author", &item.author)],
                             )),
                     )
-                    .child(div().text_sm().child(item.about().to_owned())),
+                    .child(div().text_size(SMALL).child(item.about().to_owned())),
             )
             .child(actions)
     }
@@ -390,7 +394,7 @@ impl Render for MarketPanel {
         let theme = cx.theme();
         let hint = |text: String| {
             div()
-                .text_sm()
+                .text_size(SMALL)
                 .text_color(theme.muted_foreground)
                 .child(text)
         };

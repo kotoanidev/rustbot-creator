@@ -27,6 +27,7 @@ mod shots;
 mod state;
 mod templates;
 mod trust;
+mod ui;
 mod wizard;
 mod workspace;
 
@@ -44,8 +45,8 @@ fn main() -> std::process::ExitCode {
     }
     measure::start();
     let path = std::env::args_os().nth(1).map(std::path::PathBuf::from);
-    // Without the assets no component icon is drawn: chevrons, check marks, close buttons.
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    // Without the assets no icon is drawn: chevrons, check marks, close buttons.
+    let app = gpui_kit::application().with_assets(ui::Assets);
     app.run(move |cx| {
         gpui_kit::init(cx);
         // Without a home folder the defaults are used, and changes are not kept: nothing

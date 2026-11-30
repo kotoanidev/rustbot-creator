@@ -27,6 +27,7 @@ use rustbot_core::{Graph, GraphFile, NodeId, PinRef, Registry};
 use crate::canvas::{self, Hit};
 use crate::i18n::{t, t_or};
 use crate::state::AppState;
+use crate::ui::SMALL;
 
 pub(crate) struct Editor {
     focus: FocusHandle,
@@ -1258,7 +1259,7 @@ impl Editor {
             .children(empty.then(|| {
                 div()
                     .p(px(6.))
-                    .text_sm()
+                    .text_size(SMALL)
                     .text_color(theme.muted_foreground)
                     .child(t("picker-empty"))
             }))

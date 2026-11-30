@@ -17,6 +17,7 @@ use rustbot_core::{GraphKind, NodeId, Project};
 use crate::i18n::{t, t_with};
 use crate::panels::editor::node_name;
 use crate::state::AppState;
+use crate::ui::SMALL;
 
 pub(crate) struct ProjectTree {
     focus: FocusHandle,
@@ -28,7 +29,15 @@ pub(crate) struct ProjectTree {
     error: Option<String>,
 }
 
-super::dock_panel!(ProjectTree, "ProjectTree", "panel-project");
+super::dock_panel!(
+    ProjectTree,
+    "ProjectTree",
+    "panel-project",
+    // It draws its own header (D-222).
+    fn title_bar(&self, _: &gpui_kit::App) -> bool {
+        false
+    }
+);
 
 /// What a name typed in the tree is for.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -514,14 +523,16 @@ impl Render for ProjectTree {
                 .p(px(6.))
                 .gap(px(4.))
                 .child(Input::new(input).small())
-                .children(
-                    self.error
-                        .clone()
-                        .map(|error| div().text_xs().text_color(cx.theme().danger).child(error)),
-                )
+                .children(self.error.clone().map(|error| {
+                    div()
+                        .text_size(SMALL)
+                        .text_color(cx.theme().danger)
+                        .child(error)
+                }))
         });
         v_flex()
             .size_full()
+            .child(crate::ui::panel_header(&t("panel-project"), cx))
             .children(adding)
             .child(div().flex_1().min_h_0().child(tree))
     }

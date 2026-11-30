@@ -17,6 +17,7 @@ use gpui_kit::{
 use crate::discord::{self, Bot, Server};
 use crate::i18n::{t, t_with};
 use crate::state::AppState;
+use crate::ui::SMALL;
 
 /// The guide is closed.
 pub(crate) struct Close;
@@ -212,7 +213,7 @@ impl Guide {
             )
             .children(status.map(|(text, error)| {
                 div()
-                    .text_sm()
+                    .text_size(SMALL)
                     .text_color(if error {
                         theme.danger
                     } else {
@@ -322,7 +323,7 @@ impl Guide {
         )
         .child(
             div()
-                .text_sm()
+                .text_size(SMALL)
                 .text_color(theme.muted_foreground)
                 .child(t("guide-server-hint")),
         )

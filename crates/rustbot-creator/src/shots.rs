@@ -78,7 +78,7 @@ impl Shots {
         let platform = gpui_kit::platform::current_platform(true);
         let mut cx = HeadlessAppContext::with_platform(
             platform.text_system(),
-            Arc::new(gpui_kit::assets::Assets),
+            Arc::new(crate::ui::Assets),
             gpui_kit::platform::current_headless_renderer,
         );
         cx.allow_parking();
@@ -501,7 +501,7 @@ fn tab_screens(shots: &mut Shots) {
     if shots.wants("settings") {
         let root = shots.project("moderation");
         let shot = shots.open(DARK, Some(root));
-        shots.click(&shot, "status-settings");
+        shots.click(&shot, "toolbar-settings");
         shots.save(&shot, "settings");
     }
     if shots.wants("code") {

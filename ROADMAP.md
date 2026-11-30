@@ -199,7 +199,7 @@ layer, before the scope widens.
 - [x] Every screen rendered to PNG without a window (C-057); component icons drawn
 - [x] Mock-ups, and the owner's choice: look A, 13 px, four new functions (D-222–D-225)
 - [x] Themes: the app's own dark and light themes by default, 13 px (C-058)
-- [ ] Shell: the toolbar with the project, undo and redo, and the Hosting menu; panel
+- [x] Shell: the toolbar with the project, undo and redo, and the Hosting menu; panel
       headers; the status bar
 - [ ] Project tree: icons, sections that fold, counts, no overlapping rows
 - [ ] Canvas: nodes that show their content, pins, wires, the zoom control

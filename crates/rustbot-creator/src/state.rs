@@ -119,6 +119,8 @@ pub(crate) struct AppState {
     redo: Vec<(usize, GraphFile)>,
     /// Graphs changed since they were last saved.
     unsaved: BTreeSet<usize>,
+    /// The last save left a graph unsaved, and nothing has changed since.
+    save_failed: bool,
     save: Option<Task<()>>,
     /// The code made last, for [`Self::generated`].
     generated: std::cell::RefCell<Option<Generated>>,
@@ -130,6 +132,16 @@ struct Generated {
     manifest: rustbot_core::Manifest,
     plugins: std::sync::Arc<crate::plugins::Plugins>,
     output: Option<std::sync::Arc<rustbot_codegen::Output>>,
+}
+
+/// Whether the graphs are on disk (D-224).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Save {
+    Saved,
+    /// Changed, and saved after a short pause.
+    Pending,
+    /// The last save failed: the logs say why, and the next change tries again.
+    Failed,
 }
 
 /// The bot settings ask for the Developer Portal guide (D-133).
@@ -191,6 +203,7 @@ impl AppState {
             undo: Vec::new(),
             redo: Vec::new(),
             unsaved: BTreeSet::new(),
+            save_failed: false,
             save: None,
             generated: std::cell::RefCell::default(),
         }
@@ -308,6 +321,20 @@ impl AppState {
         self.changed(ix, cx);
     }
 
+    /// Whether there is a change to take back, or with `redo`, one to redo.
+    pub(crate) fn can_undo(&self, redo: bool) -> bool {
+        !if redo { &self.redo } else { &self.undo }.is_empty()
+    }
+
+    /// Whether the graphs are on disk, for the toolbar (D-224).
+    pub(crate) fn save_state(&self) -> Save {
+        match (self.unsaved.is_empty(), self.save_failed) {
+            (true, _) => Save::Saved,
+            (false, false) => Save::Pending,
+            (false, true) => Save::Failed,
+        }
+    }
+
     /// Takes back the last undoable change, or redoes the last undone one.
     pub(crate) fn undo(&mut self, redo: bool, cx: &mut Context<'_, Self>) {
         let (from, to) = if redo {
@@ -333,6 +360,7 @@ impl AppState {
 
     fn changed(&mut self, ix: usize, cx: &mut Context<'_, Self>) {
         self.unsaved.insert(ix);
+        self.save_failed = false;
         self.save = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_DELAY).await;
             let _ = this.update(cx, |this, cx| {
@@ -533,6 +561,7 @@ impl AppState {
                 self.unsaved.insert(ix);
             }
         }
+        self.save_failed = !self.unsaved.is_empty();
         crate::lsp::sync(self);
     }
 }

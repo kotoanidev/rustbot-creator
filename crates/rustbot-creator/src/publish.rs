@@ -69,7 +69,7 @@ impl Published {
             "build_failed" => "cloud-state-build-failed",
             _ => "cloud-state-stopped",
         };
-        let label = format!("☁ {}", t(key));
+        let label = t(key);
         Some(if self.out_of_date {
             format!("{label} · {}", t("host-out-of-date"))
         } else {
@@ -689,7 +689,7 @@ mod tests {
             ..Published::default()
         };
         let label = running.label().unwrap();
-        assert!(label.starts_with("☁ "));
+        assert!(label.starts_with(&t("cloud-state-running")));
         assert!(label.contains(&t("cloud-state-running")));
         assert!(label.contains(&t("host-out-of-date")));
         assert!(running.running());

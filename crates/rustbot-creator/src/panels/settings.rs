@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use crate::i18n::{t, t_with};
 use crate::settings::{self, FONT_SIZES};
+use crate::ui::SMALL;
 
 type Choice = Entity<SelectState<Vec<SharedString>>>;
 
@@ -204,7 +205,7 @@ impl SettingsPanel {
         let theme = cx.theme();
         let hint = |text: String| {
             div()
-                .text_sm()
+                .text_size(SMALL)
                 .text_color(theme.muted_foreground)
                 .child(text)
         };
@@ -411,7 +412,7 @@ impl Render for SettingsPanel {
         };
         let hint = |text: String| {
             div()
-                .text_sm()
+                .text_size(SMALL)
                 .text_color(theme.muted_foreground)
                 .child(text)
         };

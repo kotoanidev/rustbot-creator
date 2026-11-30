@@ -12,6 +12,7 @@ use gpui_kit::{
 
 use crate::i18n::t;
 use crate::state::{AppState, Level, Line, Source};
+use crate::ui::SMALL;
 
 pub(crate) struct Logs {
     focus: FocusHandle,
@@ -80,7 +81,7 @@ impl Render for Logs {
             .overflow_y_scroll()
             .p(px(8.))
             .font_family("monospace")
-            .text_xs()
+            .text_size(SMALL)
             .children(
                 logs.iter()
                     .enumerate()
@@ -151,13 +152,14 @@ mod tests {
             Root::new(logs, window, cx)
         });
         draw(cx);
-        // From the first character of line 1 to past the end of line 2.
+        // From the first character of line 1 to past the end of line 2, which spans
+        // y = 32–56 at the 16 px of the tests.
         cx.simulate_mouse_down(
             point(px(9.), px(12.)),
             MouseButton::Left,
             Modifiers::default(),
         );
-        let end = point(px(400.), px(30.));
+        let end = point(px(400.), px(45.));
         cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::default());
         cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
         draw(cx);

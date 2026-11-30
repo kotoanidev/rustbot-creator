@@ -2745,6 +2745,33 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-059 — The toolbar, the status bar and the type scale (D-223, D-224)
+- **Date:** 2026-11-30
+- **Choice:**
+  - **Type scale:** text is 13 px, secondary text 12 px and labels 11 px, all in rems
+    so that they follow the font size setting (`ui.rs`). gpui-kit's own small sizes are
+    made for 16 px: at 13 px, its `text_xs` is 9.75 px.
+  - **Toolbar, left to right:**
+    - the project's name opens a menu with "Open project…", the recent projects and
+      "Close project". These wait while the bot runs or builds;
+    - undo and redo, then "Saved", "Saving…" or "Not saved, see Logs";
+    - the bot's state as a dot and a word, with hosting and Cloud after it. In a narrow
+      window these are cut short first;
+    - Run, or Stop while the bot runs. While it builds, Run shows a spinner;
+    - "Hosting ▾" holds what the toolbar offered before, under the same conditions:
+      export always, hosting on this PC while the bot is not hosted, and Cloud while
+      signed in and not published. "Bot settings" comes last;
+    - the marketplace and Settings, as icons with tooltips.
+  - **Status bar:** the problems with a check or a warning icon, then Logs and the Rust
+    version. The language moved out, since the setting is in Settings.
+  - **Panels:** the tree and Properties draw a header with their name in capitals,
+    instead of the dock's title bar and its empty "···" menu. A closed bottom panel takes
+    no space, since the status bar opens it. Tabs that close (code, Settings,
+    Marketplace) show ×.
+  - **Icons:** Cloud, Server, Store and Terminal are added from gpui-kit's Lucide set
+    with its `icon_assets!`, so nothing new is added to the dependencies. The hosting and
+    Cloud labels lose their ⌂ and ☁ signs, since their text names the state.
+
 ### C-058 — The app's own themes (D-222)
 - **Date:** 2026-11-30
 - **Choice:**

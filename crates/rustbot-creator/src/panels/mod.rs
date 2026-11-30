@@ -105,7 +105,7 @@ fn placeholder(text: String, cx: &gpui_kit::App) -> gpui_kit::Div {
     use gpui_kit::{ParentElement as _, Styled as _, px};
     gpui_kit::div()
         .p(px(12.))
-        .text_sm()
+        .text_size(crate::ui::SMALL)
         .text_color(cx.theme().muted_foreground)
         .child(text)
 }

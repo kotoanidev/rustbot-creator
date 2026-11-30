@@ -22,6 +22,7 @@ use rustbot_core::{GraphFile, MemoryScope, MemoryType, NodeId, Registry};
 
 use crate::i18n::{t, t_or, t_with};
 use crate::state::AppState;
+use crate::ui::SMALL;
 
 pub(crate) struct Properties {
     focus: FocusHandle,
@@ -77,7 +78,15 @@ struct MemoryForm {
 /// The memory types, in the order the form lists them.
 const MEMORY_TYPES: [MemoryType; 2] = [MemoryType::Number, MemoryType::Text];
 
-super::dock_panel!(Properties, "Properties", "panel-properties");
+super::dock_panel!(
+    Properties,
+    "Properties",
+    "panel-properties",
+    // It draws its own header (D-222).
+    fn title_bar(&self, _: &gpui_kit::App) -> bool {
+        false
+    }
+);
 
 struct Field {
     prop: String,
@@ -429,14 +438,14 @@ impl Properties {
                 .child(Input::new(&new.input).small())
                 .child(
                     div()
-                        .text_xs()
+                        .text_size(SMALL)
                         .text_color(theme.muted_foreground)
                         .child(t("memory-new-hint")),
                 )
                 .children(
                     new.error
                         .clone()
-                        .map(|error| div().text_xs().text_color(theme.danger).child(error)),
+                        .map(|error| div().text_size(SMALL).text_color(theme.danger).child(error)),
                 )
         });
         v_flex()
@@ -468,7 +477,7 @@ impl Properties {
         let theme = cx.theme();
         let note = |text: String, error: bool| {
             div()
-                .text_xs()
+                .text_size(SMALL)
                 .text_color(if error {
                     theme.danger
                 } else {
@@ -660,7 +669,7 @@ impl Properties {
             .child(self.render_text_field(ix, node_id, variables, this))
             .child(
                 div()
-                    .text_xs()
+                    .text_size(SMALL)
                     .text_color(cx.theme().muted_foreground)
                     .child(t(hint)),
             )
@@ -819,7 +828,7 @@ impl Properties {
         let theme = cx.theme();
         let hint = |id: &str| {
             div()
-                .text_xs()
+                .text_size(SMALL)
                 .text_color(theme.muted_foreground)
                 .child(t(id))
         };
@@ -970,7 +979,7 @@ impl Properties {
             )
             .child(
                 div()
-                    .text_xs()
+                    .text_size(SMALL)
                     .text_color(theme.muted_foreground)
                     .child(t("form-fields-hint")),
             )
@@ -2004,7 +2013,7 @@ impl Properties {
         let theme = cx.theme();
         let status = |(text, error): (String, bool)| {
             div()
-                .text_xs()
+                .text_size(SMALL)
                 .text_color(if error {
                     theme.danger
                 } else {
@@ -2014,7 +2023,7 @@ impl Properties {
         };
         v_flex()
             .gap(px(6.))
-            .child(div().text_sm().child(t("bot-settings")))
+            .child(div().text_size(SMALL).child(t("bot-settings")))
             .child(
                 Button::new("connect-discord")
                     .label(t("guide-open"))
@@ -2056,12 +2065,12 @@ fn hosting_section(hosted: &crate::host::Hosted, cx: &Context<'_, Properties>) -
     let section = v_flex()
         .gap(px(6.))
         .pt(px(8.))
-        .child(div().text_sm().child(t("host-section")));
+        .child(div().text_size(SMALL).child(t("host-section")));
     let Some(text) = hosted.label() else {
         return section
             .child(
                 div()
-                    .text_xs()
+                    .text_size(SMALL)
                     .text_color(theme.muted_foreground)
                     .child(t("host-none")),
             )
@@ -2116,14 +2125,14 @@ fn cloud_section(
     let theme = cx.theme();
     let hint = |text: String| {
         div()
-            .text_xs()
+            .text_size(SMALL)
             .text_color(theme.muted_foreground)
             .child(text)
     };
     let section = v_flex()
         .gap(px(6.))
         .pt(px(8.))
-        .child(div().text_sm().child(t("cloud-section")));
+        .child(div().text_size(SMALL).child(t("cloud-section")));
     if !published.signed_in() {
         return cloud_sign_in(section, published, cx);
     }
@@ -2201,7 +2210,7 @@ fn cloud_section(
                         })),
                 ),
         )
-        .child(div().text_xs().pt(px(4.)).child(t("cloud-backups")))
+        .child(div().text_size(SMALL).pt(px(4.)).child(t("cloud-backups")))
         .children(no_backups)
         .children(backups)
 }
@@ -2220,7 +2229,7 @@ fn cloud_sign_in(
     section
         .child(
             div()
-                .text_xs()
+                .text_size(SMALL)
                 .text_color(cx.theme().muted_foreground)
                 .child(t("cloud-about")),
         )
@@ -2247,7 +2256,7 @@ fn cloud_backups(
             let (restore, download) = (backup.id.clone(), backup.id.clone());
             h_flex()
                 .gap(px(8.))
-                .child(div().text_xs().flex_1().child(format!(
+                .child(div().text_size(SMALL).flex_1().child(format!(
                     "{} · {} KB",
                     backup_time(&backup.time),
                     backup.size.div_ceil(1024)
@@ -2330,7 +2339,7 @@ fn token_status(found: Result<bool, rustbot_secrets::Error>) -> (String, bool) {
 }
 
 fn label(text: String) -> impl IntoElement {
-    div().pt(px(6.)).text_xs().child(text)
+    div().pt(px(6.)).text_size(SMALL).child(text)
 }
 
 /// A field's text; anything that is not a string shows as JSON.
@@ -2562,7 +2571,7 @@ impl Render for Properties {
                 .map(|(_, note)| {
                     v_flex()
                         .gap(px(2.))
-                        .text_xs()
+                        .text_size(SMALL)
                         .text_color(cx.theme().muted_foreground)
                         .child(t(note))
                         .child(
@@ -2574,7 +2583,7 @@ impl Render for Properties {
                 .collect();
                 v_flex()
                     .gap(px(6.))
-                    .child(div().text_sm().child(super::editor::node_name(kind)))
+                    .child(div().text_size(SMALL).child(super::editor::node_name(kind)))
                     .children(self.rows(file, node, &node_id, &variables, &this, cx))
                     .children(notes)
                     .into_any_element()
@@ -2587,7 +2596,10 @@ impl Render for Properties {
                 None => super::placeholder(t("properties-empty"), cx).into_any_element(),
             },
         };
-        div().size_full().p(px(12.)).child(body)
+        v_flex()
+            .size_full()
+            .child(crate::ui::panel_header(&t("panel-properties"), cx))
+            .child(div().flex_1().min_h_0().px(px(12.)).pb(px(12.)).child(body))
     }
 }
 

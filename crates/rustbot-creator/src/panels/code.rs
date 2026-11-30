@@ -15,6 +15,7 @@ use gpui_kit::{
 
 use crate::i18n::{t, t_with};
 use crate::state::{AppState, CodeHelp, SaveCode};
+use crate::ui::SMALL;
 
 /// How long typing pauses before the file is saved.
 const SAVE_DELAY: Duration = Duration::from_millis(400);
@@ -338,7 +339,7 @@ impl Render for CodePanel {
                 div()
                     .px(px(8.))
                     .py(px(4.))
-                    .text_xs()
+                    .text_size(SMALL)
                     .text_color(theme.muted_foreground)
                     .child(t("code-read-only")),
             )
@@ -348,7 +349,7 @@ impl Render for CodePanel {
                     .px(px(8.))
                     .py(px(4.))
                     .gap(px(8.))
-                    .text_xs()
+                    .text_size(SMALL)
                     .text_color(theme.danger)
                     .child(message)
                     .children(self.stopped.then(|| {
