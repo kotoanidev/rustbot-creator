@@ -19,7 +19,12 @@ pub(crate) struct Settings {
     pub(crate) font_size: u16,
     /// Whether the first-run wizard was finished or skipped (D-128).
     pub(crate) first_run_done: bool,
+    /// The project folders opened last, newest first, at most [`RECENT`] (D-217).
+    pub(crate) recent: Vec<String>,
 }
+
+/// How many recent projects are kept.
+const RECENT: usize = 8;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -33,6 +38,7 @@ static DEFAULT: Settings = Settings {
     theme: String::new(),
     font_size: 16,
     first_run_done: false,
+    recent: Vec::new(),
 };
 
 /// The text sizes Settings offer.
@@ -112,6 +118,23 @@ pub(crate) fn change(cx: &mut App, edit: impl FnOnce(&mut Settings)) {
     apply(None, cx);
 }
 
+/// Puts project folder `root` first among the recent projects (D-217). A path that is
+/// not UTF-8 cannot be kept in the file, and is left out.
+pub(crate) fn remember(root: &Path, cx: &mut App) {
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
+    let Some(root) = root.to_str() else {
+        return;
+    };
+    if !cx.has_global::<Store>() || get(cx).recent.first().is_some_and(|first| first == root) {
+        return;
+    }
+    change(cx, |settings| {
+        settings.recent.retain(|other| other != root);
+        settings.recent.insert(0, root.to_owned());
+        settings.recent.truncate(RECENT);
+    });
+}
+
 /// Puts the settings into effect: the language, the theme and the font size. `window`
 /// tells the system's light or dark when the theme follows it.
 pub(crate) fn apply(window: Option<&mut Window>, cx: &mut App) {
@@ -161,6 +184,7 @@ mod tests {
             theme: "Default Dark".to_owned(),
             font_size: 14,
             first_run_done: true,
+            recent: vec!["/home/me/bots/moderation".to_owned()],
         };
         save(&path, &chosen).unwrap();
         assert_eq!(load(&path), chosen);
@@ -192,5 +216,37 @@ mod tests {
             );
         });
         assert_eq!(load(&path).font_size, 18);
+    }
+
+    /// The project opened last comes first, once, and only the last few are kept (D-217).
+    #[gpui_kit::test]
+    fn recent_projects_are_kept_newest_first(cx: &mut gpui_kit::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let folders: Vec<_> = (0..10)
+            .map(|ix| dir.path().join(format!("bot{ix}")))
+            .collect();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            super::init(Some(path.clone()), cx);
+            for folder in folders.iter().chain([&folders[3]]) {
+                std::fs::create_dir_all(folder).unwrap();
+                super::remember(folder, cx);
+            }
+        });
+        let name = |folder: &str| {
+            std::path::Path::new(folder)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        let recent: Vec<String> = load(&path).recent.iter().map(|f| name(f)).collect();
+        assert_eq!(
+            recent,
+            [
+                "bot3", "bot9", "bot8", "bot7", "bot6", "bot5", "bot4", "bot2"
+            ]
+        );
     }
 }

@@ -575,12 +575,13 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
 - **Phase 15 is done in code.** The owner's check: install each template from the
   Marketplace tab, fill in the IDs, and run it on a test server.
 
-### Phase 16 — UI ergonomics (D-214–D-217), in progress
+### Phase 16 — UI ergonomics (D-214–D-217) ✅
 - The owner found the UI unpleasant. The fix is ergonomics on the existing look, not a
   redesign (D-214).
 - Screenshots of the app's own window: `spectacle -a -b -n -o <file>` right after
   starting `target/debug/rustbot-creator <project>`, while its new window has focus.
-  Look at each before keeping it.
+  Look at each before keeping it. Start it with `XDG_CONFIG_HOME=<scratch folder>`, so
+  the test project does not land in the owner's recent projects.
 - **Step 1 is ✅ done:**
   - the tree on the left, the properties on the right at full height (D-216);
   - the bottom dock is 180 px, starts closed, and opens on an error, on Run, an export
@@ -605,9 +606,11 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   `AppState::bot_selected`, and Properties then shows the bot's settings while no node is
   selected. Selecting a node or a graph clears it. With nothing selected, Properties says
   where to look.
-- **Next, step 5:** recent projects on the welcome screen. They are kept in
-  `settings.toml`, which needs a new settings field (D-217). Each opens with one click,
-  and a missing folder is left out.
+- **Step 5 is ✅ done:**
+  - `recent` in `settings.toml` keeps the last 8 project folders, canonical and newest
+    first (`settings::remember`, called from `Workspace::show`);
+  - the welcome screen lists those that exist, each opening with a click.
+- **Next:** the owner tries the new layout. Then ask what comes next (D-043).
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

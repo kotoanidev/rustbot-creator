@@ -1,5 +1,6 @@
 ## Ekran powitalny.
 welcome-tagline = Twórz boty na Discorda na swoim komputerze: bez kodu albo z pełną kontrolą nad kodem.
+welcome-recent = Ostatnie projekty
 new-project = Nowy projekt…
 open-project = Otwórz projekt…
 pick-project-folder = Wybierz folder projektu bota

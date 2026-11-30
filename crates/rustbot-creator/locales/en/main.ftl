@@ -1,5 +1,6 @@
 ## The welcome screen.
 welcome-tagline = Build Discord bots on your desktop, with no coding or with full control over the code.
+welcome-recent = Recent projects
 new-project = New project…
 open-project = Open project…
 pick-project-folder = Choose a bot project folder

@@ -164,6 +164,7 @@ impl Workspace {
     }
 
     fn show(&mut self, project: Project, window: &mut Window, cx: &mut Context<'_, Self>) {
+        crate::settings::remember(&project.root, cx);
         let state = cx.new(|cx| AppState::new(project, cx));
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(
@@ -437,6 +438,53 @@ impl Workspace {
                     .clone()
                     .map(|error| div().text_color(theme.danger).child(error)),
             )
+            .children(Self::recent(cx))
+    }
+
+    /// The projects opened last, each opened with a click (D-217). A folder that is gone
+    /// is left out, though kept in the settings: it may be on a disk not plugged in.
+    fn recent(cx: &mut Context<'_, Self>) -> Option<impl IntoElement + use<>> {
+        let folders: Vec<PathBuf> = crate::settings::get(cx)
+            .recent
+            .iter()
+            .map(PathBuf::from)
+            .filter(|folder| folder.is_dir())
+            .collect();
+        if folders.is_empty() {
+            return None;
+        }
+        let muted = cx.theme().muted_foreground;
+        let rows = folders.into_iter().enumerate().map(|(ix, folder)| {
+            let name = folder.file_name().map_or_else(
+                || folder.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            let path = folder.display().to_string();
+            gpui_kit::component::list::ListItem::new(("recent", ix))
+                .child(
+                    h_flex()
+                        .gap(px(12.))
+                        .child(name)
+                        .child(div().text_xs().text_color(muted).truncate().child(path)),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_project(&folder, window, cx);
+                }))
+        });
+        Some(
+            v_flex()
+                .w(px(520.))
+                .mt(px(16.))
+                .gap(px(2.))
+                .child(
+                    div()
+                        .px(px(12.))
+                        .text_sm()
+                        .text_color(muted)
+                        .child(t("welcome-recent")),
+                )
+                .children(rows),
+        )
     }
 
     fn pick_folder(window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -846,6 +894,29 @@ mod tests {
             window.click("status-logs", cx);
         });
         assert!(!open(cx));
+    }
+
+    /// A project opened once is listed on the welcome screen and opens with a click
+    /// (D-217).
+    #[gpui_kit::test]
+    fn a_recent_project_opens_from_the_welcome_screen(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("bot");
+        super::new_project(&root).unwrap();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::settings::init(Some(dir.path().join("settings.toml")), cx);
+            crate::settings::change(cx, |settings| settings.first_run_done = true);
+            crate::settings::remember(&root, cx);
+        });
+        let (workspace, cx) =
+            cx.add_window_view(|window, cx| super::Workspace::new(None, window, cx));
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.click(("recent", 0usize), cx);
+        });
+        cx.read(|cx| assert!(workspace.read(cx).open.is_some()));
     }
 
     /// Settings open over the welcome screen, and as a tab once a project is open (D-130).
