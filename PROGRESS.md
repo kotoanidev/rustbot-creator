@@ -631,10 +631,17 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - Ctrl+=, Ctrl+− (by 25%) and Ctrl+0 zoom around the middle (`zoom_centre`);
   - the arrow keys move the selected nodes by a grid step (20), or the view by 60 px.
     Shift moves five times as far (`Editor::arrow`).
-- **Next, step 4:** a faint dot grid painted under the wires, moving with the view and
-  sparser when zoomed out. A dragged node and a node added from the list snap to `GRID`,
-  and Alt turns snapping off.
-- Then step 5 (animated zoom and fit, auto-scroll at the edge).
+- **Step 4 is ✅ done:**
+  - `paint_grid` paints faint dots every `GRID` (20) under the wires, at least 18 px
+    apart, which costs about 2 ms in a maximized window (docs/PERFORMANCE.md);
+  - a dragged node snaps to the grid, with the rest of the selection following it, and
+    Alt turns this off;
+  - nodes added from the list or pasted at the pointer land on the grid.
+- **Next, step 5:**
+  - animated zoom (wheel notches, buttons, shortcuts) and Fit, done in `render` with
+    `request_animation_frame`; pinch and touchpad stay immediate;
+  - while a node, a wire or a box is dragged near the canvas's edge, the canvas scrolls
+    by itself, from a timer task.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

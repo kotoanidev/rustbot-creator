@@ -374,7 +374,9 @@ impl Editor {
         let Some(corner) = fragment.corner() else {
             return;
         };
-        let offset = at.map_or([40., 40.], |at| [at[0] - corner[0], at[1] - corner[1]]);
+        let offset = at.map_or([40., 40.], |at| {
+            [snap(at[0]) - corner[0], snap(at[1]) - corner[1]]
+        });
         let mut added = Vec::new();
         self.state.update(cx, |state, cx| {
             state.edit(true, cx, |file, _| {
@@ -439,9 +441,20 @@ impl Editor {
         match &mut self.drag {
             Drag::None => return,
             Drag::Nodes {
-                start, from, moved, ..
+                start,
+                from,
+                grabbed,
+                moved,
+                ..
             } => {
-                let delta = [at[0] - start[0], at[1] - start[1]];
+                let mut delta = [at[0] - start[0], at[1] - start[1]];
+                // The grabbed node snaps to the grid, and the others keep their places
+                // around it; Alt turns snapping off (D-220).
+                if !event.modifiers.alt
+                    && let Some((_, [x, y])) = from.iter().find(|(id, _)| id == grabbed)
+                {
+                    delta = [snap(x + delta[0]) - x, snap(y + delta[1]) - y];
+                }
                 let (from, undoable) = (from.clone(), !*moved);
                 *moved = true;
                 self.state.update(cx, |state, cx| {
@@ -613,8 +626,8 @@ impl Editor {
                     _ => 0.,
                 };
                 let at = [
-                    picker.at[0] - left,
-                    picker.at[1] - canvas::HEADER - canvas::ROW / 2.,
+                    snap(picker.at[0] - left),
+                    snap(picker.at[1] - canvas::HEADER - canvas::ROW / 2.),
                 ];
                 let id = canvas::add_node(file, registry, kind, at);
                 if let Some((from, pin)) = &picker.wire {
@@ -890,9 +903,11 @@ impl Editor {
         });
         let view = self.view.clone();
         let (pan, zoom) = (self.pan, self.zoom);
+        let dot = cx.theme().muted_foreground.opacity(0.22);
         canvas(
             move |bounds, _, _| view.set(bounds),
             move |bounds, (), window, _| {
+                paint_grid(window, bounds, pan, zoom, dot);
                 // One path per colour: the GPU rasterizes each path on its own, so dozens of
                 // single-wire paths cost more than the rest of the frame.
                 let mut paths: Vec<(Hsla, PathBuilder)> = Vec::new();
@@ -1191,6 +1206,41 @@ impl Render for Editor {
     }
 }
 
+/// `value` on the grid.
+fn snap(value: f32) -> f32 {
+    (value / GRID).round() * GRID
+}
+
+/// The dot grid under the wires, moving with the view (D-220). Zoomed out, every second
+/// or fourth dot is left out, so dots stay at least `MIN_DOTS` apart.
+fn paint_grid(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    pan: Point<Pixels>,
+    zoom: f32,
+    color: Hsla,
+) {
+    // About 0.5 µs a dot (docs/PERFORMANCE.md): a maximized window has about 4000.
+    const MIN_DOTS: f32 = 18.;
+    let mut step = GRID * zoom;
+    while step < MIN_DOTS {
+        step *= 2.;
+    }
+    let first = |offset: Pixels| f32::from(offset).rem_euclid(step);
+    let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+    let dot = gpui_kit::size(px(2.), px(2.));
+    let mut y = first(pan.y);
+    while y < height {
+        let mut x = first(pan.x);
+        while x < width {
+            let at = bounds.origin + point(px(x - 1.), px(y - 1.));
+            window.paint_quad(gpui_kit::fill(Bounds::new(at, dot), color));
+            x += step;
+        }
+        y += step;
+    }
+}
+
 /// The smallest and largest zoom (D-215).
 const MIN_ZOOM: f32 = 0.3;
 const MAX_ZOOM: f32 = 2.;
@@ -1454,7 +1504,8 @@ mod tests {
         let at = |node: &str, cx: &mut VisualTestContext| {
             cx.read(|cx| state.read(cx).open_file().unwrap().layout.nodes[&id(node)])
         };
-        assert_eq!((at("n1", cx), at("n2", cx)), ([180., 170.], [480., 170.]));
+        // 120 + 50 snaps to 180, and n2 keeps its place beside n1.
+        assert_eq!((at("n1", cx), at("n2", cx)), ([180., 180.], [480., 180.]));
         cx.update(|window, cx| window.press("ctrl-z", cx));
         assert_eq!((at("n1", cx), at("n2", cx)), ([80., 120.], [380., 120.]));
         // A click on empty canvas clears the selection; a box selects both again.
@@ -1711,6 +1762,52 @@ mod tests {
             );
             assert_eq!(state.selected_node, Some(id("n1")));
         });
+    }
+
+    /// A dragged node snaps to the grid, unless Alt is held (D-220).
+    #[gpui_kit::test]
+    fn a_dragged_node_snaps_unless_alt_is_held(cx: &mut TestAppContext) {
+        let (state, cx, _dir) = editor(cx);
+        let at = |cx: &mut VisualTestContext| {
+            cx.read(|cx| state.read(cx).open_file().unwrap().layout.nodes[&id("n1")])
+        };
+        cx.update(|window, cx| {
+            window.drag(point(px(150.), px(135.)), point(px(157.), px(149.)), cx);
+        });
+        assert_eq!(at(cx), [80., 140.]);
+        let alt = gpui_kit::Modifiers {
+            alt: true,
+            ..Default::default()
+        };
+        let (from, to) = (point(px(150.), px(155.)), point(px(157.), px(162.)));
+        send(
+            cx,
+            gpui_kit::MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers: alt,
+                click_count: 1,
+                first_mouse: false,
+            },
+        );
+        send(
+            cx,
+            gpui_kit::MouseMoveEvent {
+                position: to,
+                pressed_button: Some(MouseButton::Left),
+                modifiers: alt,
+            },
+        );
+        send(
+            cx,
+            gpui_kit::MouseUpEvent {
+                button: MouseButton::Left,
+                position: to,
+                modifiers: alt,
+                click_count: 1,
+            },
+        );
+        assert_eq!(at(cx), [87., 147.]);
     }
 
     /// A wire pulled from the reply's `then` and dropped on empty canvas lists the nodes

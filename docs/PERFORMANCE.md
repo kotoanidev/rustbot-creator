@@ -18,6 +18,8 @@ Xe, Fedora 44 KDE on Wayland) unless noted.
 | 2026-11-23 | Memory (RSS), one project: 2 nodes / 500 nodes | ≤ 200 MB | 108 MB / 130 MB | `VmRSS` in `/proc/<pid>/status` after 8 s |
 | 2026-11-23 | Frame time, graph of 500 nodes (35 on screen), 600 frames × 3 runs | ≤ 16.6 ms p99 | p50 2.9–4.6 ms, p99 6.8–10.0 ms, max 10–17 ms | `RUSTBOT_MEASURE=frames target/release/rustbot-creator <project>` |
 | 2026-11-23 | Frame time, graph of 2 nodes, as a baseline | — | p50 1.9 ms, p99 4.1 ms | same |
+| 2026-11-30 | Frame time, `/ban` of the moderation sample (6 nodes, fitted to 57%), with the dot grid (D-220) / without, 600 frames × 2 runs each | ≤ 16.6 ms p99 | on CPU p50 5.2–5.7 / 3.0–5.2 ms, p99 9.3–9.5 / 7.5–8.7 ms (a noisy machine) | `RUSTBOT_MEASURE=frames`, the grid switched off by a temporary variable |
+| 2026-11-30 | The dot grid's cost, forced to a 6 px step (about 13,000 dots) / none | — | on CPU p50 10.1–10.4 / 3.0–4.3 ms: about 0.5 µs a dot. Dots are kept 18 px apart, so a maximized window has about 4,000 (≈ 2 ms) | same |
 
 ## Notes
 
