@@ -190,7 +190,10 @@ pub(crate) fn checked(
     cx: &mut AsyncWindowContext,
 ) -> Result<rustbot_core::Project, String> {
     busy(state, cx, &t("run-checking"));
-    state.update(cx, |_, cx| cx.emit(crate::state::SaveCode));
+    state.update(cx, |state, cx| {
+        state.show_logs += 1;
+        cx.emit(crate::state::SaveCode);
+    });
     let (project, problems) = state.update(cx, |state, _| {
         state.save_now();
         let problems = state
@@ -202,6 +205,7 @@ pub(crate) fn checked(
         (state.project.clone(), problems)
     });
     if problems > 0 {
+        state.update(cx, |state, _| state.show_problems += 1);
         return Err(t("run-has-problems"));
     }
     // The generated bot reads `src/lib.rs` for "Custom code"; without it rustc would fail

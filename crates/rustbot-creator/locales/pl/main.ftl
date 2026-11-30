@@ -24,6 +24,7 @@ problems-empty = Brak problemów.
 ## Pasek stanu.
 status-stopped = Bot zatrzymany
 status-language = Polski
+status-problems = Problemy: { $count }
 
 ## Problemy w grafie.
 problem-no-trigger = Graf nie ma wyzwalacza, np. komendy z ukośnikiem.

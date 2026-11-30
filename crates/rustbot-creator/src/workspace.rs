@@ -47,6 +47,21 @@ pub(crate) struct Workspace {
     guide_next: bool,
     /// The code tabs made so far, by file (D-177); a closed one opens again as it was.
     code: std::collections::BTreeMap<PathBuf, Entity<CodePanel>>,
+    /// The bottom panel's tabs, which open when the state asks (D-217).
+    bottom: Option<Bottom>,
+}
+
+/// Logs and Problems in the bottom dock, which starts closed and opens when the state's
+/// counters go up, or from the status bar (D-217).
+struct Bottom {
+    logs: gpui_kit::component::dock::PanelId,
+    problems: gpui_kit::component::dock::PanelId,
+    /// The counters last acted on.
+    seen: (u64, u64),
+    /// The tab the status bar last opened, so its button closes it again.
+    showing: Option<gpui_kit::component::dock::PanelId>,
+    /// How many problems the graphs have, for the status bar.
+    count: usize,
 }
 
 /// A panel shown over the welcome screen.
@@ -94,6 +109,7 @@ impl Workspace {
             guide: None,
             guide_next: false,
             code: std::collections::BTreeMap::new(),
+            bottom: None,
         };
         // A project named on the command line is opened at once; otherwise the wizard
         // comes first until it was finished or skipped.
@@ -173,24 +189,61 @@ impl Workspace {
         let logs = cx.new(|cx| Logs::new(state.clone(), cx));
         let problems = cx.new(|cx| Problems::new(state.clone(), cx));
 
+        let ids = (
+            gpui_kit::component::dock::PanelId::from(logs.entity_id()),
+            gpui_kit::component::dock::PanelId::from(problems.entity_id()),
+        );
         let (dock, _) = DockSkin::dock_area("main", Some(1), window, cx);
         dock.update(cx, |dock, cx| {
-            let side = DockLayout::v_split()
-                .child(DockLayout::tabs().panel_view(panel_handle(tree), cx), None)
-                .child(
-                    DockLayout::tabs().panel_view(panel_handle(properties), cx),
-                    None,
-                );
+            // The tree on the left, the graph in the centre, and the properties on the
+            // right at full height (D-216).
+            let side = DockLayout::tabs().panel_view(panel_handle(tree), cx);
             dock.set_dock(DockPlacement::Left, side, window, cx);
-            dock.set_dock_size(DockPlacement::Left, px(280.), window, cx);
+            dock.set_dock_size(DockPlacement::Left, px(240.), window, cx);
+            let right = DockLayout::tabs().panel_view(panel_handle(properties), cx);
+            dock.set_dock(DockPlacement::Right, right, window, cx);
+            dock.set_dock_size(DockPlacement::Right, px(340.), window, cx);
             let center = DockLayout::tabs().panel_view(panel_handle(editor), cx);
             dock.set_center(center, window, cx);
             let bottom = DockLayout::tabs()
                 .panel_view(panel_handle(logs), cx)
                 .panel_view(panel_handle(problems), cx);
             dock.set_dock(DockPlacement::Bottom, bottom, window, cx);
-            dock.set_dock_size(DockPlacement::Bottom, px(200.), window, cx);
+            dock.set_dock_size(DockPlacement::Bottom, px(180.), window, cx);
+            dock.set_dock_collapsible(DockPlacement::Bottom, true, window, cx);
+            // Closed until there is something to read (D-217).
+            if dock.is_dock_open(DockPlacement::Bottom) {
+                dock.toggle_dock(DockPlacement::Bottom, window, cx);
+            }
         });
+        let seen = (state.read(cx).show_logs, state.read(cx).show_problems);
+        self.bottom = Some(Bottom {
+            logs: ids.0,
+            problems: ids.1,
+            seen,
+            showing: None,
+            count: problem_count(state.read(cx)),
+        });
+        cx.observe_in(&state, window, |this, state, window, cx| {
+            let wanted = (state.read(cx).show_logs, state.read(cx).show_problems);
+            let count = problem_count(state.read(cx));
+            let Some(bottom) = &mut this.bottom else {
+                return;
+            };
+            bottom.count = count;
+            let reveal = if wanted.1 > bottom.seen.1 {
+                Some(bottom.problems)
+            } else if wanted.0 > bottom.seen.0 {
+                Some(bottom.logs)
+            } else {
+                None
+            };
+            bottom.seen = wanted;
+            if let Some(panel) = reveal {
+                this.show_bottom(panel, false, window, cx);
+            }
+        })
+        .detach();
         self.open = Some((state, dock));
         self.error = None;
     }
@@ -253,6 +306,32 @@ impl Workspace {
         if let Some(line) = line {
             panel.update(cx, |panel, cx| panel.go_to(line, window, cx));
         }
+        cx.notify();
+    }
+
+    /// Opens the bottom dock on `panel`. With `toggle`, from the status bar, a second
+    /// click on the tab already shown closes it again.
+    fn show_bottom(
+        &mut self,
+        panel: gpui_kit::component::dock::PanelId,
+        toggle: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (Some((_, dock)), Some(bottom)) = (&self.open, &mut self.bottom) else {
+            return;
+        };
+        let open = dock.read(cx).is_dock_open(DockPlacement::Bottom);
+        let close = toggle && open && bottom.showing == Some(panel);
+        bottom.showing = (!close).then_some(panel);
+        dock.update(cx, |dock, cx| {
+            if close || !open {
+                dock.toggle_dock(DockPlacement::Bottom, window, cx);
+            }
+            if !close {
+                dock.select_panel(panel, window, cx);
+            }
+        });
         cx.notify();
     }
 
@@ -532,7 +611,12 @@ impl Render for Workspace {
                     .border_t_1()
                     .border_color(theme.status_bar_border)
                     .text_xs()
-                    .child(run_controls(state, cx))
+                    .child(
+                        h_flex()
+                            .gap(px(16.))
+                            .child(run_controls(state, cx))
+                            .children(self.bottom_buttons(cx)),
+                    )
                     .child(
                         h_flex()
                             .gap(px(16.))
@@ -560,6 +644,50 @@ impl Render for Workspace {
             )
             .child(crate::measure::frame_end())
             .into_any_element()
+    }
+}
+
+/// How many problems the project's graphs have, as the Problems panel lists them.
+fn problem_count(state: &AppState) -> usize {
+    state
+        .project
+        .graphs
+        .iter()
+        .map(|file| state.registry.validate(&file.graph).len())
+        .sum()
+}
+
+impl Workspace {
+    /// "Logs" and "Problems: N" in the status bar, which open and close the bottom dock
+    /// on their tab (D-217).
+    fn bottom_buttons(&self, cx: &mut Context<'_, Self>) -> Option<impl IntoElement + use<>> {
+        let bottom = self.bottom.as_ref()?;
+        let (logs, problems) = (bottom.logs, bottom.problems);
+        Some(
+            h_flex()
+                .gap(px(4.))
+                .child(
+                    Button::new("status-logs")
+                        .ghost()
+                        .xsmall()
+                        .label(t("panel-logs"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.show_bottom(logs, true, window, cx);
+                        })),
+                )
+                .child(
+                    Button::new("status-problems")
+                        .ghost()
+                        .xsmall()
+                        .label(t_with(
+                            "status-problems",
+                            &[("count", &bottom.count.to_string())],
+                        ))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.show_bottom(problems, true, window, cx);
+                        })),
+                ),
+        )
     }
 }
 
@@ -669,6 +797,42 @@ mod tests {
             );
         });
         assert!(!root.join("generated").exists());
+    }
+
+    /// The bottom panel starts closed, opens on an error, and its status bar button closes
+    /// it again (D-217).
+    #[gpui_kit::test]
+    fn the_bottom_panel_opens_when_there_is_something_to_read(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::component::dock::DockPlacement;
+        use gpui_kit::test::TestWindowExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("bot");
+        super::new_project(&root).unwrap();
+        cx.update(gpui_kit::init);
+        let (workspace, cx) =
+            cx.add_window_view(|window, cx| super::Workspace::new(Some(root.clone()), window, cx));
+        let open = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.read(|cx| {
+                let (_, dock) = workspace.read(cx).open.as_ref().unwrap();
+                dock.read(cx).is_dock_open(DockPlacement::Bottom)
+            })
+        };
+        cx.update(|window, cx| window.render_frame(cx));
+        assert!(!open(cx));
+        let state = cx.read(|cx| workspace.read(cx).open.as_ref().unwrap().0.clone());
+        cx.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                state.log_error("broken".to_owned());
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        assert!(open(cx));
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.click("status-logs", cx);
+        });
+        assert!(!open(cx));
     }
 
     /// Settings open over the welcome screen, and as a tab once a project is open (D-130).

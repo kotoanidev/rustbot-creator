@@ -38,7 +38,25 @@ pub(crate) struct Editor {
     picker: Option<Picker>,
 }
 
-super::dock_panel!(Editor, "Editor", "panel-editor");
+super::dock_panel!(Editor, "Editor", fn tab_text);
+
+impl Editor {
+    /// The open graph, as the tree names it: `/ban`, or an event's name (D-215).
+    fn tab_text(&self, cx: &gpui_kit::App) -> String {
+        self.state
+            .read(cx)
+            .open_file()
+            .map_or_else(|| crate::i18n::t("panel-editor"), graph_label)
+    }
+}
+
+/// A graph's name as the tree and the editor's tab show it: `/ban`, or an event's name.
+pub(crate) fn graph_label(file: &rustbot_core::GraphFile) -> String {
+    match file.kind {
+        rustbot_core::GraphKind::Command => format!("/{}", file.name),
+        rustbot_core::GraphKind::Event => file.name.clone(),
+    }
+}
 
 enum Drag {
     None,

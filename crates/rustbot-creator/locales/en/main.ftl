@@ -24,6 +24,7 @@ problems-empty = No problems.
 ## The status bar.
 status-stopped = Bot stopped
 status-language = English
+status-problems = Problems: { $count }
 
 ## Problems in a graph.
 problem-no-trigger = The graph has no trigger, such as a slash command.

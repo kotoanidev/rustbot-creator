@@ -574,7 +574,26 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     in the marketplace are the source now.
 - **Phase 15 is done in code.** The owner's check: install each template from the
   Marketplace tab, fill in the IDs, and run it on a test server.
-- **Next:** ask the owner what comes next (D-043).
+
+### Phase 16 — UI ergonomics (D-214–D-217), in progress
+- The owner found the UI unpleasant. The fix is ergonomics on the existing look, not a
+  redesign (D-214).
+- Screenshots of the app's own window: `spectacle -a -b -n -o <file>` right after
+  starting `target/debug/rustbot-creator <project>`, while its new window has focus.
+  Look at each before keeping it.
+- **Step 1 is ✅ done:**
+  - the tree on the left, the properties on the right at full height (D-216);
+  - the bottom dock is 180 px, starts closed, and opens on an error, on Run, an export
+    or hosting, and on Problems when Run refuses. The status bar has "Logs" and
+    "Problems: N", which toggle it (`show_logs` and `show_problems` in `AppState`);
+  - the editor's tab is the graph's name ("/ban"), commands read "/ban" in the tree, and
+    the open graph is highlighted there.
+- **Next, step 2, the canvas (D-215):**
+  - a zoom factor in `Editor`, with node positions, sizes and text scaled;
+  - wheel and touchpad scrolling, Ctrl+wheel zoom around the pointer;
+  - fit the graph on open and on F, plus a fit button;
+  - a double click on empty canvas opens the picker there;
+  - "+ Node" in the corner.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

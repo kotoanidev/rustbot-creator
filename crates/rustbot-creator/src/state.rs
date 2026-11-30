@@ -93,6 +93,10 @@ pub(crate) struct AppState {
     pub(crate) selected_node: Option<NodeId>,
     /// Requests for the editor to bring the selected node into view, counted (D-090).
     pub(crate) reveal: u64,
+    /// Counted up when Logs should open (an error, or Run or an export starting), and
+    /// Problems (Run refused for them), so the bottom panel can start closed (D-217).
+    pub(crate) show_logs: u64,
+    pub(crate) show_problems: u64,
     /// What the app, the build and the bot printed, oldest first.
     pub(crate) logs: Vec<Line>,
     /// The private toolchain, or `None` when the home folder is unknown.
@@ -171,6 +175,8 @@ impl AppState {
             open_graph,
             selected_node: None,
             reveal: 0,
+            show_logs: 0,
+            show_problems: 0,
             logs: Vec::new(),
             toolchain: rustbot_toolchain::Toolchain::locate().ok(),
             run: crate::run::Run::Stopped,
@@ -248,6 +254,7 @@ impl AppState {
 
     /// Adds an error of the app to the Logs panel.
     pub(crate) fn log_error(&mut self, text: String) {
+        self.show_logs += 1;
         self.push(Line {
             source: Source::App,
             level: Level::Error,

@@ -1860,6 +1860,45 @@ alternatives that were considered, and why.
   - **"Cooldown":** "not more often than every X", with the time kept in memory.
 - **Alternatives:** economy without them now and the nodes later; no new nodes.
 
+### D-214 — An ergonomics pass on the existing UI comes next
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** the UI is unpleasant to use, so it is made easier without a new look: no
+  decorative redesign, the same components, colours and theme, with the layout and the
+  interactions fixed (D-215–D-217).
+- **Alternatives:** plugin panels; Cloudflare Workers bots; waiting for live tests.
+
+### D-215 — The canvas: fit, scroll and zoom, easy adding, the open graph shown
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:**
+  - **Fit:** a graph fits the canvas when it opens, and a button or F fits it again.
+  - **Scroll and zoom:** the wheel and the touchpad scroll the canvas, Ctrl+wheel zooms,
+    and dragging the background still pans.
+  - **Adding nodes:** a double click on empty canvas opens the node list there, and the
+    corner button reads "+ Node".
+  - **The open graph:** the editor's tab is named after it (e.g. "/ban"), and it is
+    highlighted in the project tree.
+- **Alternatives:** any subset.
+
+### D-216 — Properties on the right, full height (amends D-044)
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** the project tree on the left, the graph in the centre, and the
+  properties as a right dock of full height, instead of under the tree. The dock can
+  still be rearranged. D-044 listed this as its alternative.
+- **Alternatives:** properties stay under the tree, with better spacing.
+
+### D-217 — A toolbar, a quieter bottom panel, "Bot" in the tree, recent projects
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:**
+  - **Toolbar:** above the editor, with a clear Run/Stop button and the bot's state, and
+    Export and Host beside it. They leave the status bar.
+  - **Bottom panel:** Logs and Problems start low or closed, and open by themselves on
+    Run and when there are problems.
+  - **"Bot" in the tree:** the token, the test server and the license are under a
+    "Bot" item in the project tree, not the form shown when nothing is selected.
+  - **Recent projects:** the welcome screen lists the projects opened last, each opened
+    with one click. They are kept in the settings.
+- **Alternatives:** any subset.
+
 ---
 
 ## Defaults chosen by Claude (reviewable)

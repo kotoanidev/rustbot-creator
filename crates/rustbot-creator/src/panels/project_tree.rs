@@ -54,9 +54,14 @@ impl ProjectTree {
     pub(crate) fn new(state: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
         let initial = items(state.read(cx));
         let tree = cx.new(|cx| TreeState::new(cx).items(initial));
+        let open = state.read(cx).open_graph;
+        tree.update(cx, |tree, cx| select_graph(tree, open, cx));
         cx.observe(&state, |this, state, cx| {
-            let items = items(state.read(cx));
-            this.tree.update(cx, |tree, cx| tree.set_items(items, cx));
+            let (items, open) = (items(state.read(cx)), state.read(cx).open_graph);
+            this.tree.update(cx, |tree, cx| {
+                tree.set_items(items, cx);
+                select_graph(tree, open, cx);
+            });
         })
         .detach();
         Self {
@@ -281,7 +286,9 @@ fn graph_items(project: &Project) -> Vec<TreeItem> {
         TreeItem::new(kind.dir(), t(label)).expanded(true).children(
             graphs
                 .filter(|(_, file)| file.kind == kind)
-                .map(|(ix, file)| TreeItem::new(ix.to_string(), file.name.clone())),
+                .map(|(ix, file)| {
+                    TreeItem::new(ix.to_string(), crate::panels::editor::graph_label(file))
+                }),
         )
     })
     .collect();
@@ -289,10 +296,7 @@ fn graph_items(project: &Project) -> Vec<TreeItem> {
         let uses = crate::state::memory_uses(project, &var.name);
         let uses = uses.into_iter().map(|(graph, node)| {
             let file = &project.graphs[graph];
-            let place = match file.kind {
-                GraphKind::Command => format!("/{}", file.name),
-                GraphKind::Event => file.name.clone(),
-            };
+            let place = crate::panels::editor::graph_label(file);
             let label = format!("{place} › {}", node_name(&file.graph.nodes[&node].kind));
             TreeItem::new(format!("use:{ix}:{graph}:{}", node.0), label)
         });
@@ -306,6 +310,16 @@ fn graph_items(project: &Project) -> Vec<TreeItem> {
             .children(memory),
     );
     items
+}
+
+/// Highlights the open graph, whose tree id is its index (D-215).
+fn select_graph(tree: &mut TreeState, open: Option<usize>, cx: &mut Context<'_, TreeState>) {
+    let id = open.map(|ix| ix.to_string());
+    let index = (0..)
+        .map_while(|ix| tree.entry(ix).map(|entry| (ix, entry.item().id.clone())))
+        .find(|(_, item)| id.as_deref() == Some(item.as_ref()))
+        .map(|(ix, _)| ix);
+    tree.set_selected_index(index, cx);
 }
 
 /// The index of the memory variable a tree id names.
