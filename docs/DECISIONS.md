@@ -2560,7 +2560,31 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
-### C-049 — Fixes from the review of phases 4–14 (D-205)
+### C-050 — Fixes from the review of phase 4 (D-205)
+- **Date:** 2026-11-30
+- **Choice:**
+  - **Code tabs:**
+    - a tab never saves over a file it could not read, e.g. one that is not text;
+    - "Create function" saves the code tabs first and adds the function after them;
+    - an open tab with nothing unsaved shows the file again when it changed on disk.
+      Reloads and the generated view tell rust-analyzer the new text.
+    - opening a tab again retries code help, as "help-waits" says.
+  - **"Custom code":** with "error" wired, the inputs are made inside the call
+    (`async { … }`), so one that fails, e.g. no server in a DM, goes to "error" as an
+    action's does (D-082).
+  - **Code generation:** one function called by several "Custom code" nodes with other
+    input types or another result is reported (`FunctionClash`), not left to rustc.
+  - **Run:** a project with "Custom code" and no `src/lib.rs` is stopped before the
+    build, with a hint to "Create function".
+  - **Texts:** the start of rust-analyzer and the code file errors the user sees are in
+    Fluent.
+  - **Left as they are:**
+    - rust-analyzer's own error texts, which reach only the editor's help;
+    - no `didClose`, since a tab is kept for the session;
+    - the project tree generating the bot on each change. It is fast for usual projects,
+      and is measured before it is cached (D-038).
+
+### C-049 — Fixes from the review of phases 8–14 (D-205)
 - **Date:** 2026-11-30
 - **Choice:**
   - **Send:** "Send" reads `src/` after the code tabs have saved (`App::defer`), so the
@@ -2578,7 +2602,9 @@ alternatives that were considered, and why.
   - **Marketplace:** it never replaces or removes a file it did not install.
   - **Plugins:** the plugin host is made at start, which takes under a millisecond, so a
     plugin can be installed while the others still compile. The install warning names
-    nodes from the plugin's own texts.
+    nodes from the plugin's own texts, each as `Name (id)`. Everything the plugin wrote
+    in the warning (its name, version and node names) becomes one short line, without
+    control or bidi characters, so it cannot fake the warning's own text.
   - **Projects:** opening a project refuses a `bot.package` that is not a Cargo package
     name (letters, digits, `_` and `-`, at most 64). It names files and folders of
     exports, so a project from elsewhere could otherwise lead writes out of the chosen
@@ -2827,6 +2853,10 @@ alternatives that were considered, and why.
   YAML into itself, so the app cannot add a Polish one at runtime. A few component
   strings, such as an input's context menu or "Search...", stay English. Contribute a
   Polish translation upstream to gpui-component, or ask gpui-kit for a runtime hook?
+- **Binary files in RustBot Cloud (C-040):** publishing refuses a project with a file in
+  `src/` that is not text, e.g. an image for `include_bytes!`, naming the file. Run and
+  export take it. Should the Cloud payload carry binary files (base64), or is text only
+  enough for the pilot?
 
 The agenda for detailed planning. Each one becomes a `D-NNN` once the owner answers it.
 

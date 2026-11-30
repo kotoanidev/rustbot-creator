@@ -238,6 +238,7 @@ impl Workspace {
             return;
         };
         let panel = if let Some(panel) = self.code.get(path) {
+            panel.update(cx, |panel, cx| panel.reopened(window, cx));
             panel.clone()
         } else {
             let path = path.to_owned();

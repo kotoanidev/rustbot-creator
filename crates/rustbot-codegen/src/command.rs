@@ -1325,9 +1325,11 @@ impl<'a> Body<'a> {
             quote!(_)
         };
         let log = self.log();
+        // The inputs are made inside, so one that fails (e.g. no server in a DM) goes to
+        // "error" too, not out of the handler.
         Ok((
             quote! {
-                match #call {
+                match (async { #call }).await {
                     Ok(#value) => { #then }
                     Err(error) => { #log #error }
                 }

@@ -505,11 +505,32 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
 
   On top of the review: opening a project now refuses a `bot.package` that is not a
   package name, since export used it in paths.
-- **Next, round 2:**
-  - a security review (`/security-review`-style) of tokens (keyring, GitHub, Cloudflare,
-    the bot token in hosting and secrets), downloads (toolchain, marketplace) and
-    plugins (host limits, generated code);
-  - then thin tests and stale docs: README, `docs/` against the code.
+- **Round 2 is ✅ done (C-050).** A `/code-review high` of phase 4 (`7c831e2..6072f96`)
+  gave 10 findings, and all were checked against the code. Fixed:
+  - a code tab saved over a file it could not read;
+  - "Create function" raced the open tab;
+  - "Custom code" inputs skipped the "error" branch;
+  - code help never retried;
+  - one function called two ways reached rustc;
+  - Run with no `src/lib.rs` reached rustc;
+  - rust-analyzer kept old text after reloads;
+  - English error texts.
+
+  Not changed:
+  - binary files for Cloud are an open question;
+  - the project tree's regeneration waits for a measurement.
+
+  `generated_bot_compiles` passed against real djs-rs with the new "Custom code" call.
+  The automated security review's finding was fixed too: plugin texts in the install
+  warning are one short line, with the node id.
+  The README now lists the advanced mode, GitHub, Cloudflare, plugins and the
+  marketplace.
+- **Next, round 3:**
+  - measure the project tree's regeneration on a large project (`RUSTBOT_MEASURE=frames`)
+    and cache it if it shows;
+  - read the phase 5–7 and 10–11 code (wizard, export, hosting, packaging, Windows) for
+    the same kinds of bugs;
+  - then report to the owner and ask what comes next (D-043).
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

@@ -132,6 +132,17 @@ pub enum Error {
     /// Plugins ask for a crate in two ways, or for one the bot has already.
     #[error("plugins need the crate {0:?} in a way the bot cannot have it")]
     CrateClash(String),
+    /// Two "Custom code" nodes call one function with other inputs or another result.
+    #[error(
+        "the function {function:?} is called with other inputs or another result in {0:?} and {1:?}",
+        .graphs.0, .graphs.1
+    )]
+    FunctionClash {
+        /// The function in `src/`.
+        function: String,
+        /// The graphs whose nodes differ.
+        graphs: (String, String),
+    },
 }
 
 /// The generated files, by path relative to the project folder.
@@ -174,6 +185,7 @@ pub fn generate_with(
             .values()
             .any(|node| node.kind == "core.custom_code")
     });
+    same_functions(project)?;
     let mut intents: BTreeSet<&str> = BTreeSet::new();
     for intent in &project.manifest.gateway.extra_intents {
         intents.insert(intent);
@@ -410,6 +422,43 @@ fn login() -> TokenStream {
 #[must_use]
 pub fn export_manifest(manifest: &rustbot_core::Manifest, crates: &[Crate]) -> String {
     cargo::manifest(manifest, true, crates)
+}
+
+/// Every "Custom code" node that calls a function calls it the same way, since there is
+/// one function in `src/` for all of them; otherwise rustc would fail in `generated/`.
+fn same_functions(project: &Project) -> Result<(), Error> {
+    use rustbot_core::registry::{CodeInput, DataType};
+    let mut seen: BTreeMap<&str, (&str, Vec<DataType>, Option<&str>)> = BTreeMap::new();
+    for file in &project.graphs {
+        for node in file.graph.nodes.values() {
+            let text = |name: &str| node.props.get(name).and_then(serde_json::Value::as_str);
+            let Some(function) = text("function").filter(|_| node.kind == "core.custom_code")
+            else {
+                continue;
+            };
+            // The inputs' types in order and the result make the signature.
+            let types: Vec<DataType> = CodeInput::list(node.props.get("inputs"))
+                .iter()
+                .map(|input| input.ty)
+                .collect();
+            let result = text("result").filter(|r| matches!(*r, "text" | "number"));
+            match seen.get(function) {
+                Some((graph, other, other_result))
+                    if *other != types || *other_result != result =>
+                {
+                    return Err(Error::FunctionClash {
+                        function: function.to_owned(),
+                        graphs: ((*graph).to_owned(), file.name.clone()),
+                    });
+                }
+                Some(_) => {}
+                None => {
+                    seen.insert(function, (&file.name, types, result));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The function a "Custom code" node calls, as a stub to add to the user's `src/lib.rs`

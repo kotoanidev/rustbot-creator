@@ -40,26 +40,29 @@ pub(crate) fn register(client: &Client) {
                     .as_ref()
                     .and_then(|member| member.member.nick.as_deref())
                     .unwrap_or_else(|| author.display_name());
-                match crate::user::give_points(
-                        &ctx,
-                        cmd
-                            .get_user("target")
-                            .map(|user| user.id)
-                            .ok_or("the option target was not given")?,
-                        option_1
-                            .to_string()
-                            .trim()
-                            .parse::<f64>()
-                            .ok()
-                            .filter(|number| number.is_finite())
-                            .ok_or("a value meant to be a number is not one")?,
-                        format!("from {}", user_name),
-                        interaction.channel_id.ok_or("the command has no channel")?,
-                        interaction
-                            .guild_id
-                            .ok_or("the command was not used on a server")?,
-                        djs_rs::model::id::RoleId::new(123456789012345678u64),
-                    )
+                match (async {
+                    crate::user::give_points(
+                            &ctx,
+                            cmd
+                                .get_user("target")
+                                .map(|user| user.id)
+                                .ok_or("the option target was not given")?,
+                            option_1
+                                .to_string()
+                                .trim()
+                                .parse::<f64>()
+                                .ok()
+                                .filter(|number| number.is_finite())
+                                .ok_or("a value meant to be a number is not one")?,
+                            format!("from {}", user_name),
+                            interaction.channel_id.ok_or("the command has no channel")?,
+                            interaction
+                                .guild_id
+                                .ok_or("the command was not used on a server")?,
+                            djs_rs::model::id::RoleId::new(123456789012345678u64),
+                        )
+                        .await
+                })
                     .await
                 {
                     Ok(code_give_points) => {

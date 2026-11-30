@@ -204,6 +204,17 @@ pub(crate) fn checked(
     if problems > 0 {
         return Err(t("run-has-problems"));
     }
+    // The generated bot reads `src/lib.rs` for "Custom code"; without it rustc would fail
+    // in `generated/`, which the user cannot change.
+    let calls_code = project.graphs.iter().any(|file| {
+        file.graph
+            .nodes
+            .values()
+            .any(|node| node.kind == "core.custom_code")
+    });
+    if calls_code && !project.root.join("src/lib.rs").is_file() {
+        return Err(t("run-no-lib"));
+    }
     Ok(project)
 }
 

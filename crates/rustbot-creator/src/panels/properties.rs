@@ -771,11 +771,20 @@ impl Properties {
         let Some((_, node)) = self.shown.clone() else {
             return;
         };
-        self.state.update(cx, |state, cx| {
+        // What is typed in `src/lib.rs` is saved first, and the function is added after
+        // the code tabs have saved, so neither overwrites the other.
+        self.state
+            .update(cx, |_, cx| cx.emit(crate::state::SaveCode));
+        let state = self.state.clone();
+        cx.defer(move |cx| Self::add_function(&state, &node, cx));
+    }
+
+    fn add_function(state: &gpui_kit::Entity<AppState>, node: &NodeId, cx: &mut gpui_kit::App) {
+        state.update(cx, |state, cx| {
             let stub = state.open_file().and_then(|file| {
-                let function = file.graph.nodes.get(&node)?.props.get("function")?;
+                let function = file.graph.nodes.get(node)?.props.get("function")?;
                 let function = function.as_str()?.to_owned();
-                Some((function, rustbot_codegen::code_stub(file, &node)?))
+                Some((function, rustbot_codegen::code_stub(file, node)?))
             });
             let Some((function, stub)) = stub else {
                 state.log_error(t("code-create-invalid"));

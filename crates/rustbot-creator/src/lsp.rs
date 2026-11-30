@@ -99,7 +99,7 @@ impl Server {
             .map_err(failed)?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
-            return Err("rust-analyzer has no stdio".to_owned());
+            return Err(crate::i18n::t("help-not-started"));
         };
         let server = Arc::new(Self {
             stdin: Arc::new(Mutex::new(stdin)),
@@ -142,7 +142,7 @@ impl Server {
         match started.recv_timeout(START_TIMEOUT) {
             Ok(Ok(_)) => {}
             Ok(Err(e)) => return Err(e),
-            Err(_) => return Err("rust-analyzer did not start".to_owned()),
+            Err(_) => return Err(crate::i18n::t("help-not-started")),
         }
         server.notify("initialized", &json!({}));
         Ok(server)

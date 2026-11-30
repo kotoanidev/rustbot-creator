@@ -16,7 +16,7 @@ pub(crate) fn add_function(root: &Path, function: &str, stub: &str) -> io::Resul
     let src = root.join("src");
     match fs::symlink_metadata(&src) {
         Ok(metadata) if !metadata.is_dir() => {
-            return Err(io::Error::other("src is not a folder"));
+            return Err(io::Error::other(crate::i18n::t("code-src-not-folder")));
         }
         Ok(_) => {}
         Err(e) if e.kind() == io::ErrorKind::NotFound => fs::create_dir(&src)?,
@@ -25,7 +25,7 @@ pub(crate) fn add_function(root: &Path, function: &str, stub: &str) -> io::Resul
     let lib = src.join("lib.rs");
     let mut text = match fs::symlink_metadata(&lib) {
         Ok(metadata) if !metadata.is_file() => {
-            return Err(io::Error::other("src/lib.rs is not a file"));
+            return Err(io::Error::other(crate::i18n::t("code-lib-not-file")));
         }
         Ok(_) => fs::read_to_string(&lib)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => HEADER.to_owned(),
@@ -52,7 +52,10 @@ pub(crate) fn function_line(code: &str, name: &str) -> Option<u32> {
 /// `relative` inside the project when it is a path under `src/` of plain names, through
 /// no link, so a project from elsewhere cannot point the editor at another file.
 fn checked(root: &Path, relative: &Path) -> io::Result<std::path::PathBuf> {
-    let refused = || io::Error::other(format!("{} is not a file in src/", relative.display()));
+    let refused = || {
+        let path = relative.display().to_string();
+        io::Error::other(crate::i18n::t_with("code-not-in-src", &[("path", &path)]))
+    };
     let mut parts = relative.components();
     if parts.next() != Some(std::path::Component::Normal("src".as_ref())) {
         return Err(refused());

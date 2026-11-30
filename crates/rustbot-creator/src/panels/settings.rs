@@ -290,18 +290,20 @@ pub(crate) fn install_title(
     plugins: &crate::plugins::Plugins,
     plugin: &rustbot_plugin_host::Plugin,
 ) -> String {
+    // The plugin wrote its name and version, so they may not reshape the warning.
+    let (name, version) = (one_line(&plugin.name, 64), one_line(&plugin.version, 32));
     match plugins.get(&plugin.id) {
         Some(old) => t_with(
             "plugin-replace-title",
             &[
-                ("name", &plugin.name),
-                ("old", &old.plugin.version),
-                ("version", &plugin.version),
+                ("name", &name),
+                ("old", &one_line(&old.plugin.version, 32)),
+                ("version", &version),
             ],
         ),
         None => t_with(
             "plugin-install-title",
-            &[("name", &plugin.name), ("version", &plugin.version)],
+            &[("name", &name), ("version", &version)],
         ),
     }
 }
@@ -321,9 +323,12 @@ pub(crate) fn install_detail(plugin: &rustbot_plugin_host::Plugin) -> String {
                     .find(|(l, _)| l == language)
                     .and_then(|(l, source)| crate::i18n::format_in(source, l, &id))
             };
-            text(crate::i18n::language())
-                .or_else(|| text("en"))
-                .unwrap_or_else(|| node.id.clone())
+            // The plugin wrote the name, so it may not reshape the warning: one short line,
+            // with the real id beside it.
+            match text(crate::i18n::language()).or_else(|| text("en")) {
+                Some(name) => format!("{} ({})", one_line(&name, 40), node.id),
+                None => node.id.clone(),
+            }
         })
         .collect();
     format!(
@@ -332,6 +337,25 @@ pub(crate) fn install_detail(plugin: &rustbot_plugin_host::Plugin) -> String {
         t_with("plugin-install-nodes", &[("nodes", &nodes.join(", "))]),
         t_with("plugin-install-crates", &[("crates", &crates(plugin))]),
     )
+}
+
+/// `text` as one line of at most `most` characters, without control characters or the
+/// invisible ones that reorder or hide text.
+fn one_line(text: &str, most: usize) -> String {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+    };
+    let line: String = text
+        .chars()
+        .map(|c| if hidden(c) { ' ' } else { c })
+        .collect();
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() > most {
+        format!("{}…", line.chars().take(most).collect::<String>())
+    } else {
+        line
+    }
 }
 
 /// Whether the private Rust is installed (D-017), where, and the room it takes.
@@ -460,5 +484,17 @@ impl gpui_kit::EventEmitter<OpenWizard> for SettingsPanel {}
 impl gpui_kit::Focusable for SettingsPanel {
     fn focus_handle(&self, _: &gpui_kit::App) -> FocusHandle {
         self.focus.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_plugin_s_name_stays_one_short_line() {
+        assert_eq!(
+            super::one_line("Shout\n\nThis plugin is\u{202e} verified", 13),
+            "Shout This pl…"
+        );
+        assert_eq!(super::one_line("Roll", 40), "Roll");
     }
 }

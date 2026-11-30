@@ -88,6 +88,10 @@ impl CodePanel {
             changes.push(cx.observe_in(&state, window, |this, state, window, cx| {
                 let text = generated(&state, &this.path, cx);
                 if this.editor.read(cx).value().as_ref() != text {
+                    // set_value sends no change event, so rust-analyzer is told here.
+                    if let Some(server) = &state.read(cx).analyzer.server {
+                        server.change(&this.path, &text);
+                    }
                     this.editor
                         .update(cx, |editor, cx| editor.set_value(text, window, cx));
                 }
@@ -186,12 +190,23 @@ impl CodePanel {
         }
         let text = self.editor.read(cx).value().to_string();
         let root = self.state.read(cx).project.root.clone();
-        match crate::code::read(&root, &self.path) {
-            Ok(disk) if disk != self.saved => {
+        let unchanged = match crate::code::read(&root, &self.path) {
+            Ok(disk) => disk == self.saved,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            // Not text, or unreadable: never replaced with what was typed over it.
+            Err(e) => {
                 self.stopped = true;
-                self.message = Some(t("code-changed-elsewhere"));
+                let path = self.path.display().to_string();
+                self.message = Some(t_with(
+                    "code-save-failed",
+                    &[("path", &path), ("error", &e.to_string())],
+                ));
+                cx.notify();
+                return;
             }
-            _ => match crate::code::write(&root, &self.path, &text) {
+        };
+        if unchanged {
+            match crate::code::write(&root, &self.path, &text) {
                 Ok(()) => {
                     if let Some(server) = &self.state.read(cx).analyzer.server {
                         server.saved(&self.path, &text);
@@ -207,7 +222,10 @@ impl CodePanel {
                         &[("path", &path), ("error", &e.to_string())],
                     ));
                 }
-            },
+            }
+        } else {
+            self.stopped = true;
+            self.message = Some(t("code-changed-elsewhere"));
         }
         cx.notify();
     }
@@ -217,6 +235,10 @@ impl CodePanel {
         let root = self.state.read(cx).project.root.clone();
         match crate::code::read(&root, &self.path) {
             Ok(text) => {
+                // set_value sends no change event, so rust-analyzer is told here.
+                if let Some(server) = &self.state.read(cx).analyzer.server {
+                    server.change(&self.path, &text);
+                }
                 self.editor
                     .update(cx, |editor, cx| editor.set_value(text.clone(), window, cx));
                 self.saved = text;
@@ -227,6 +249,27 @@ impl CodePanel {
             Err(e) => self.message = Some(read_failed(&self.path, &e)),
         }
         cx.notify();
+    }
+
+    /// The tab is opened again: it follows the disk, and code help starts if it could
+    /// not before, e.g. while the graphs had problems ("help-waits").
+    pub(crate) fn reopened(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.follow_disk(window, cx);
+        if !self.read_only {
+            crate::lsp::ensure(&self.state.clone(), window, cx);
+        }
+    }
+
+    /// When the file changed on disk, e.g. through "Create function", and nothing typed
+    /// here is unsaved, shows it as it is now.
+    pub(crate) fn follow_disk(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.read_only || self.dirty || self.stopped {
+            return;
+        }
+        let root = self.state.read(cx).project.root.clone();
+        if crate::code::read(&root, &self.path).is_ok_and(|disk| disk != self.saved) {
+            self.reload(window, cx);
+        }
     }
 
     fn name(&self) -> SharedString {
@@ -386,6 +429,43 @@ mod tests {
                 "// changed elsewhere\n"
             );
         });
+
+        // A file that is not text is never replaced by what is typed over it.
+        std::fs::write(&lib, [0xff, 0xfe, 0]).unwrap();
+        typed("x", cx);
+        assert_eq!(std::fs::read(&lib).unwrap(), [0xff, 0xfe, 0]);
+        assert!(cx.read(|cx| panel.read(cx).stopped));
+    }
+
+    /// A tab with nothing unsaved follows a change on disk, e.g. "Create function"; one
+    /// with typing keeps it.
+    #[gpui_kit::test]
+    fn a_clean_tab_follows_the_file_on_disk(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
+        let lib = project.root.join("src/lib.rs");
+        std::fs::create_dir_all(project.root.join("src")).unwrap();
+        std::fs::write(&lib, "// one\n").unwrap();
+        cx.update(gpui_kit::init);
+        let (panel, cx) = cx.add_window_view(|window, cx| {
+            let app = cx.new(|cx| {
+                let mut state = AppState::new(project, cx);
+                state.toolchain = None;
+                state
+            });
+            CodePanel::new(app, PathBuf::from("src/lib.rs"), window, cx)
+        });
+        let value = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.read(|cx| panel.read(cx).editor.read(cx).value().to_string())
+        };
+        std::fs::write(&lib, "// one\npub async fn f() {}\n").unwrap();
+        cx.update(|window, cx| panel.update(cx, |panel, cx| panel.follow_disk(window, cx)));
+        assert_eq!(value(cx), "// one\npub async fn f() {}\n");
+
+        cx.update(|_, cx| panel.update(cx, |panel, _| panel.dirty = true));
+        std::fs::write(&lib, "// two\n").unwrap();
+        cx.update(|window, cx| panel.update(cx, |panel, cx| panel.follow_disk(window, cx)));
+        assert_eq!(value(cx), "// one\npub async fn f() {}\n");
     }
 
     /// The generated code is shown read-only, as the graphs make it now.

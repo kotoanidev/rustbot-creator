@@ -1079,6 +1079,30 @@ fn slashes(path: &Path) -> String {
     path.display().to_string().replace('\\', "/")
 }
 
+/// One function in `src/` cannot be called two ways; that is reported, not left to rustc.
+#[test]
+fn one_function_called_two_ways_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut graphs = custom_code();
+    let mut other = graphs[0].clone();
+    other.name = "take".to_owned();
+    for node in other.graph.nodes.values_mut() {
+        if node.kind == "core.slash_command" {
+            node.props.insert("name".to_owned(), "take".into());
+        }
+        if node.kind == "core.custom_code" {
+            node.props.insert("result".to_owned(), "text".into());
+        }
+    }
+    graphs.push(other);
+    let p = project(dir.path(), Manifest::new("Bot"), &graphs);
+    let err = generate(&p, &Registry::with_core()).unwrap_err();
+    assert!(
+        matches!(&err, rustbot_codegen::Error::FunctionClash { function, .. } if function == "give_points"),
+        "{err}"
+    );
+}
+
 #[test]
 fn custom_code_snapshot() {
     let dir = tempfile::tempdir().unwrap();

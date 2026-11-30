@@ -40,14 +40,24 @@ top of [djs-rs](https://github.com/kotoanidev/djs-rs).
 - **Hosting on your PC.** The bot runs in the background from every login, as a
   `systemd --user` service on Linux or a Task Scheduler task on Windows, with its state
   and logs in the app.
+- **Your own Rust.** A "Custom code" node calls your functions in the project's `src/`,
+  written in a built-in editor with help from rust-analyzer. The generated code is shown
+  read-only beside it.
+- **GitHub and Cloudflare.** Sign in to GitHub with a code, then send the project to a
+  repository as one commit. From there, GitHub Actions can deploy the bot to Cloudflare
+  Containers on every send. Not yet tried on real accounts.
+- **Plugins.** WebAssembly components add their own nodes, and run sandboxed in the app
+  with no files, network or environment. See the
+  [example plugin](examples/plugins/example).
+- **A marketplace.** Free plugins, templates and themes from the reviewed index in
+  [rustbot-marketplace](https://github.com/kotoanidev/rustbot-marketplace), each checked
+  against its SHA-256. The app goes online for it only when the tab is opened.
 - **English and Polish.** Fully local: no account and no telemetry.
 
 ## Coming next
 
-A public release for Fedora, Ubuntu and Windows; Windows support is new and not yet
-tested on a real PC. After that come an advanced mode
-with a code editor, and GitHub and Cloudflare integrations. The plan is in
-[`ROADMAP.md`](ROADMAP.md).
+A public release for Fedora, Ubuntu and Windows. Windows support is new and not yet
+tested on a real PC. The plan is in [`ROADMAP.md`](ROADMAP.md).
 
 ## Building from source
 
