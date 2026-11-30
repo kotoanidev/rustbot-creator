@@ -595,11 +595,14 @@ impl Render for Workspace {
         let Some((state, dock)) = &self.open else {
             return self.welcome(cx).into_any_element();
         };
+        let toolbar = toolbar(state, cx);
+        let bottom_buttons = self.bottom_buttons(cx);
         let theme = cx.theme();
         v_flex()
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
+            .child(toolbar)
             .child(div().flex_1().min_h_0().child(dock.clone()))
             .child(
                 h_flex()
@@ -611,12 +614,7 @@ impl Render for Workspace {
                     .border_t_1()
                     .border_color(theme.status_bar_border)
                     .text_xs()
-                    .child(
-                        h_flex()
-                            .gap(px(16.))
-                            .child(run_controls(state, cx))
-                            .children(self.bottom_buttons(cx)),
-                    )
+                    .child(h_flex().children(bottom_buttons))
                     .child(
                         h_flex()
                             .gap(px(16.))
@@ -691,14 +689,15 @@ impl Workspace {
     }
 }
 
-/// Run/Stop and the bot's state, on the left of the status bar (D-071).
-fn run_controls(state: &Entity<AppState>, cx: &mut Context<'_, Workspace>) -> impl IntoElement {
+/// The toolbar above the dock: Run/Stop, Export, Host and Publish, then the bot's state
+/// (D-071, D-217).
+fn toolbar(state: &Entity<AppState>, cx: &mut Context<'_, Workspace>) -> impl IntoElement + use<> {
     let (button, label) = match &state.read(cx).run {
         Run::Stopped => {
             let state = state.clone();
             let button = Button::new("run")
-                .ghost()
-                .xsmall()
+                .primary()
+                .small()
                 .label(format!("▶ {}", t("run")))
                 .on_click(move |_, window, cx| crate::run::start(state.clone(), window, cx));
             (Some(button), t("status-stopped"))
@@ -707,8 +706,8 @@ fn run_controls(state: &Entity<AppState>, cx: &mut Context<'_, Workspace>) -> im
         Run::Running(_) => {
             let state = state.clone();
             let button = Button::new("stop")
-                .ghost()
-                .xsmall()
+                .danger()
+                .small()
                 .label(format!("■ {}", t("stop")))
                 .on_click(move |_, _, cx| crate::run::stop(&state, cx));
             (Some(button), t("status-running"))
@@ -719,8 +718,8 @@ fn run_controls(state: &Entity<AppState>, cx: &mut Context<'_, Workspace>) -> im
     let export = stopped.then(|| {
         let state = state.clone();
         Button::new("export")
-            .ghost()
-            .xsmall()
+            .outline()
+            .small()
             .label(t("export"))
             .on_click(move |_, window, cx| crate::export::start(state.clone(), window, cx))
     });
@@ -729,8 +728,8 @@ fn run_controls(state: &Entity<AppState>, cx: &mut Context<'_, Workspace>) -> im
     let host = (crate::host::AVAILABLE && stopped && not_hosted).then(|| {
         let state = state.clone();
         Button::new("host")
-            .ghost()
-            .xsmall()
+            .outline()
+            .small()
             .label(t("host"))
             .on_click(move |_, window, cx| crate::host::host(state.clone(), window, cx))
     });
@@ -739,20 +738,34 @@ fn run_controls(state: &Entity<AppState>, cx: &mut Context<'_, Workspace>) -> im
     let publish = (stopped && published.signed_in() && published.bot.is_none()).then(|| {
         let state = state.clone();
         Button::new("publish")
-            .ghost()
-            .xsmall()
+            .outline()
+            .small()
             .label(t("cloud-publish"))
             .on_click(move |_, window, cx| crate::publish::publish(state.clone(), window, cx))
     });
+    let theme = cx.theme();
     h_flex()
+        .h(px(40.))
+        .px(px(8.))
         .gap(px(8.))
+        .flex_shrink_0()
+        .bg(theme.tab_bar)
+        .border_b_1()
+        .border_color(theme.border)
         .children(button)
         .children(export)
         .children(host)
         .children(publish)
-        .child(label)
-        .children(hosted.label())
-        .children(published.label())
+        .child(
+            h_flex()
+                .ml(px(8.))
+                .gap(px(16.))
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(label)
+                .children(hosted.label())
+                .children(published.label()),
+        )
 }
 
 #[cfg(test)]

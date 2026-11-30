@@ -597,8 +597,13 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - a double click on empty canvas opens the node list there, on release as the right
     click does;
   - "+ Node" in the corner.
-- **Next, step 3:** a toolbar above the editor with Run/Stop and the bot's state,
-  Export and Host, taken out of the status bar (`run_controls` in `workspace.rs`).
+- **Step 3 is ✅ done:** `toolbar` in `workspace.rs` spans the window above the dock.
+  It holds Run (primary) or Stop (danger), then Export, Host and Publish (outlined), then
+  the bot's state (C-055). The status bar keeps Logs, Problems, Rust, the language, the
+  Marketplace and Settings.
+- **Next, step 4:** a "Bot" item at the top of the project tree. Selecting it shows the
+  bot's settings (token, test server, license, hosting, GitHub) in Properties. With
+  nothing selected, Properties shows a short empty state instead of those settings.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

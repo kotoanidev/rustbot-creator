@@ -2661,6 +2661,21 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-055 — Where the UI ergonomics put things (D-215–D-217)
+- **Date:** 2026-11-30
+- **Choice:**
+  - **Toolbar:** it spans the window above the dock, not only the editor, so Run stays
+    in reach while a code tab or Settings is in front.
+    - Run is the primary button and Stop the danger one.
+    - Export, Host and Publish are outlined, followed by the bot's state.
+  - **Bottom panel:** 180 px when open. The status bar's "Logs" and "Problems: N" open
+    and close it on their tab.
+  - **Canvas:**
+    - zoom 30–200%;
+    - a graph opened for the first time is fitted only if it does not fit at 100%, and
+      fitting never zooms in past 100%;
+    - F and "Fit" fit the graph.
+
 ### C-054 — The economy template, and Fluent checked in templates
 - **Date:** 2026-11-30
 - **Choice:**
