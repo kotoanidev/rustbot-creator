@@ -195,6 +195,11 @@ layer, before the scope widens.
 - [x] A dot grid, and nodes snapping to it (Alt turns it off)
 - [x] Animated zoom and fit; the canvas scrolls while dragging at its edge
 
+## Phase 18 — Redesign (D-221)
+- [x] Every screen rendered to PNG without a window (C-057); component icons drawn
+- [ ] An audit of every screen and flow, and proposals the owner chooses from
+- [ ] The chosen design, built screen by screen
+
 # Later (order still to be decided)
 - Paid marketplace items through RustBot Cloud (D-197); plugin panels and integrations
   with capability grants (D-189)

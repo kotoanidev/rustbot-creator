@@ -1937,6 +1937,13 @@ alternatives that were considered, and why.
     snapping off.
 - **Alternatives:** any subset.
 
+### D-221 — A redesign of the look and the function of the whole app
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** the look is still not satisfying after D-214 to D-220. Maximum effort goes
+  into the look **and** the function of the app, with no "AI slop". Every screen is first
+  audited on real renders, and the direction is proposed to the owner as pictures before
+  it is built.
+
 ---
 
 ## Defaults chosen by Claude (reviewable)
@@ -2698,6 +2705,16 @@ alternatives that were considered, and why.
   - **A deploy without a `Cargo.lock`** gets one from the fetch step, which resolves it
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
+
+### C-057 — The app is looked at in pictures rendered without a window (D-221)
+- **Date:** 2026-11-30
+- **Choice:** the ignored test `shots` renders every screen to PNG files with gpui's
+  headless renderer, so the UI is judged on what the app draws, in both themes and
+  languages and at several window sizes. It needs no new dependency. It refuses to run
+  with a session bus, so it cannot reach the keyring, and it uses a temporary folder for
+  projects and settings.
+- **Found with it:** the app never registered gpui-kit's assets, so no component icon was
+  drawn (select chevrons, check marks, the dock's buttons). `main.rs` registers them now.
 
 ### C-056 — How several selected nodes behave (D-220)
 - **Date:** 2026-11-30

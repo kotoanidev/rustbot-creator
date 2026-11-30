@@ -645,8 +645,10 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - a node, a wire or a box dragged within 40 px of the canvas's edge scrolls it by up to
     14 px a frame, from a 16 ms timer task (`scroll_at_edge`);
   - tests see glides end at once (`GLIDE` is zero under `cfg(test)`).
-- **Next:** the owner tries the canvas with a mouse and a touchpad. Then ask what comes
-  next (D-043).
+- **Phase 18, the redesign (D-221), is in progress.** The owner finds the look still not
+  satisfying. `shots.rs` renders every screen to PNG (C-057), and the component icons are
+  drawn now. An audit of every screen is under way. **Next:** proposals as pictures, the
+  owner's choice recorded as D-222 and on, and only then the build.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with
@@ -672,8 +674,6 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
    day. Fix the Worker and `wrangler.jsonc` from what it shows (C-045).
 
 ## Blocked on the owner
-- The `gh` sign-in on the owner's machine expired on 2026-11-29, so commits wait
-  locally until `gh auth login -h github.com`, then `git push`.
 - The open questions in `docs/DECISIONS.md` belong to later phases.
 
 ## Blocked on djs-rs
