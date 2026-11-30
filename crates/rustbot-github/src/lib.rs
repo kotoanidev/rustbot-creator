@@ -256,7 +256,8 @@ impl Github {
 
     /// Sends `files` (paths with `/`) as the whole project, in one commit on the default
     /// branch. `expected` is the commit sent last, or `None` for an empty repository.
-    /// Anything else at the top of the branch is not overwritten.
+    /// Anything else at the top of the branch is not overwritten, except, with `None`,
+    /// the `.gitignore` commit an earlier send that failed partway made.
     ///
     /// # Errors
     /// [`Error::Changed`] when the branch is not at `expected`, also when it moves during
@@ -270,10 +271,14 @@ impl Github {
         message: &str,
     ) -> Result<Sent, Error> {
         let head = self.head(token, repository)?;
-        if head.as_deref() != expected {
+        let repo = format!("/repos/{}", path_parts(&repository.full_name));
+        let ours = match (&head, expected) {
+            (Some(head), None) => self.is_first_commit(token, &repo, head)?,
+            _ => false,
+        };
+        if head.as_deref() != expected && !ours {
             return Err(Error::Changed);
         }
-        let repo = format!("/repos/{}", path_parts(&repository.full_name));
         let head = match head {
             Some(head) => head,
             None => self.first_commit(token, &repo, files, message)?,
@@ -361,6 +366,24 @@ impl Github {
             Some(&body),
         )?;
         sha(&value["commit"])
+    }
+
+    /// Whether `commit` is what [`Self::first_commit`] makes: no parents, and only
+    /// `.gitignore` in its tree.
+    fn is_first_commit(&self, token: &str, repo: &str, commit: &str) -> Result<bool, Error> {
+        let value = self.api("GET", &format!("{repo}/git/commits/{commit}"), token, None)?;
+        if value["parents"]
+            .as_array()
+            .is_none_or(|parents| !parents.is_empty())
+        {
+            return Ok(false);
+        }
+        let tree = sha(&value["tree"])?;
+        let tree = self.api("GET", &format!("{repo}/git/trees/{tree}"), token, None)?;
+        let paths: Vec<&str> = tree["tree"].as_array().map_or_else(Vec::new, |entries| {
+            entries.iter().filter_map(|e| e["path"].as_str()).collect()
+        });
+        Ok(paths == [".gitignore"])
     }
 
     fn url(&self, path: &str) -> String {
@@ -710,7 +733,13 @@ mod tests {
         let sent = github.send("t1", &repository(), Some("h1"), &files(), "x");
         assert!(matches!(sent, Err(Error::Changed)), "{sent:?}");
         // A repository with commits is never taken as empty.
-        let (github, _) = stand_in(vec![(200, r#"{"object":{"sha":"h1"}}"#)]);
+        let (github, _) = stand_in(vec![
+            (200, r#"{"object":{"sha":"h1"}}"#),
+            (
+                200,
+                r#"{"sha":"h1","parents":[{"sha":"h0"}],"tree":{"sha":"t0"}}"#,
+            ),
+        ]);
         let sent = github.send("t1", &repository(), None, &files(), "x");
         assert!(matches!(sent, Err(Error::Changed)), "{sent:?}");
     }
@@ -762,6 +791,39 @@ mod tests {
         let request = requests.recv().unwrap();
         assert!(request.contains(r#""auto_init":true"#), "{request}");
         assert!(request.contains(r#""private":true"#), "{request}");
+    }
+
+    /// A send to an empty repository that failed after its `.gitignore` commit goes on
+    /// from it; a lone commit of someone else's is not overwritten.
+    #[test]
+    fn a_send_that_failed_partway_goes_on_from_its_first_commit() {
+        let (github, requests) = stand_in(vec![
+            (200, r#"{"object":{"sha":"c0"}}"#),
+            (200, r#"{"sha":"c0","parents":[],"tree":{"sha":"t0"}}"#),
+            (200, r#"{"sha":"t0","tree":[{"path":".gitignore"}]}"#),
+            (200, r#"{"sha":"c0","parents":[],"tree":{"sha":"t0"}}"#),
+            (201, r#"{"sha":"b1"}"#),
+            (201, r#"{"sha":"t1"}"#),
+            (201, r#"{"sha":"c1"}"#),
+            (200, r#"{"object":{"sha":"c1"}}"#),
+        ]);
+        let sent = github
+            .send("t1", &repository(), None, &files(), "Send")
+            .unwrap();
+        assert_eq!(sent, Sent::Commit("c1".to_owned()));
+        let all: Vec<String> = requests.try_iter().collect();
+        assert!(
+            !all.iter().any(|r| r.contains("contents/.gitignore")),
+            "{all:?}"
+        );
+
+        let (github, _) = stand_in(vec![
+            (200, r#"{"object":{"sha":"c0"}}"#),
+            (200, r#"{"sha":"c0","parents":[],"tree":{"sha":"t0"}}"#),
+            (200, r#"{"sha":"t0","tree":[{"path":"README.md"}]}"#),
+        ]);
+        let sent = github.send("t1", &repository(), None, &files(), "Send");
+        assert!(matches!(sent, Err(Error::Changed)), "{sent:?}");
     }
 
     /// A send to a real repository makes a commit, a second one finds nothing new, and

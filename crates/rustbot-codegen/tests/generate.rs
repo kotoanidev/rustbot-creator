@@ -1499,11 +1499,9 @@ fn idents(tokens: TokenStream, out: &mut Vec<String>) {
 fn content_cannot_inject_code() {
     let evil = r#"x"); std::process::exit(1); ("{{}} \" \\ {"#;
     let dir = tempfile::tempdir().unwrap();
-    let mut manifest = Manifest::new("Bot");
-    manifest.bot.package = "bot\"\n[dependencies]\nevil = \"1\"".to_owned();
-    let project = project(
+    let mut project = project(
         dir.path(),
-        manifest,
+        Manifest::new("Bot"),
         &[command(
             "ping",
             evil,
@@ -1513,6 +1511,8 @@ fn content_cannot_inject_code() {
             ),
         )],
     );
+    // Opening refuses such a package (rustbot-core); generation escapes it anyway.
+    project.manifest.bot.package = "bot\"\n[dependencies]\nevil = \"1\"".to_owned();
     let output = generate(&project, &Registry::with_core()).unwrap();
 
     let code = &output.files[Path::new("generated/src/commands/ping.rs")];

@@ -200,6 +200,14 @@ impl MarketPanel {
 
     fn remove(&mut self, item: &Item, cx: &mut Context<'_, Self>) {
         let Some(folders) = &self.folders else { return };
+        // Only what the marketplace installed: never the user's own file of that id.
+        if !folders
+            .installed()
+            .iter()
+            .any(|i| i.kind == item.kind && i.id == item.id)
+        {
+            return;
+        }
         let removed = match item.kind {
             Kind::Plugin => crate::plugins::remove(&item.id, cx)
                 .and_then(|()| folders.forget(Kind::Plugin, &item.id)),
@@ -255,7 +263,7 @@ impl MarketPanel {
             let install = match status {
                 Status::NotInstalled => Some("market-install"),
                 Status::Update => Some("market-update"),
-                Status::Installed => None,
+                Status::Installed | Status::Theirs => None,
             };
             if let Some(label) = install {
                 let item = item.clone();
@@ -270,14 +278,15 @@ impl MarketPanel {
                         })),
                 );
             } else {
-                actions = actions.child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(t("market-installed")),
-                );
+                actions = actions.child(div().text_sm().text_color(theme.muted_foreground).child(
+                    t(if status == Status::Theirs {
+                        "market-theirs"
+                    } else {
+                        "market-installed"
+                    }),
+                ));
             }
-            if status != Status::NotInstalled {
+            if matches!(status, Status::Installed | Status::Update) {
                 let item = item.clone();
                 actions = actions.child(
                     Button::new(("market-remove", ix))

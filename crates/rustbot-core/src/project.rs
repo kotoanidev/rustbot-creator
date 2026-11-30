@@ -65,6 +65,10 @@ pub enum Error {
     /// A path that is absolute or leaves the project folder.
     #[error("{}: not a path inside the project", .0.display())]
     InvalidPath(PathBuf),
+    /// `bot.package` is not a Cargo package name. It names files and folders, so one from
+    /// an untrusted project could otherwise lead writes out of an export folder.
+    #[error("{0:?} is not a valid package name")]
+    InvalidPackage(String),
 }
 
 /// A graph file with its layout, as loaded from `graphs/<kind>/<name>.json`.
@@ -129,6 +133,15 @@ impl Project {
             source,
         })?;
         check_schema(&manifest_path, manifest.schema)?;
+        let package = &manifest.bot.package;
+        if package.is_empty()
+            || package.len() > 64
+            || !package
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err(Error::InvalidPackage(package.clone()));
+        }
 
         let mut graphs = Vec::new();
         reject_symlink(&root.join("graphs"))?;

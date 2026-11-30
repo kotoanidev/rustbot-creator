@@ -309,7 +309,16 @@ pub(crate) fn create(state: &Entity<AppState>, name: String, private: bool, cx: 
         cx,
         move |github, token| {
             let repository = github.create_repository(token, &name, private)?;
-            let sent = github.head(token, &repository)?;
+            // GitHub may make a new repository's first commit a moment after it answers,
+            // and the link must start from that commit, or every send would be refused.
+            let mut sent = github.head(token, &repository)?;
+            for _ in 0..10 {
+                if sent.is_some() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                sent = github.head(token, &repository)?;
+            }
             Ok(Link {
                 repository,
                 sent,
@@ -453,13 +462,30 @@ pub(crate) fn set_up_cloudflare(
             }
             let repository = link.repository.clone();
             let cloudflare_token = cloudflare_token.trim().to_owned();
+            // Cloudflare's answer is reported as Cloudflare's, never through GitHub's
+            // errors, which could sign the user out of GitHub.
+            let lookup = cloudflare_token.clone();
+            let account = cx
+                .background_executor()
+                .spawn(async move { crate::cloudflare::account(&lookup) })
+                .await;
+            let account = match account {
+                Ok(account) => account,
+                Err(e) => {
+                    let _ = cx.update(|_, cx| {
+                        state.update(cx, |state, cx| {
+                            state.log_error(t_with("cloudflare-failed", &[("error", &e)]));
+                            cx.notify();
+                        });
+                    });
+                    return;
+                }
+            };
             let _ = cx.update(|_, cx| {
                 call(
                     &state,
                     cx,
                     move |github, token| {
-                        let account = crate::cloudflare::account(&cloudflare_token)
-                            .map_err(|message| Error::Api { status: 0, message })?;
                         for (name, value) in [
                             ("CLOUDFLARE_API_TOKEN", cloudflare_token.as_str()),
                             ("CLOUDFLARE_ACCOUNT_ID", account.as_str()),
@@ -510,6 +536,13 @@ pub(crate) fn send(state: &Entity<AppState>, message: String, cx: &mut App) {
         cx.emit(crate::state::SaveCode);
         state.save_now();
     });
+    // The code tabs save on `SaveCode` when this click's effects run, so `src/` is read
+    // after them, not as it was before the user's last edits.
+    let state = state.clone();
+    cx.defer(move |cx| send_saved(&state, message, cx));
+}
+
+fn send_saved(state: &Entity<AppState>, message: String, cx: &mut App) {
     let (link, files) = {
         let state = state.read(cx);
         (state.github.link.clone(), files(state))
@@ -600,20 +633,13 @@ fn files(state: &AppState) -> Result<BTreeMap<String, Vec<u8>>, String> {
         add(&path, text.into_bytes());
     }
     let lock = Path::new("generated/Cargo.lock");
-    let locked = plain(lock);
     let deploy = state
         .github
         .link
         .as_ref()
         .filter(|link| link.cloudflare)
-        .map(|link| {
-            crate::cloudflare::deploy_files(
-                project,
-                &link.repository.default_branch,
-                locked.is_some(),
-            )
-        });
-    if let Some(bytes) = locked {
+        .map(|link| crate::cloudflare::deploy_files(project, &link.repository.default_branch));
+    if let Some(bytes) = plain(lock) {
         add(lock, bytes);
     }
     for (path, bytes) in crate::export::user_code(&root.join("src")) {

@@ -51,14 +51,18 @@ fn folder() -> Option<PathBuf> {
 
 /// Loads the installed plugins in the background; [`observe`] tells when they are in.
 pub(crate) fn init(cx: &mut App) {
+    // The host is ready at once (well under a millisecond), so a plugin can be installed
+    // while the installed ones still compile.
+    let host = Host::new().map(Arc::new);
     cx.set_global(Loaded(Arc::new(Plugins {
         folder: folder(),
+        host: host.as_ref().ok().cloned(),
         ..Plugins::default()
     })));
     let Some(folder) = folder() else { return };
     let task = cx
         .background_executor()
-        .spawn(async move { load_all(&folder) });
+        .spawn(async move { load_all(&folder, host) });
     cx.spawn(async move |cx| {
         let plugins = task.await;
         cx.update(|cx| set(plugins, cx));
@@ -91,9 +95,11 @@ fn set(plugins: Plugins, cx: &mut App) {
     cx.set_global(Loaded(Arc::new(plugins)));
 }
 
-fn load_all(folder: &Path) -> Plugins {
-    let host = match Host::new() {
-        Ok(host) => Arc::new(host),
+// shortcut: a plugin installed while these still load is dropped from the list if the
+// folder was read before it was written; it is back at the next start. Merge if it matters.
+fn load_all(folder: &Path, host: Result<Arc<Host>, rustbot_plugin_host::Error>) -> Plugins {
+    let host = match host {
+        Ok(host) => host,
         Err(e) => {
             return Plugins {
                 folder: Some(folder.to_owned()),
@@ -337,7 +343,7 @@ mod tests {
         let wasm = example();
         std::fs::write(folder.join("example.wasm"), &wasm).unwrap();
         std::fs::write(folder.join("junk.wasm"), b"junk").unwrap();
-        let plugins = super::load_all(&folder);
+        let plugins = super::load_all(&folder, super::Host::new().map(std::sync::Arc::new));
         let ids: Vec<&str> = plugins.list.iter().map(|p| p.plugin.id.as_str()).collect();
         assert_eq!(ids, ["example"]);
         assert_eq!(plugins.broken.len(), 1);

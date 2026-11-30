@@ -311,7 +311,20 @@ pub(crate) fn install_detail(plugin: &rustbot_plugin_host::Plugin) -> String {
     let nodes: Vec<String> = plugin
         .nodes
         .iter()
-        .map(|node| crate::i18n::t_or(&format!("node-{}", node.id.replace('.', "-")), &node.id))
+        .map(|node| {
+            // The plugin's own texts: one being installed has none in the app yet.
+            let id = format!("node-{}", node.id.replace('.', "-"));
+            let text = |language: &str| {
+                plugin
+                    .texts
+                    .iter()
+                    .find(|(l, _)| l == language)
+                    .and_then(|(l, source)| crate::i18n::format_in(source, l, &id))
+            };
+            text(crate::i18n::language())
+                .or_else(|| text("en"))
+                .unwrap_or_else(|| node.id.clone())
+        })
         .collect();
     format!(
         "{}\n\n{}\n{}",

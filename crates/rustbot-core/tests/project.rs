@@ -123,6 +123,21 @@ fn newer_format_is_rejected() {
     );
 }
 
+/// The package names files and folders of exports and services, so a project from
+/// elsewhere cannot use it to reach outside them.
+#[test]
+fn a_package_name_that_is_a_path_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    Project::create(dir.path(), Manifest::new("Bot")).unwrap();
+    let path = dir.path().join("project.toml");
+    let text = fs::read_to_string(&path)
+        .unwrap()
+        .replace("package = \"bot\"", "package = \"../../evil\"");
+    fs::write(&path, text).unwrap();
+    let err = Project::open(dir.path()).unwrap_err();
+    assert!(matches!(err, Error::InvalidPackage(_)), "{err}");
+}
+
 #[test]
 fn unknown_settings_are_rejected() {
     let dir = tempfile::tempdir().unwrap();

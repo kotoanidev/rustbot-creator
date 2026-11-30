@@ -1790,6 +1790,14 @@ alternatives that were considered, and why.
   and SHA-256 on each pull request.
 - **Alternatives:** the owner creates it from files Claude prepares; another name.
 
+### D-205 — A review and clean-up round comes next
+- **Date:** 2026-11-30 · **Decided by:** Owner
+- **Decision:** After phase 14, the code of phases 4, 8, 9, 13 and 14, none of it tried
+  live yet, is reviewed for bugs and security: tokens, downloads, plugins. Tests and
+  documents are filled in where they are thin, before the next large part.
+- **Alternatives:** new bot templates; plugin panels and integrations; Cloudflare
+  Workers bots.
+
 ---
 
 ## Defaults chosen by Claude (reviewable)
@@ -2552,6 +2560,30 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-049 — Fixes from the review of phases 4–14 (D-205)
+- **Date:** 2026-11-30
+- **Choice:**
+  - **Send:** "Send" reads `src/` after the code tabs have saved (`App::defer`), so the
+    commit has the code the editor shows.
+  - **Empty repositories:** a send to an empty repository goes on from a commit with no
+    parents and only `.gitignore`, which is what an earlier send that failed partway
+    leaves. Any other commit is still never overwritten.
+  - **New repositories:** "Create repository" waits up to 10 seconds for GitHub's first
+    commit, so the link starts from it.
+  - **Cloudflare:**
+    - the account lookup has its own error message, and never goes through GitHub's
+      errors, which sign out on some messages;
+    - the Dockerfile builds without `--locked`, because a `Cargo.lock` older than the
+      manifest (e.g. before a plugin added a crate) would fail every deploy.
+  - **Marketplace:** it never replaces or removes a file it did not install.
+  - **Plugins:** the plugin host is made at start, which takes under a millisecond, so a
+    plugin can be installed while the others still compile. The install warning names
+    nodes from the plugin's own texts.
+  - **Projects:** opening a project refuses a `bot.package` that is not a Cargo package
+    name (letters, digits, `_` and `-`, at most 64). It names files and folders of
+    exports, so a project from elsewhere could otherwise lead writes out of the chosen
+    folder.
+
 ### C-048 — How the marketplace works in the app
 - **Date:** 2026-11-29
 - **Choice:**
@@ -2578,9 +2610,13 @@ alternatives that were considered, and why.
       `<config dir>/themes/<id>.json`, where the theme watcher picks it up.
 
     `<data dir>/market.json` keeps each installed item's kind, id, version and SHA-256.
-  - **Status:** "Installed" when the item is there with the index's SHA-256; "Update"
-    when it is there but recorded otherwise, e.g. older or installed from a file;
-    "Install" when it is not there.
+  - **Status:**
+    - "Installed" when the item is there with the index's SHA-256;
+    - "Update" when the marketplace installed another version;
+    - "You already have one with this id", with no buttons, when the item is there but
+      not from the marketplace, e.g. the user's own theme or a plugin from a file. The
+      marketplace never replaces or removes such a file (C-049);
+    - "Install" when it is not there.
   - **The tab:** "Marketplace" opens from the status bar and the welcome screen. It
     fetches the index when it is first made and on "Refresh", never at start (D-200).
     It has filters, a search over name, author, id and description, and one
@@ -2651,7 +2687,8 @@ alternatives that were considered, and why.
       full commit SHAs and wrangler to an exact version, since they get the
       repository's secrets. They are updated on purpose in app releases;
     - a root `Dockerfile`: `rust:<RUST_VERSION>-trixie` builds `generated/`, with CMake
-      for `voice`, and `debian:trixie-slim` runs it;
+      for `voice`, and `debian:trixie-slim` runs it. The build follows the sent
+      `Cargo.lock` without `--locked` (C-049);
     - a root `wrangler.jsonc`: one `lite` container at most, a SQLite Durable Object,
       and a cron trigger every minute;
     - `deploy/cloudflare/worker.js`: a Durable Object that starts the container when it

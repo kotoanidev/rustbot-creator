@@ -314,8 +314,11 @@ pub(crate) enum Status {
     NotInstalled,
     /// Installed as the index has it.
     Installed,
-    /// Installed, but not this version, or not from the marketplace.
+    /// Installed from the marketplace, but not this version.
     Update,
+    /// There, but not from the marketplace, e.g. the user's own theme or a plugin from a
+    /// file: never replaced or removed from the marketplace.
+    Theirs,
 }
 
 /// `item`'s status, from what is installed and whether its file or plugin is there.
@@ -326,7 +329,8 @@ pub(crate) fn status(item: &Item, installed: &[Installed], present: bool) -> Sta
     match (present, recorded) {
         (false, _) => Status::NotInstalled,
         (true, Some(i)) if i.sha256 == item.sha256 => Status::Installed,
-        (true, _) => Status::Update,
+        (true, Some(_)) => Status::Update,
+        (true, None) => Status::Theirs,
     }
 }
 
@@ -442,6 +446,8 @@ mod tests {
             super::status(&night2, &folders.installed(), true),
             Status::Update
         );
+        // The user's own file with that id.
+        assert_eq!(super::status(&night2, &[], true), Status::Theirs);
         assert!(folders.install_file(&night2, b"not a theme").is_err());
         folders.remove_file(Kind::Theme, "night").unwrap();
         assert!(!present(Kind::Theme, "night"));

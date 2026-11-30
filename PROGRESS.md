@@ -488,7 +488,28 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - open "Marketplace" in the app and install "Example";
   - review the pull requests to the index from now on. Its branch rules are
     repository settings, so they are the owner's to choose (D-006).
-- **Next:** ask the owner what comes after phase 14 (D-043).
+
+### Review and clean-up round (D-205), in progress
+- **Round 1 is ✅ done (C-049).** A `/code-review high` of `6072f96..HEAD` (phases 8–14)
+  gave 9 findings, and all were checked against the code and fixed with tests where they
+  are logic:
+  - Send read `src/` before the code tabs saved;
+  - a send to an empty repository that failed partway stuck its link;
+  - a new repository could start without its first commit;
+  - `--locked` broke Cloudflare deploys after a plugin added a crate;
+  - the marketplace could replace or remove the user's own theme or plugin;
+  - Cloudflare's errors went through GitHub's;
+  - two Cloudflare messages bypassed Fluent;
+  - the install warning named a new plugin's nodes by id;
+  - "plugin-no-host" came up for installs right after start.
+
+  On top of the review: opening a project now refuses a `bot.package` that is not a
+  package name, since export used it in paths.
+- **Next, round 2:**
+  - a security review (`/security-review`-style) of tokens (keyring, GitHub, Cloudflare,
+    the bot token in hosting and secrets), downloads (toolchain, marketplace) and
+    plugins (host limits, generated code);
+  - then thin tests and stale docs: README, `docs/` against the code.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

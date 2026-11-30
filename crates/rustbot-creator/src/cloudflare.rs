@@ -22,12 +22,8 @@ const MADE: &str =
     "Made by RustBot Creator at every send to GitHub (D-185): do not edit, it is replaced.";
 
 /// The files that deploy the bot from GitHub Actions: the workflow, the image and the
-/// Worker that keeps it running. `locked` when the send carries `generated/Cargo.lock`.
-pub(crate) fn deploy_files(
-    project: &Project,
-    branch: &str,
-    locked: bool,
-) -> BTreeMap<PathBuf, Vec<u8>> {
+/// Worker that keeps it running.
+pub(crate) fn deploy_files(project: &Project, branch: &str) -> BTreeMap<PathBuf, Vec<u8>> {
     let package = &project.manifest.bot.package;
     let branch = serde_json::to_string(branch).unwrap_or_else(|_| "\"main\"".to_owned());
     let workflow = format!(
@@ -72,13 +68,14 @@ jobs:
     } else {
         ""
     };
-    let locked = if locked { " --locked" } else { "" };
+    // Without `--locked`: the sent `Cargo.lock` is followed, but one older than the
+    // manifest, e.g. before a plugin node added a crate, is brought up to date.
     let dockerfile = format!(
         "# {MADE}\n\
          FROM rust:{rust}-trixie AS build\n\
          {cmake}WORKDIR /bot\n\
          COPY . .\n\
-         RUN cargo build --release{locked} --manifest-path generated/Cargo.toml\n\
+         RUN cargo build --release --manifest-path generated/Cargo.toml\n\
          \n\
          FROM debian:trixie-slim\n\
          RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \\\n    \
@@ -202,14 +199,13 @@ fn account_in(body: &Value) -> Result<String, String> {
     if body["success"] != true {
         return Err(body["errors"][0]["message"]
             .as_str()
-            .unwrap_or("Cloudflare refused the token")
-            .to_owned());
+            .map_or_else(|| crate::i18n::t("cloudflare-refused"), str::to_owned));
     }
     // shortcut: the first account; ask which one if a token reaching several is common.
     body["result"][0]["id"]
         .as_str()
         .map(str::to_owned)
-        .ok_or_else(|| "the token reaches no Cloudflare account".to_owned())
+        .ok_or_else(|| crate::i18n::t("cloudflare-no-account"))
 }
 
 #[cfg(test)]
@@ -223,7 +219,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
         project.manifest.bot.package = "my_bot".to_owned();
-        let files = super::deploy_files(&project, "main", true);
+        let files = super::deploy_files(&project, "main");
         let text = |path: &str| String::from_utf8(files[Path::new(path)].clone()).unwrap();
         let workflow = text(".github/workflows/cloudflare.yml");
         assert!(workflow.contains("branches: [\"main\"]"), "{workflow}");
@@ -249,7 +245,7 @@ mod tests {
             "{dockerfile}"
         );
         assert!(
-            dockerfile.contains("--release --locked --manifest-path"),
+            dockerfile.contains("cargo build --release --manifest-path"),
             "{dockerfile}"
         );
         assert!(
@@ -262,7 +258,7 @@ mod tests {
         assert!(text("deploy/cloudflare/worker.js").contains("export class Bot"));
 
         project.manifest.djs_rs.features.push("voice".to_owned());
-        let files = super::deploy_files(&project, "release/1", false);
+        let files = super::deploy_files(&project, "release/1");
         let dockerfile = String::from_utf8(files[Path::new("Dockerfile")].clone()).unwrap();
         assert!(dockerfile.contains("install -y --no-install-recommends cmake"));
         assert!(

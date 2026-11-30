@@ -713,6 +713,9 @@ github-failed = Błąd GitHuba: { $error }
 github-graphs-invalid = Grafy mają problemy, więc projekt nie został wysłany. Problemy mówią, co jest nie tak.
 
 ## Cloudflare (D-183–D-185)
+cloudflare-failed = Cloudflare nie przyjął tokenu: { $error }
+cloudflare-refused = Cloudflare odrzucił token
+cloudflare-no-account = token nie ma dostępu do żadnego konta Cloudflare
 cloudflare-section = Cloudflare
 cloudflare-about = Wdrażaj bota na własne konto Cloudflare (plan Workers Paid) z GitHub Actions, przy każdym wysłaniu. Wklej token API utworzony z szablonu „Edit Cloudflare Workers”. Pamięć bota zaczyna się od zera za każdym razem, gdy Cloudflare zrestartuje jego kontener.
 cloudflare-token-placeholder = Token API Cloudflare
@@ -773,6 +776,7 @@ market-install = Zainstaluj
 market-update = Aktualizuj
 market-remove = Usuń
 market-installed = Zainstalowane
+market-theirs = Masz już taki o tym identyfikatorze
 market-working = Instalowanie…
 market-not-installed = Nie zainstalowano „{ $name }”: { $error }
 market-not-removed = Nie usunięto „{ $name }”: { $error }

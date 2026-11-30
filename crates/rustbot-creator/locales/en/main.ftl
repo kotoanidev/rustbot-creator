@@ -713,6 +713,9 @@ github-failed = GitHub failed: { $error }
 github-graphs-invalid = The graphs have problems, so the project was not sent. Problems says what is wrong.
 
 ## Cloudflare (D-183–D-185)
+cloudflare-failed = Cloudflare did not take the token: { $error }
+cloudflare-refused = Cloudflare refused the token
+cloudflare-no-account = the token reaches no Cloudflare account
 cloudflare-section = Cloudflare
 cloudflare-about = Deploy the bot to your own Cloudflare account (Workers Paid plan) from GitHub Actions, at every send. Paste an API token made from the "Edit Cloudflare Workers" template. The bot's memory starts empty whenever Cloudflare restarts its container.
 cloudflare-token-placeholder = Cloudflare API token
@@ -773,6 +776,7 @@ market-install = Install
 market-update = Update
 market-remove = Remove
 market-installed = Installed
+market-theirs = You already have one with this id
 market-working = Installing…
 market-not-installed = “{ $name }” was not installed: { $error }
 market-not-removed = “{ $name }” was not removed: { $error }
