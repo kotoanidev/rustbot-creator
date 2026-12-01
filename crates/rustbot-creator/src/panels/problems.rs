@@ -1,6 +1,7 @@
 //! Problems in the project's graphs, in the bottom panel.
 
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme as _, Icon, h_flex};
 use gpui_kit::{
     Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
@@ -13,7 +14,7 @@ use rustbot_core::template::TemplateError;
 use crate::i18n::{t, t_with};
 use crate::state::AppState;
 use crate::summary::field_name;
-use crate::ui::SMALL;
+use crate::ui::hint;
 
 pub(crate) struct Problems {
     focus: FocusHandle,
@@ -37,7 +38,7 @@ impl Render for Problems {
         let state = self.state.read(cx);
         // Problems block Run; warnings, after them, do not (D-085). A click shows the node
         // (D-090).
-        let lines: Vec<(String, bool, usize, Option<rustbot_core::NodeId>)> = [false, true]
+        let lines: Vec<(String, String, bool, usize, Option<rustbot_core::NodeId>)> = [false, true]
             .into_iter()
             .flat_map(|warning| {
                 state
@@ -57,12 +58,9 @@ impl Render for Problems {
                                 .as_ref()
                                 .and_then(|node| file.graph.nodes.get(node))
                                 .map(|node| node.kind.as_str());
-                            let text = format!(
-                                "{}: {}",
-                                place(file, &problem, state),
-                                describe(&problem, kind)
-                            );
-                            (text, warning, ix, problem.node)
+                            let place = place(file, &problem, state);
+                            let text = describe(&problem, kind);
+                            (text, place, warning, ix, problem.node)
                         })
                     })
             })
@@ -71,35 +69,36 @@ impl Render for Problems {
             return super::placeholder(t("problems-empty"), cx).into_any_element();
         }
         let theme = cx.theme();
+        let rows = lines.into_iter().enumerate();
         div()
+            .id("problems")
             .size_full()
-            .p(px(8.))
-            .text_size(SMALL)
-            .children(
-                lines
-                    .into_iter()
-                    .enumerate()
-                    .map(|(row, (line, warning, graph, node))| {
-                        let state = self.state.clone();
-                        div()
-                            .id(("problem", row))
-                            .test_support()
-                            .px(px(4.))
-                            .rounded(px(4.))
-                            .cursor_pointer()
-                            .hover(|line| line.bg(theme.list_hover))
-                            .text_color(if warning {
-                                theme.warning
-                            } else {
-                                theme.foreground
-                            })
-                            .on_click(move |_, _, cx| {
-                                let node = node.clone();
-                                state.update(cx, |state, cx| state.show_node(graph, node, cx));
-                            })
-                            .child(line)
-                    }),
-            )
+            .overflow_y_scroll()
+            .p(px(4.))
+            .children(rows.map(|(row, (text, place, warning, graph, node))| {
+                let state = self.state.clone();
+                let (icon, color) = if warning {
+                    (IconName::TriangleAlert, theme.warning)
+                } else {
+                    (IconName::CircleX, theme.danger)
+                };
+                h_flex()
+                    .id(("problem", row))
+                    .test_support()
+                    .items_start()
+                    .gap(px(8.))
+                    .px(px(8.))
+                    .py(px(3.))
+                    .rounded(px(4.))
+                    .hover(|line| line.bg(theme.list_hover))
+                    .on_click(move |_, _, cx| {
+                        let node = node.clone();
+                        state.update(cx, |state, cx| state.show_node(graph, node, cx));
+                    })
+                    .child(Icon::new(icon).size(px(14.)).mt(px(3.)).text_color(color))
+                    .child(div().flex_1().min_w_0().child(text))
+                    .child(hint(place, cx).pt(px(1.)))
+            }))
             .into_any_element()
     }
 }

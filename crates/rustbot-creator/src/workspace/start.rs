@@ -7,22 +7,18 @@ use std::time::{Duration, SystemTime};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px, relative, rems,
+    ParentElement as _, SharedString, Styled as _, Window, div, px, relative, rems,
 };
 use rustbot_core::GraphKind;
 
 use super::{Over, Workspace};
 use crate::i18n::{t, t_count, t_with};
-use crate::panels::canvas_color;
 use crate::templates::TemplateFile;
-use crate::ui::{SMALL, TITLE};
+use crate::ui::{SMALL, heading, list, page};
 
 const RAIL: f32 = 240.;
-const PAGE: f32 = 900.;
 const CARD: f32 = 200.;
 
 /// What the start page shows, read in the background: a folder may be on a slow disk.
@@ -309,27 +305,15 @@ impl Workspace {
         let columns = (width / px(CARD + 10.)).floor().clamp(1., 4.) as u16;
         let templates = self.templates(columns, cx);
         let theme = cx.theme();
-        div()
-            .id("start-scroll")
-            .size_full()
-            .overflow_y_scroll()
-            .bg(canvas_color(theme))
-            .child(
-                v_flex()
-                    .px(px(40.))
-                    .py(px(28.))
-                    .w_full()
-                    .max_w(px(PAGE + 80.))
-                    .gap(px(28.))
-                    .children(
-                        self.error
-                            .clone()
-                            .map(|error| div().text_color(theme.danger).child(error)),
-                    )
-                    .children(recent)
-                    .child(templates),
+        let content = v_flex()
+            .children(
+                self.error
+                    .clone()
+                    .map(|error| div().text_color(theme.danger).child(error)),
             )
-            .into_any_element()
+            .children(recent)
+            .child(templates);
+        page("start-scroll", content, cx).into_any_element()
     }
 
     /// The projects opened last, each opened with a click (D-217).
@@ -339,19 +323,10 @@ impl Workspace {
             .enumerate()
             .map(|(ix, project)| recent_row(ix, project, cx))
             .collect();
-        let theme = cx.theme();
         v_flex()
             .gap(px(10.))
-            .child(title(t("welcome-recent")))
-            .child(
-                v_flex()
-                    .bg(theme.background)
-                    .border_1()
-                    .border_color(theme.border)
-                    .rounded(px(8.))
-                    .overflow_hidden()
-                    .children(rows),
-            )
+            .child(heading(t("welcome-recent")))
+            .child(list(rows, cx))
     }
 
     /// The templates as cards (D-115), each opening the folder dialog.
@@ -390,7 +365,7 @@ impl Workspace {
                         cx.notify();
                     }))
             }))
-            .child(title(t(if self.choosing {
+            .child(heading(t(if self.choosing {
                 "choose-template"
             } else {
                 "start-templates"
@@ -423,13 +398,6 @@ impl Workspace {
     }
 }
 
-fn title(text: String) -> gpui_kit::Div {
-    div()
-        .text_size(TITLE)
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(text)
-}
-
 /// A row of the left side: an icon and a name, from the left edge.
 fn rail_button(id: &'static str, icon: IconName, text: String) -> Button {
     Button::new(id)
@@ -449,13 +417,9 @@ fn rail_button(id: &'static str, icon: IconName, text: String) -> Button {
 
 /// A recent project: its name and folder, what it has, and when it was last changed. The
 /// × that takes it off the list shows under the pointer.
-fn recent_row(
-    ix: usize,
-    project: &Recent,
-    cx: &mut Context<'_, Workspace>,
-) -> impl IntoElement + use<> {
+fn recent_row(ix: usize, project: &Recent, cx: &mut Context<'_, Workspace>) -> gpui_kit::Div {
     let theme = cx.theme();
-    let (muted, border) = (theme.muted_foreground, theme.border);
+    let muted = theme.muted_foreground;
     let (name, path) = folder_label(&project.root);
     let passed = project
         .changed
@@ -510,20 +474,15 @@ fn recent_row(
             }
             cx.notify();
         }));
-    div()
-        .relative()
-        .group(group.clone())
-        .when(ix > 0, |row| row.border_t_1().border_color(border))
-        .child(row)
-        .child(
-            div()
-                .absolute()
-                .right(px(12.))
-                .top(px(16.))
-                .invisible()
-                .group_hover(group, gpui_kit::Styled::visible)
-                .child(remove),
-        )
+    div().relative().group(group.clone()).child(row).child(
+        div()
+            .absolute()
+            .right(px(12.))
+            .top(px(16.))
+            .invisible()
+            .group_hover(group, gpui_kit::Styled::visible)
+            .child(remove),
+    )
 }
 
 /// A template's card: what it is, and what the bot does.

@@ -4,18 +4,22 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex,
+};
 use gpui_kit::{
-    AppContext as _, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, PromptLevel, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight, IntoElement,
+    ParentElement as _, PromptLevel, Render, SharedString, Styled as _, Subscription, Window, div,
+    px,
 };
 
 use crate::i18n::{t, t_with};
 use crate::market::{Folders, Item, Kind, Status};
-use crate::ui::SMALL;
+use crate::ui::{SMALL, heading, hint, list, page};
 
 /// Where the panel gets files: the network, or a stand-in in tests.
 type Source = Arc<crate::market::Fetch>;
@@ -240,8 +244,7 @@ impl MarketPanel {
             .collect()
     }
 
-    fn row(&self, ix: usize, item: &Item, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme();
+    fn row(&self, ix: usize, item: &Item, cx: &mut Context<'_, Self>) -> Div {
         let status = self
             .statuses
             .get(&(item.kind, item.id.clone()))
@@ -261,80 +264,82 @@ impl MarketPanel {
         if working {
             actions = actions.child(t("market-working"));
         } else {
-            let install = match status {
-                Status::NotInstalled => Some("market-install"),
-                Status::Update => Some("market-update"),
-                Status::Installed | Status::Theirs => None,
-            };
-            if let Some(label) = install {
-                let item = item.clone();
-                actions = actions.child(
-                    Button::new(("market-install", ix))
-                        .primary()
-                        .small()
-                        .label(t(label))
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.install(item.clone(), window, cx);
-                        })),
-                );
-            } else {
-                actions = actions.child(
-                    div()
-                        .text_size(SMALL)
-                        .text_color(theme.muted_foreground)
-                        .child(t(if status == Status::Theirs {
-                            "market-theirs"
-                        } else {
-                            "market-installed"
-                        })),
-                );
+            if matches!(status, Status::Installed | Status::Theirs) {
+                let text = t(if status == Status::Theirs {
+                    "market-theirs"
+                } else {
+                    "market-installed"
+                });
+                actions = actions.child(hint(text, cx));
             }
             if matches!(status, Status::Installed | Status::Update) {
                 let item = item.clone();
                 actions = actions.child(
                     Button::new(("market-remove", ix))
+                        .ghost()
                         .small()
                         .label(t("market-remove"))
                         .disabled(busy)
                         .on_click(cx.listener(move |this, _, _, cx| this.remove(&item, cx))),
                 );
             }
+            if matches!(status, Status::NotInstalled | Status::Update) {
+                let item = item.clone();
+                let button = Button::new(("market-install", ix)).small().disabled(busy);
+                // An update is the one to notice in a list of things to install.
+                let button = if status == Status::Update {
+                    button.primary().label(t("market-update"))
+                } else {
+                    button.label(t("market-install"))
+                };
+                actions =
+                    actions.child(button.on_click(cx.listener(move |this, _, window, cx| {
+                        this.install(item.clone(), window, cx);
+                    })));
+            }
         }
-        h_flex()
-            .gap(px(16.))
-            .p(px(10.))
-            .border_1()
-            .border_color(theme.border)
+        let theme = cx.theme();
+        let icon = match item.kind {
+            Kind::Plugin => IconName::Package,
+            Kind::Template => IconName::LayoutTemplate,
+            Kind::Theme => IconName::Palette,
+        };
+        let icon = div()
+            .size(px(36.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
             .rounded(px(6.))
+            .bg(theme.secondary)
+            .child(
+                Icon::new(icon)
+                    .size(px(18.))
+                    .text_color(theme.muted_foreground),
+            );
+        let by = t_with(
+            "market-by",
+            &[("version", &item.version), ("author", &item.author)],
+        );
+        let name = h_flex()
+            .gap(px(8.))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(item.name.clone()),
+            )
+            .child(hint(format!("{kind} · {by}"), cx));
+        h_flex()
+            .gap(px(14.))
+            .px(px(14.))
+            .py(px(10.))
+            .child(icon)
             .child(
                 v_flex()
                     .flex_1()
+                    .min_w_0()
                     .gap(px(2.))
-                    .child(
-                        h_flex()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(item.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(SMALL)
-                                    .text_color(theme.muted_foreground)
-                                    .child(kind),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(SMALL)
-                            .text_color(theme.muted_foreground)
-                            .child(t_with(
-                                "market-by",
-                                &[("version", &item.version), ("author", &item.author)],
-                            )),
-                    )
+                    .child(name)
                     .child(div().text_size(SMALL).child(item.about().to_owned())),
             )
             .child(actions)
@@ -356,82 +361,85 @@ impl Render for MarketPanel {
         let shown = self.shown(cx);
         let rows: Vec<_> = shown
             .into_iter()
-            .map(|(ix, item)| self.row(ix, &item, cx).into_any_element())
+            .map(|(ix, item)| self.row(ix, &item, cx))
             .collect();
-        let filter_button = |id: &'static str, kind: Option<Kind>, label: &str, this: &Self| {
-            let button = Button::new(id).small().label(t(label));
-            let button = if this.filter == kind {
-                button.primary()
-            } else {
-                button.ghost()
-            };
-            button.on_click(cx.listener(move |this, _, _, cx| {
-                this.filter = kind;
-                cx.notify();
-            }))
+        let filter_button = |id: &'static str, kind: Option<Kind>| {
+            Button::new(id)
+                .ghost()
+                .small()
+                .label(t(id))
+                .selected(self.filter == kind)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.filter = kind;
+                    cx.notify();
+                }))
         };
         let filters = h_flex()
-            .gap(px(6.))
-            .child(filter_button("market-all", None, "market-all", self))
-            .child(filter_button(
-                "market-plugins",
-                Some(Kind::Plugin),
-                "market-plugins",
-                self,
-            ))
-            .child(filter_button(
-                "market-templates",
-                Some(Kind::Template),
-                "market-templates",
-                self,
-            ))
-            .child(filter_button(
-                "market-themes",
-                Some(Kind::Theme),
-                "market-themes",
-                self,
-            ));
-        let theme = cx.theme();
-        let hint = |text: String| {
-            div()
-                .text_size(SMALL)
-                .text_color(theme.muted_foreground)
-                .child(text)
+            .gap(px(4.))
+            .child(filter_button("market-all", None))
+            .child(filter_button("market-plugins", Some(Kind::Plugin)))
+            .child(filter_button("market-templates", Some(Kind::Template)))
+            .child(filter_button("market-themes", Some(Kind::Theme)));
+        let refresh = |id: &'static str| {
+            Button::new(id)
+                .small()
+                .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))
+        };
+        let note = |icon: AnyElement, text: String| {
+            v_flex()
+                .items_center()
+                .gap(px(12.))
+                .py(px(48.))
+                .child(icon)
+                .child(hint(text, cx))
+        };
+        let icon = |icon: IconName| {
+            Icon::new(icon)
+                .size(px(22.))
+                .text_color(cx.theme().muted_foreground)
+                .into_any_element()
         };
         let body = match &self.index {
-            Index::Loading => hint(t("market-loading")).into_any_element(),
-            Index::Failed(e) => hint(t_with("market-failed", &[("error", e)])).into_any_element(),
-            Index::Ready(_) if rows.is_empty() => hint(t("market-empty")).into_any_element(),
-            Index::Ready(_) => v_flex().gap(px(8.)).children(rows).into_any_element(),
+            Index::Loading => note(Spinner::new().into_any_element(), t("market-loading")),
+            Index::Failed(e) => note(
+                icon(IconName::TriangleAlert),
+                t_with("market-failed", &[("error", e)]),
+            )
+            .child(refresh("market-retry").label(t("market-refresh"))),
+            Index::Ready(_) if rows.is_empty() => note(icon(IconName::Search), t("market-empty")),
+            Index::Ready(_) => list(rows, cx),
         };
-        v_flex()
-            .id("market")
-            .size_full()
-            .overflow_y_scroll()
-            .p(px(16.))
-            .gap(px(12.))
-            .bg(theme.background)
-            .text_color(theme.foreground)
+        let search = Input::new(&self.search)
+            .small()
+            .prefix(Icon::new(IconName::Search).small());
+        let header = v_flex()
+            .gap(px(2.))
             .child(
                 h_flex()
-                    .gap(px(12.))
-                    .child(div().text_xl().child(t("market")))
+                    .justify_between()
+                    .child(heading(t("market")))
                     .child(
-                        Button::new("market-refresh")
-                            .small()
-                            .label(t("market-refresh"))
-                            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+                        refresh("market-refresh")
+                            .ghost()
+                            .icon(IconName::RefreshCw)
+                            .tooltip(t("market-refresh")),
                     ),
             )
-            .child(hint(t("market-about")))
-            .child(
-                h_flex()
-                    .gap(px(12.))
-                    .child(filters)
-                    .child(div().w(px(260.)).child(Input::new(&self.search).small())),
-            )
-            .children(self.message.clone().map(hint))
-            .child(body)
+            .child(hint(t("market-about"), cx));
+        let content = v_flex().child(
+            v_flex()
+                .gap(px(14.))
+                .child(header)
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .child(filters)
+                        .child(div().w(px(240.)).child(search)),
+                )
+                .children(self.message.clone().map(|message| hint(message, cx)))
+                .child(body),
+        );
+        page("market", content, cx)
     }
 }
 

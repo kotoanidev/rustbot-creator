@@ -51,6 +51,7 @@ problems-empty = Brak problemów.
 ## Pasek stanu.
 status-stopped = Bot zatrzymany
 status-problems = Problemy: { $count }
+status-warnings = Ostrzeżenia: { $count }
 status-no-problems = Brak problemów
 save-saved = Zapisano
 save-pending = Zapisywanie…
@@ -464,20 +465,18 @@ settings-toolchain-missing = Rust nie jest jeszcze zainstalowany. Zainstaluje go
 settings-toolchain-measuring = Sprawdzam…
 
 # The first-run wizard (D-128)
-wizard-title = Witaj w RustBot Creator
-wizard-step = Krok { $number } z { $count }: { $name }
 wizard-appearance = Język i wygląd
 wizard-appearance-about = Wybierz język i wygląd. Później możesz je zmienić w Ustawieniach.
 wizard-toolchain = Narzędzia do budowania botów
 wizard-toolchain-about-gcc = Do zbudowania bota aplikacja potrzebuje systemowego kompilatora C (gcc) i własnej kopii Rusta, około 1 GB. Przed każdą instalacją pyta o zgodę.
 wizard-toolchain-about-msvc = Do zbudowania bota aplikacja potrzebuje narzędzi Microsoft C++ Build Tools (2–5 GB) i własnej kopii Rusta, około 1 GB. Przed każdą instalacją pyta o zgodę.
-wizard-msvc-found = ✓ Visual Studio Build Tools są zainstalowane.
-wizard-msvc-missing = ✗ Brakuje Visual Studio Build Tools.
+wizard-msvc-found = Visual Studio Build Tools są zainstalowane.
+wizard-msvc-missing = Brakuje Visual Studio Build Tools.
 wizard-checking = Sprawdzam…
-wizard-gcc-found = ✓ Kompilator C (gcc) jest zainstalowany.
-wizard-gcc-missing = ✗ Brakuje kompilatora C (gcc).
-wizard-rust-found = ✓ Rust { $version } jest zainstalowany.
-wizard-rust-missing = ✗ Rust { $version } nie jest jeszcze zainstalowany.
+wizard-gcc-found = Kompilator C (gcc) jest zainstalowany.
+wizard-gcc-missing = Brakuje kompilatora C (gcc).
+wizard-rust-found = Rust { $version } jest zainstalowany.
+wizard-rust-missing = Rust { $version } nie jest jeszcze zainstalowany.
 wizard-install = Zainstaluj
 wizard-project = Twój pierwszy bot
 wizard-project-about = Wszystko gotowe. Zacznij od szablonu: bota z gotowymi komendami, które możesz dowolnie zmieniać.

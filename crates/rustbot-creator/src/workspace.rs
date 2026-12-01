@@ -63,8 +63,8 @@ struct Bottom {
     seen: (u64, u64),
     /// The tab the status bar last opened, so its button closes it again.
     showing: Option<gpui_kit::component::dock::PanelId>,
-    /// How many problems the graphs have, for the status bar.
-    count: usize,
+    /// How many problems and warnings the graphs have, for the status bar.
+    count: (usize, usize),
 }
 
 /// A panel shown over the welcome screen.
@@ -467,14 +467,16 @@ impl Render for Workspace {
     }
 }
 
-/// How many problems the project's graphs have, as the Problems panel lists them.
-fn problem_count(state: &AppState) -> usize {
-    state
-        .project
-        .graphs
-        .iter()
-        .map(|file| state.registry.validate(&file.graph).len())
-        .sum()
+/// How many problems and warnings the project's graphs have, as the Problems panel lists
+/// them.
+fn problem_count(state: &AppState) -> (usize, usize) {
+    let graphs = state.project.graphs.iter().map(|file| &file.graph);
+    graphs.fold((0, 0), |(problems, warnings), graph| {
+        (
+            problems + state.registry.validate(graph).len(),
+            warnings + state.registry.warnings(graph).len(),
+        )
+    })
 }
 
 impl Workspace {
@@ -497,16 +499,23 @@ impl Workspace {
         let (logs, problems, count) = (bottom.logs, bottom.problems, bottom.count);
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let (icon, color, text) = if count == 0 {
-            (
-                IconName::CircleCheck,
-                theme.success,
-                t("status-no-problems"),
-            )
+        let (icon, color) = match count {
+            (0, 0) => (IconName::CircleCheck, theme.success),
+            (0, _) => (IconName::TriangleAlert, theme.warning),
+            _ => (IconName::CircleX, theme.danger),
+        };
+        let counted = |id: &str, count: usize| {
+            (count > 0).then(|| t_with(id, &[("count", &count.to_string())]))
+        };
+        let counts = [
+            counted("status-problems", count.0),
+            counted("status-warnings", count.1),
+        ];
+        let counts: Vec<String> = counts.into_iter().flatten().collect();
+        let text = if counts.is_empty() {
+            t("status-no-problems")
         } else {
-            let count = count.to_string();
-            let text = t_with("status-problems", &[("count", &count)]);
-            (IconName::TriangleAlert, theme.warning, text)
+            counts.join(" · ")
         };
         Some(
             h_flex()

@@ -205,7 +205,7 @@ layer, before the scope widens.
 - [x] Canvas: nodes that show their content, pins, wires, the zoom control
 - [x] Inspector: sections, a message field with variables, option cards
 - [x] The Discord preview (C-063)
-- [ ] Start page, wizard, Settings, Marketplace, Logs and Problems
+- [x] Start page, wizard, Settings, Marketplace, Logs and Problems (C-064, C-065)
 - [ ] Search with Ctrl+K
 - [ ] Emoji: reported upstream ([gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267)), and a workaround
 

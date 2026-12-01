@@ -2745,6 +2745,23 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-065 — Settings, the marketplace, the wizard, the guide, Problems and Logs (D-222)
+- **Date:** 2026-12-01
+- **Choice:**
+  - **Pages:** Settings, the marketplace and the Developer Portal guide are made of the
+    same parts in `ui.rs`: a page on the canvas's colour, headings, and framed lists of
+    rows.
+  - **Marketplace:** an icon for each kind of item, quiet "Install" buttons and a blue
+    "Update". Loading, no network and nothing found each have their own note, and no
+    network a button to try again.
+  - **Wizard:** its steps are listed on the left, with the ones done ticked.
+  - **Guide:** a step is ticked once Discord confirms it, and grey until its turn.
+    Icons replace "✓", "✗" and "•".
+  - **Problems:** each has an icon, and its place on the right. The list scrolls; before,
+    the lines below the panel's edge could not be reached.
+  - **Status bar:** warnings are counted beside problems. With warnings alone, it said
+    "No problems" while the panel listed them.
+
 ### C-064 — The start page (D-222)
 - **Date:** 2026-12-01
 - **Choice:**

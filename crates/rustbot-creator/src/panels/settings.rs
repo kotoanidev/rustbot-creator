@@ -3,19 +3,19 @@
 
 use std::path::Path;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme as _, IndexPath};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, IndexPath, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AppContext as _, Context, Entity, FocusHandle, FontWeight, IntoElement, ParentElement as _,
+    AppContext as _, Context, Div, Entity, FocusHandle, IntoElement, ParentElement as _,
     PathPromptOptions, PromptLevel, Render, SharedString, Styled as _, Subscription, Window, div,
     px,
 };
 
 use crate::i18n::{t, t_with};
 use crate::settings::{self, FONT_SIZES};
-use crate::ui::SMALL;
+use crate::ui::{heading, hint, list, page, row};
 
 type Choice = Entity<SelectState<Vec<SharedString>>>;
 
@@ -202,60 +202,69 @@ impl SettingsPanel {
     /// The installed plugins, each with "Remove", the files that are not plugins, and
     /// "Install from file…".
     fn plugins_part(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let hint = |text: String| {
-            div()
-                .text_size(SMALL)
-                .text_color(theme.muted_foreground)
-                .child(text)
-        };
         let plugins = crate::plugins::current(cx);
-        let mut part = v_flex()
-            .gap(px(8.))
-            .child(hint(t("settings-plugins-about")));
-        if plugins.list.is_empty() {
-            part = part.child(hint(t("settings-plugins-none")));
-        }
+        let icon = |icon: IconName, color| Icon::new(icon).size(px(16.)).text_color(color);
+        let mut rows = Vec::new();
         for (ix, installed) in plugins.list.iter().enumerate() {
             let plugin = &installed.plugin;
             let id = plugin.id.clone();
-            part = part.child(
-                h_flex()
-                    .gap(px(12.))
-                    .child(
-                        v_flex()
-                            .child(format!("{} {}", plugin.name, plugin.version))
-                            .child(hint(plugin_summary(plugin))),
-                    )
-                    .child(
-                        Button::new(("plugin-remove", ix))
-                            .label(t("settings-plugin-remove"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.plugin_error = crate::plugins::remove(&id, cx)
-                                    .err()
-                                    .map(|e| t_with("plugin-not-removed", &[("error", &e)]));
-                                cx.notify();
-                            })),
-                    ),
+            let name = h_flex()
+                .gap(px(8.))
+                .child(icon(IconName::Package, cx.theme().muted_foreground))
+                .child(plugin.name.clone())
+                .child(hint(plugin.version.clone(), cx));
+            rows.push(
+                row(name, Some(hint(plugin_summary(plugin), cx))).child(
+                    Button::new(("plugin-remove", ix))
+                        .outline()
+                        .small()
+                        .label(t("settings-plugin-remove"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.plugin_error = crate::plugins::remove(&id, cx)
+                                .err()
+                                .map(|e| t_with("plugin-not-removed", &[("error", &e)]));
+                            cx.notify();
+                        })),
+                ),
             );
         }
         for (path, error) in &plugins.broken {
             let file = path.display().to_string();
-            part = part.child(hint(t_with(
+            let text = t_with(
                 "settings-plugin-broken",
                 &[("file", &file), ("error", error)],
-            )));
+            );
+            let warning = icon(IconName::TriangleAlert, cx.theme().warning);
+            let text = div().flex_1().min_w_0().child(hint(text, cx));
+            rows.push(row(h_flex().gap(px(8.)).child(warning).child(text), None));
         }
-        if let Some(error) = &self.plugin_error {
-            part = part.child(hint(error.clone()));
+        if rows.is_empty() {
+            rows.push(row(hint(t("settings-plugins-none"), cx), None));
         }
-        part.child(
-            h_flex().child(
-                Button::new("plugin-install")
-                    .label(t("settings-plugin-install"))
-                    .on_click(cx.listener(|_, _, window, cx| Self::install_plugin(window, cx))),
-            ),
-        )
+        let install = Button::new("plugin-install")
+            .outline()
+            .small()
+            .label(t("settings-plugin-install"))
+            .on_click(cx.listener(|_, _, window, cx| Self::install_plugin(window, cx)));
+        let danger = cx.theme().danger;
+        let error = self.plugin_error.clone();
+        v_flex()
+            .gap(px(8.))
+            .child(
+                h_flex()
+                    .gap(px(16.))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(2.))
+                            .child(heading(t("settings-plugins")))
+                            .child(hint(t("settings-plugins-about"), cx)),
+                    )
+                    .child(install),
+            )
+            .children(error.map(|error| hint(error, cx).text_color(danger)))
+            .child(list(rows, cx))
     }
 }
 
@@ -402,55 +411,41 @@ impl Render for SettingsPanel {
             self.theme
                 .update(cx, |list, cx| list.set_items(labels, window, cx));
         }
-        let plugins = self.plugins_part(cx);
-        let theme = cx.theme();
-        let row = |label: String, select: &Choice| {
-            h_flex()
-                .gap(px(12.))
-                .child(div().w(px(160.)).child(label))
-                .child(div().w(px(260.)).child(Select::new(select)))
+        let choice = |label: String, about: Option<Div>, select: &Choice| {
+            row(label, about).child(div().w(px(240.)).child(Select::new(select)))
         };
-        let hint = |text: String| {
-            div()
-                .text_size(SMALL)
-                .text_color(theme.muted_foreground)
-                .child(text)
-        };
-        let heading = |text: String| div().font_weight(FontWeight::SEMIBOLD).child(text);
         let folder = settings::config_dir()
             .map_or_else(String::new, |dir| dir.join("themes").display().to_string());
-        let appearance = v_flex()
-            .gap(px(12.))
-            .child(row(t("settings-language"), &self.language))
-            .child(row(t("settings-theme"), &self.theme))
-            .child(hint(t_with("settings-themes-folder", &[("path", &folder)])))
-            .child(row(t("settings-font-size"), &self.font_size));
+        let folder = t_with("settings-themes-folder", &[("path", &folder)]);
+        let appearance = list(
+            [
+                choice(t("settings-language"), None, &self.language),
+                choice(t("settings-theme"), Some(hint(folder, cx)), &self.theme),
+                choice(t("settings-font-size"), None, &self.font_size),
+            ],
+            cx,
+        );
         if self.compact {
-            return appearance;
+            return appearance.into_any_element();
         }
-        v_flex()
-            .size_full()
-            .p(px(16.))
-            .gap(px(12.))
-            .bg(theme.background)
-            .text_color(theme.foreground)
-            .child(heading(t("settings-appearance")))
-            .child(appearance)
-            .child(heading(t("settings-plugins")))
+        let toolchain = self
+            .toolchain
+            .clone()
+            .unwrap_or_else(|| t("settings-toolchain-measuring"));
+        let toolchain = row(hint(toolchain, cx), None).child(
+            Button::new("settings-wizard")
+                .outline()
+                .small()
+                .label(t("settings-wizard"))
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenWizard))),
+        );
+        let plugins = self.plugins_part(cx);
+        let part = |name: String, body: Div| v_flex().gap(px(8.)).child(heading(name)).child(body);
+        let content = v_flex()
+            .child(part(t("settings-appearance"), appearance))
             .child(plugins)
-            .child(heading(t("settings-toolchain")))
-            .child(hint(
-                self.toolchain
-                    .clone()
-                    .unwrap_or_else(|| t("settings-toolchain-measuring")),
-            ))
-            .child(
-                h_flex().child(
-                    Button::new("settings-wizard")
-                        .label(t("settings-wizard"))
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenWizard))),
-                ),
-            )
+            .child(part(t("settings-toolchain"), list([toolchain], cx)));
+        page("settings", content, cx).into_any_element()
     }
 }
 

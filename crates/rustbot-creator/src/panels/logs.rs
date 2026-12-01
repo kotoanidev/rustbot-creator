@@ -1,5 +1,6 @@
 //! The bot's and the build's output, in the bottom panel.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::link::Link;
@@ -36,7 +37,8 @@ super::dock_panel!(
             Button::new("logs-clear")
                 .ghost()
                 .xsmall()
-                .label(t("logs-clear"))
+                .icon(IconName::Trash)
+                .tooltip(t("logs-clear"))
                 .on_click(move |_, _, cx| {
                     state.update(cx, |state, cx| {
                         state.logs.clear();

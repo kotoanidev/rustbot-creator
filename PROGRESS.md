@@ -692,10 +692,11 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - **Step 6 is ✅ done, the Discord preview (C-063):** `preview.rs` draws a message node
     or a command as Discord does, with examples in place of the variables. It stays in
     view while the form scrolls. Template layouts now leave room for tall nodes.
-  - **Step 7, part 1 is ✅ done, the start page (C-064):** `workspace/start.rs`.
-  - **Next:** the rest of step 7: the wizard, Settings, the Marketplace, Logs and
-    Problems. Then the rest of phase 18 in
-    `ROADMAP.md`, in order. Render the screens with `shots` after each step.
+  - **Step 7 is ✅ done:** the start page (`workspace/start.rs`, C-064), and Settings, the
+    marketplace, the wizard, the guide, Problems and the status bar (C-065), on the page
+    parts of `ui.rs`.
+  - **Next:** step 8, the Ctrl+K search (D-224), then emoji (see "Open questions"). Render
+    the screens with `shots` after each step.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

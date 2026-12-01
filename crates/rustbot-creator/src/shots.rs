@@ -308,9 +308,11 @@ fn welcome_screens(shots: &mut Shots) {
         shots.save(&shot, "templates");
     }
     if shots.wants("welcome-settings") {
-        let shot = shots.open(DARK, None);
-        shots.click(&shot, "open-settings");
-        shots.save(&shot, "welcome-settings");
+        for (look, name) in [(DARK, "settings"), (LIGHT, "settings-light")] {
+            let shot = shots.open(look, None);
+            shots.click(&shot, "open-settings");
+            shots.save(&shot, &format!("welcome-{name}"));
+        }
     }
     if shots.wants("wizard") {
         shots

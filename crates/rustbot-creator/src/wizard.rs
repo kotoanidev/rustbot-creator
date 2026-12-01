@@ -2,17 +2,19 @@
 //! consent, then a first project from a template. Every step can be skipped, and Settings
 //! open it again.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Entity, EventEmitter, FontWeight, IntoElement,
-    ParentElement as _, Render, Styled as _, Window, div, px,
+    ParentElement as _, Render, Styled as _, Window, div, px, rems,
 };
 
 use crate::i18n::{t, t_with};
 use crate::install::{self, Progress};
 use crate::panels::SettingsPanel;
-use crate::ui::SMALL;
+use crate::ui::{SMALL, heading, hint, list, row, state_mark, step_mark};
 
 /// The wizard is over.
 pub(crate) struct Done {
@@ -25,6 +27,16 @@ enum Step {
     Appearance,
     Toolchain,
     Project,
+}
+
+impl Step {
+    fn name(self) -> String {
+        match self {
+            Self::Appearance => t("wizard-appearance"),
+            Self::Toolchain => t("wizard-toolchain"),
+            Self::Project => t("wizard-project"),
+        }
+    }
 }
 
 const STEPS: [Step; 3] = [Step::Appearance, Step::Toolchain, Step::Project];
@@ -139,61 +151,111 @@ impl Wizard {
     fn toolchain_step(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
         let theme = cx.theme();
         let version = [("version", rustbot_core::RUST_VERSION)];
-        let about = crate::install::compiler_text("wizard-toolchain-about-gcc");
-        let mut body = v_flex().gap(px(8.)).child(about);
+        let install = Button::new("wizard-install")
+            .label(t("wizard-install"))
+            .on_click(cx.listener(|this, _, window, cx| this.install(window, cx)));
         match &self.setup {
-            Setup::Checking => body = body.child(t("wizard-checking")),
+            Setup::Checking => v_flex().child(hint(t("wizard-checking"), cx)),
             Setup::Found { gcc, rust } => {
-                body = body
-                    .child(crate::install::compiler_text(if *gcc {
-                        "wizard-gcc-found"
-                    } else {
-                        "wizard-gcc-missing"
-                    }))
-                    .child(t_with(
-                        if *rust {
-                            "wizard-rust-found"
-                        } else {
-                            "wizard-rust-missing"
-                        },
-                        &version,
-                    ));
-                if !(*gcc && *rust) {
-                    body = body.child(
-                        h_flex().child(
-                            Button::new("wizard-install")
-                                .primary()
-                                .label(t("wizard-install"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.install(window, cx);
-                                })),
-                        ),
-                    );
-                }
+                let compiler = crate::install::compiler_text(if *gcc {
+                    "wizard-gcc-found"
+                } else {
+                    "wizard-gcc-missing"
+                });
+                let rust_text = if *rust {
+                    "wizard-rust-found"
+                } else {
+                    "wizard-rust-missing"
+                };
+                let line = |found: bool, text: String| {
+                    let name = h_flex()
+                        .gap(px(10.))
+                        .child(state_mark(found, cx))
+                        .child(text);
+                    row(name, None)
+                };
+                let rows = [
+                    line(*gcc, compiler),
+                    line(*rust, t_with(rust_text, &version)),
+                ];
+                let missing = !(*gcc && *rust);
+                v_flex()
+                    .gap(px(12.))
+                    .child(list(rows, cx))
+                    .children(missing.then(|| h_flex().child(install.primary())))
             }
-            Setup::Installing { step, lines } => {
-                body = body.child(step.clone()).child(
+            Setup::Installing { step, lines } => v_flex()
+                .gap(px(8.))
+                .child(
+                    h_flex()
+                        .gap(px(8.))
+                        .child(Spinner::new().small())
+                        .child(step.clone()),
+                )
+                .child(
                     v_flex()
+                        .p(px(10.))
+                        .h(px(180.))
+                        .overflow_hidden()
+                        .justify_end()
+                        .rounded(px(6.))
+                        .bg(crate::panels::canvas_color(theme))
+                        .font_family("monospace")
                         .text_size(SMALL)
                         .text_color(theme.muted_foreground)
                         .children(lines.iter().cloned()),
-                );
-            }
-            Setup::Failed(error) => {
-                body = body
-                    .child(div().text_color(theme.danger).child(error.clone()))
-                    .child(
-                        h_flex().child(
-                            Button::new("wizard-install")
-                                .label(t("wizard-install"))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.install(window, cx);
-                                })),
-                        ),
-                    );
-            }
+                ),
+            Setup::Failed(error) => v_flex()
+                .gap(px(12.))
+                .child(div().text_color(theme.danger).child(error.clone()))
+                .child(h_flex().child(install)),
         }
-        body
+    }
+
+    /// The left side: the app and the steps, so that one sees how much is left.
+    fn rail(&self, number: usize, cx: &Context<'_, Self>) -> gpui_kit::Div {
+        let theme = cx.theme();
+        let steps = STEPS.iter().enumerate().map(|(ix, &step)| {
+            let current = step == self.step;
+            h_flex()
+                .min_h(px(32.))
+                .gap(px(10.))
+                .child(step_mark(ix + 1, ix + 1 < number, current, cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(if current {
+                            theme.foreground
+                        } else {
+                            theme.muted_foreground
+                        })
+                        .child(step.name()),
+                )
+        });
+        v_flex()
+            .w(px(260.))
+            .flex_shrink_0()
+            .p(px(20.))
+            .gap(px(20.))
+            .border_r_1()
+            .border_color(theme.border)
+            .child(
+                h_flex()
+                    .gap(px(10.))
+                    .child(
+                        Icon::new(IconName::Bot)
+                            .size(px(22.))
+                            .text_color(theme.primary),
+                    )
+                    .child(
+                        div()
+                            .text_size(rems(15. / 13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("RustBot Creator"),
+                    ),
+            )
+            .child(v_flex().children(steps))
     }
 
     /// Back, and Next, Skip or the last step's choices.
@@ -269,62 +331,80 @@ impl Wizard {
 impl Render for Wizard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let number = STEPS.iter().position(|&s| s == self.step).unwrap_or(0) + 1;
-        let (name, body) = match self.step {
+        let (about, body) = match self.step {
             Step::Appearance => (
-                t("wizard-appearance"),
-                v_flex()
-                    .gap(px(12.))
-                    .child(t("wizard-appearance-about"))
-                    .child(self.appearance.clone()),
+                t("wizard-appearance-about"),
+                v_flex().child(self.appearance.clone()),
             ),
-            Step::Toolchain => (t("wizard-toolchain"), self.toolchain_step(cx)),
-            Step::Project => (
-                t("wizard-project"),
-                v_flex().child(t(if self.has_project {
+            Step::Toolchain => (
+                crate::install::compiler_text("wizard-toolchain-about-gcc"),
+                self.toolchain_step(cx),
+            ),
+            Step::Project => {
+                let about = if self.has_project {
                     "wizard-project-open"
                 } else {
                     "wizard-project-about"
-                })),
-            ),
+                };
+                (t(about), v_flex())
+            }
         };
+        let rail = self.rail(number, cx);
         let buttons = self.buttons(number, cx);
         let theme = cx.theme();
-        let count = STEPS.len().to_string();
+        let content = v_flex()
+            .flex_1()
+            .min_w_0()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .p(px(24.))
+                    .gap(px(16.))
+                    .child(
+                        v_flex()
+                            .gap(px(4.))
+                            .child(heading(self.step.name()))
+                            .child(div().text_color(theme.muted_foreground).child(about)),
+                    )
+                    .child(body),
+            )
+            .child(
+                h_flex()
+                    .justify_between()
+                    .px(px(16.))
+                    .py(px(12.))
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .child(
+                        Button::new("wizard-skip")
+                            .ghost()
+                            .label(t("wizard-skip"))
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                cx.emit(Done {
+                                    choose_template: false,
+                                });
+                            })),
+                    )
+                    .child(buttons),
+            );
         v_flex()
             .size_full()
             .items_center()
             .justify_center()
-            .bg(theme.background)
+            .bg(crate::panels::canvas_color(theme))
             .text_color(theme.foreground)
             .child(
-                v_flex()
-                    .w(px(560.))
-                    .gap(px(16.))
-                    .child(div().text_2xl().child(t("wizard-title")))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(t_with(
-                        "wizard-step",
-                        &[
-                            ("number", &number.to_string()),
-                            ("count", &count),
-                            ("name", &name),
-                        ],
-                    )))
-                    .child(body)
-                    .child(
-                        h_flex()
-                            .justify_between()
-                            .child(
-                                Button::new("wizard-skip")
-                                    .ghost()
-                                    .label(t("wizard-skip"))
-                                    .on_click(cx.listener(|_, _, _, cx| {
-                                        cx.emit(Done {
-                                            choose_template: false,
-                                        });
-                                    })),
-                            )
-                            .child(buttons),
-                    ),
+                h_flex()
+                    .items_stretch()
+                    .w(px(880.))
+                    .max_w_full()
+                    .min_h(px(400.))
+                    .bg(theme.background)
+                    .border_1()
+                    .border_color(theme.border)
+                    .rounded(px(10.))
+                    .child(rail)
+                    .child(content),
             )
     }
 }

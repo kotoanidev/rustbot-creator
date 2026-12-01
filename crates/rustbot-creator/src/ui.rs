@@ -6,10 +6,12 @@
 
 use std::borrow::Cow;
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AssetSource, FontWeight, IntoElement, ParentElement as _, Rems, SharedString, Styled as _,
-    div, px, rems,
+    App, AssetSource, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Rems, SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems,
 };
 
 /// Secondary text: hints, paths, counts and the status bar.
@@ -53,6 +55,116 @@ pub(crate) fn group(title: String, cx: &App) -> gpui_kit::Div {
         )
 }
 
+/// A page of its own, such as Settings: on the canvas's colour, scrolling, its content in
+/// a column of a width that is easy to read.
+pub(crate) fn page(id: &'static str, content: Div, cx: &App) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    div()
+        .id(id)
+        .size_full()
+        .overflow_y_scroll()
+        .bg(crate::panels::canvas_color(theme))
+        .text_color(theme.foreground)
+        .child(
+            content
+                .w_full()
+                .max_w(px(980.))
+                .px(px(40.))
+                .py(px(28.))
+                .gap(px(28.)),
+        )
+}
+
+/// The name of a page or a part of it.
+pub(crate) fn heading(text: String) -> Div {
+    div()
+        .text_size(TITLE)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text)
+}
+
+/// Quiet text: a hint or a state.
+pub(crate) fn hint(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_size(SMALL)
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+
+/// Rows in one frame, with lines between them.
+pub(crate) fn list(rows: impl IntoIterator<Item = Div>, cx: &App) -> Div {
+    let theme = cx.theme();
+    let border = theme.border;
+    let rows = rows.into_iter().enumerate();
+    v_flex()
+        .bg(theme.background)
+        .border_1()
+        .border_color(border)
+        .rounded(px(8.))
+        .overflow_hidden()
+        .children(
+            rows.map(move |(ix, row)| {
+                row.when(ix > 0, |row| row.border_t_1().border_color(border))
+            }),
+        )
+}
+
+/// A row of a [`list`]: a name with a hint under it, and after them what changes it.
+pub(crate) fn row(name: impl IntoElement, about: Option<Div>) -> Div {
+    h_flex()
+        .min_h(px(48.))
+        .px(px(14.))
+        .py(px(8.))
+        .gap(px(16.))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(2.))
+                .child(name)
+                .children(about),
+        )
+}
+
+/// How far a thing to do is: done, or its number, brighter when it is its turn.
+pub(crate) fn step_mark(number: usize, done: bool, current: bool, cx: &App) -> Div {
+    let theme = cx.theme();
+    let mark = div()
+        .size(px(20.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center();
+    if done {
+        return mark.child(
+            Icon::new(IconName::CircleCheck)
+                .size(px(18.))
+                .text_color(theme.success),
+        );
+    }
+    let (color, background) = if current {
+        (theme.primary_foreground, theme.primary)
+    } else {
+        (theme.muted_foreground, theme.secondary)
+    };
+    mark.rounded_full()
+        .bg(background)
+        .text_color(color)
+        .text_size(CAPS)
+        .child(number.to_string())
+}
+
+/// Whether something was found, as an icon.
+pub(crate) fn state_mark(found: bool, cx: &App) -> Icon {
+    let theme = cx.theme();
+    let (icon, color) = if found {
+        (IconName::CircleCheck, theme.success)
+    } else {
+        (IconName::TriangleAlert, theme.warning)
+    };
+    Icon::new(icon).size(px(16.)).text_color(color)
+}
+
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
@@ -72,6 +184,7 @@ gpui_kit::assets::icon_assets!(
         Heart,
         Hourglass,
         Image,
+        LayoutTemplate,
         ListChecks,
         Lock,
         MessageSquare,
@@ -146,8 +259,10 @@ mod tests {
             IconName::File,
             IconName::FolderOpen,
             IconName::Image,
+            IconName::LayoutTemplate,
             IconName::ListChecks,
             IconName::Package,
+            IconName::Palette,
             IconName::Scan,
             IconName::Server,
             IconName::Settings,
@@ -155,7 +270,11 @@ mod tests {
             IconName::Store,
             IconName::Trash,
             IconName::Undo2,
+            IconName::CircleCheck,
+            IconName::CircleX,
             IconName::Close,
+            IconName::RefreshCw,
+            IconName::TriangleAlert,
             IconName::Zap,
         ]
         .into_iter()

@@ -5,19 +5,19 @@
 
 use std::collections::BTreeSet;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, Window, div, px,
 };
 
 use crate::discord::{self, Bot, Server};
 use crate::i18n::{t, t_with};
 use crate::state::AppState;
-use crate::ui::SMALL;
+use crate::ui::{SMALL, heading, hint, list, page, state_mark, step_mark};
 
 /// The guide is closed.
 pub(crate) struct Close;
@@ -189,6 +189,15 @@ impl Guide {
         cx.notify();
     }
 
+    /// The last step that can be done now: nothing is known of the bot without its token,
+    /// and no server has it before the invite.
+    fn turn(&self) -> usize {
+        match &self.bot {
+            Check::Done(_) => 4,
+            _ => 2,
+        }
+    }
+
     fn token_step(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
         let theme = cx.theme();
         let status = match &self.bot {
@@ -197,30 +206,38 @@ impl Guide {
             Check::Done(bot) => Some((t_with("guide-token-ok", &[("name", &bot.name)]), false)),
             Check::Failed(error) => Some((error.clone(), true)),
         };
-        step(2, &t("guide-token"), t("guide-token-about"))
-            .child(
-                h_flex()
-                    .gap(px(8.))
-                    .child(div().w(px(360.)).child(Input::new(&self.token)))
-                    .child(
-                        Button::new("guide-check")
-                            .primary()
-                            .label(t("guide-check"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.check_typed(window, cx);
-                            })),
-                    ),
-            )
-            .children(status.map(|(text, error)| {
-                div()
-                    .text_size(SMALL)
-                    .text_color(if error {
-                        theme.danger
-                    } else {
-                        theme.muted_foreground
-                    })
-                    .child(text)
-            }))
+        let done = matches!(self.bot, Check::Done(_));
+        step(
+            2,
+            &t("guide-token"),
+            t("guide-token-about"),
+            done,
+            self.turn(),
+            cx,
+        )
+        .child(
+            h_flex()
+                .gap(px(8.))
+                .child(div().w(px(360.)).child(Input::new(&self.token)))
+                .child(
+                    Button::new("guide-check")
+                        .primary()
+                        .label(t("guide-check"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.check_typed(window, cx);
+                        })),
+                ),
+        )
+        .children(status.map(|(text, error)| {
+            div()
+                .text_size(SMALL)
+                .text_color(if error {
+                    theme.danger
+                } else {
+                    theme.muted_foreground
+                })
+                .child(text)
+        }))
     }
 
     fn intents_step(&self, cx: &mut Context<'_, Self>) -> Option<gpui_kit::Div> {
@@ -231,40 +248,50 @@ impl Guide {
             Check::Done(bot) => Some(&bot.intents),
             _ => None,
         };
+        let done = on.is_some_and(|on| self.needed.iter().all(|needed| on.contains(needed)));
         let lines = self.needed.iter().map(|intent| {
             let mark = match on {
-                Some(on) if on.contains(intent) => "✓",
-                Some(_) => "✗",
-                None => "•",
+                Some(on) => state_mark(on.contains(intent), cx),
+                None => Icon::new(IconName::Minus).text_color(cx.theme().muted_foreground),
             };
-            format!("{mark} {}", switch_name(intent))
+            h_flex()
+                .gap(px(8.))
+                .child(mark.size(px(16.)))
+                .child(switch_name(intent))
         });
         let application = match &self.bot {
             Check::Done(bot) => Some(bot.application),
             _ => None,
         };
         Some(
-            step(3, &t("guide-intents"), t("guide-intents-about"))
-                .children(lines)
-                .child(
-                    h_flex()
-                        .gap(px(8.))
-                        .child(
-                            Button::new("guide-bot-page")
-                                .label(t("guide-bot-page"))
-                                .disabled(application.is_none())
-                                .on_click(move |_, _, cx| {
-                                    if let Some(application) = application {
-                                        cx.open_url(&discord::bot_page(application));
-                                    }
-                                }),
-                        )
-                        .child(
-                            Button::new("guide-check-again")
-                                .label(t("guide-check-again"))
-                                .on_click(cx.listener(|this, _, _, cx| this.check(None, cx))),
-                        ),
-                ),
+            step(
+                3,
+                &t("guide-intents"),
+                t("guide-intents-about"),
+                done,
+                self.turn(),
+                cx,
+            )
+            .child(v_flex().gap(px(6.)).children(lines))
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .child(
+                        Button::new("guide-bot-page")
+                            .label(t("guide-bot-page"))
+                            .disabled(application.is_none())
+                            .on_click(move |_, _, cx| {
+                                if let Some(application) = application {
+                                    cx.open_url(&discord::bot_page(application));
+                                }
+                            }),
+                    )
+                    .child(
+                        Button::new("guide-check-again")
+                            .label(t("guide-check-again"))
+                            .on_click(cx.listener(|this, _, _, cx| this.check(None, cx))),
+                    ),
+            ),
         )
     }
 
@@ -275,7 +302,9 @@ impl Guide {
             _ => None,
         };
         let permissions = self.permissions;
-        let mut body = step(number, &t("guide-invite"), t("guide-invite-about")).child(
+        let done = self.picked.is_some();
+        let about = t("guide-invite-about");
+        let mut body = step(number, &t("guide-invite"), about, done, self.turn(), cx).child(
             h_flex()
                 .gap(px(8.))
                 .child(
@@ -321,25 +350,29 @@ impl Guide {
                 .as_ref()
                 .map(|name| t_with("guide-server-ok", &[("name", name)])),
         )
-        .child(
-            div()
-                .text_size(SMALL)
-                .text_color(theme.muted_foreground)
-                .child(t("guide-server-hint")),
-        )
+        .child(hint(t("guide-server-hint"), cx))
     }
 }
 
 /// A numbered step with its title and what to do.
-fn step(number: usize, title: &str, about: String) -> gpui_kit::Div {
+fn step(
+    number: usize,
+    title: &str,
+    about: String,
+    done: bool,
+    turn: usize,
+    cx: &App,
+) -> gpui_kit::Div {
     v_flex()
-        .gap(px(8.))
+        .gap(px(10.))
+        .p(px(16.))
         .child(
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(format!("{number}. {title}")),
+            h_flex()
+                .gap(px(10.))
+                .child(step_mark(number, done, number <= turn, cx))
+                .child(heading(title.to_owned())),
         )
-        .child(about)
+        .child(div().text_color(cx.theme().muted_foreground).child(about))
 }
 
 impl Render for Guide {
@@ -348,40 +381,35 @@ impl Render for Guide {
         let invite_number = if intents.is_some() { 4 } else { 3 };
         let token = self.token_step(cx);
         let server = self.server_step(invite_number, cx);
-        let theme = cx.theme();
-        v_flex()
-            .id("guide")
-            .size_full()
-            .items_center()
-            .overflow_y_scroll()
-            .bg(theme.background)
-            .text_color(theme.foreground)
+        let known = matches!(self.bot, Check::Done(_));
+        let portal = step(
+            1,
+            &t("guide-app"),
+            t("guide-app-about"),
+            known,
+            self.turn(),
+            cx,
+        )
+        .child(
+            h_flex().child(
+                Button::new("guide-portal")
+                    .label(t("guide-portal"))
+                    .on_click(|_, _, cx| cx.open_url(discord::PORTAL)),
+            ),
+        );
+        let steps = [Some(portal), Some(token), intents, Some(server)];
+        let header = h_flex()
+            .justify_between()
+            .child(heading(t("guide-title")))
             .child(
-                v_flex()
-                    .w(px(640.))
-                    .py(px(32.))
-                    .gap(px(20.))
-                    .child(div().text_2xl().child(t("guide-title")))
-                    .child(
-                        step(1, &t("guide-app"), t("guide-app-about")).child(
-                            h_flex().child(
-                                Button::new("guide-portal")
-                                    .label(t("guide-portal"))
-                                    .on_click(|_, _, cx| cx.open_url(discord::PORTAL)),
-                            ),
-                        ),
-                    )
-                    .child(token)
-                    .children(intents)
-                    .child(server)
-                    .child(
-                        h_flex().justify_end().child(
-                            Button::new("guide-done")
-                                .primary()
-                                .label(t("wizard-finish"))
-                                .on_click(cx.listener(|_, _, _, cx| cx.emit(Close))),
-                        ),
-                    ),
-            )
+                Button::new("guide-done")
+                    .primary()
+                    .label(t("wizard-finish"))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Close))),
+            );
+        let content = v_flex()
+            .child(header)
+            .child(list(steps.into_iter().flatten(), cx));
+        page("guide", content, cx)
     }
 }
