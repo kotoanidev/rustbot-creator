@@ -95,6 +95,7 @@ fn line(kind: &NodeType, prop: &Prop, value: &Value) -> Line {
                 .into_iter()
                 .flatten()
                 .filter_map(|option| Some(text_of(option.get("name")?)))
+                .take(OPTIONS)
                 .collect(),
         ),
         PropKind::Buttons | PropKind::MenuOptions | PropKind::FormFields | PropKind::CodeInputs => {
@@ -125,12 +126,17 @@ fn short(label: &str) -> &str {
 fn text_of(value: &Value) -> String {
     match value {
         Value::String(text) => text.chars().take(LONGEST + 1).collect(),
-        other => other.to_string().chars().take(LONGEST + 1).collect(),
+        Value::Null | Value::Bool(_) | Value::Number(_) => value.to_string(),
+        // No field holds these, but a project may hold anything, of any size.
+        Value::Array(_) | Value::Object(_) => "…".to_owned(),
     }
 }
 
 /// A node is drawn every frame and has room for some 30 characters.
 const LONGEST: usize = 100;
+
+/// The most options a command has on Discord.
+const OPTIONS: usize = 25;
 
 /// The first line of a text, marked when more follow.
 fn first_line(text: &str) -> String {
@@ -244,5 +250,20 @@ mod tests {
         let whole = "Kliknąć może tylko ten, kto to uruchomił";
         assert_eq!(super::short(whole), whole);
         assert_eq!(super::first_line(&"ż".repeat(9000)).chars().count(), 102);
+    }
+
+    /// A project may hold anything, and a node is drawn every frame.
+    #[test]
+    fn a_node_shows_little_of_a_huge_field() {
+        let many: Vec<_> = (0..500)
+            .map(|_| serde_json::json!({"name": vec!["x"; 500]}))
+            .collect();
+        let node = rustbot_core::Node {
+            kind: "core.slash_command".to_owned(),
+            props: serde_json::from_value(serde_json::json!({"options": many})).unwrap(),
+        };
+        let registry = Registry::with_core();
+        let lines = super::summary(&node, registry.get(&node.kind).unwrap());
+        assert_eq!(lines, [Line::Names(vec!["…".to_owned(); super::OPTIONS])]);
     }
 }

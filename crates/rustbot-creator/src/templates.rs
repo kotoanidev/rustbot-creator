@@ -303,12 +303,20 @@ fn make(
     Ok(project)
 }
 
-/// A template's graph, each `"$<id>"` text replaced by `text(id)`.
+/// A template's graph, each `"$<id>"` text of a node's fields replaced by `text(id)`. Wires
+/// and node types are left as they are, so every language has the graph that was checked.
 fn graph(
     mut value: serde_json::Value,
     text: &mut dyn FnMut(&str) -> String,
 ) -> Result<Graph, serde_json::Error> {
-    translate(&mut value, text);
+    let nodes = value
+        .get_mut("nodes")
+        .and_then(serde_json::Value::as_object_mut);
+    for node in nodes.into_iter().flat_map(serde_json::Map::values_mut) {
+        if let Some(props) = node.get_mut("props") {
+            translate(props, text);
+        }
+    }
     serde_json::from_value(value)
 }
 
@@ -539,6 +547,12 @@ mod tests {
         refused(&|v| v["commands"]["dice"]["nodes"] = "not nodes".into());
         refused(&|v| v["commands"]["dice"]["edges"][0]["to"] = "n9.run".into());
         refused(&|v| v["commands"]["dice"]["edges"][0]["from"] = "n9.then".into());
+        // A wire is not a text: a translated one could lead elsewhere in each language.
+        refused(&|v| {
+            let texts = v["texts"]["en"].as_str().unwrap();
+            v["texts"]["en"] = format!("{texts}tpl-dice-wire = n2.run\n").into();
+            v["commands"]["dice"]["edges"][0]["to"] = "$tpl-dice-wire".into();
+        });
     }
 
     /// Laying out a graph whose wire leads nowhere leaves that node out.

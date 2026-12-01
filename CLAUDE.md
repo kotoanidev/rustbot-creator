@@ -39,7 +39,7 @@ cargo test -p rustbot-toolchain -- --ignored install --nocapture   # real rustup
 cargo test -p rustbot-secrets -- --ignored           # round trip through the real system keyring
 cargo test -p rustbot-creator -- --ignored a_real_rust_analyzer --nocapture   # code help on a real rust-analyzer (adds it to the private Rust)
 cargo test -p rustbot-creator -- --ignored the_real_marketplace --nocapture   # the real index on GitHub reads, and its files match (network)
-RUSTBOT_TEMPLATES=../rustbot-marketplace/items/templates cargo test -p rustbot-creator -- --ignored marketplace_templates_compile --nocapture   # the marketplace's templates build (network)
+RUSTBOT_TEMPLATES="$PWD/../rustbot-marketplace/items/templates" cargo test -p rustbot-creator -- --ignored marketplace_templates_compile --nocapture   # the marketplace's templates build (network)
 RUSTBOT_GITHUB_TEST_TOKEN=<token> RUSTBOT_GITHUB_TEST_REPO=<owner/name> cargo test -p rustbot-github -- --ignored a_real_github --nocapture   # sends to a real repository and replaces its files
 RUSTBOT_CLOUD_URL=<url> RUSTBOT_CLOUD_TEST_SESSION=<session> cargo test -p rustbot-creator -- --ignored a_real_cloud --nocapture   # publish round on a real Cloud
 DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null RUSTBOT_SHOTS=<folder> cargo test -p rustbot-creator -- --ignored shots   # renders every screen to PNG, without a window (C-057)
