@@ -679,16 +679,21 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     - a ring marks the selection;
     - the zoom control is one pill, and "Add node" has a plus;
     - the node picker stays inside the canvas.
-  - **Step 5, the inspector, is in progress (C-062):**
-    - done: a header with the node's icon, title and what it does (`about-core-*`);
-      muted labels; switches; sections with "none" or a count; lists with "+ Add" and
-      cards with a bin; "Choose…" in selects; a form that scrolls; the bot settings in
-      titled parts with "Save" beside the token; and Problems that name the node and
-      field ("/ban › Reply");
-    - **next:** the message field over several lines, with `{…}` variables as chips
-      inside it. gpui-kit's `Textarea` and inline tokens (`TextareaState::set_tokens`,
-      `InlineToken`) can draw them: keep `{path}` in the text and mark each as a token
-      after every change.
+  - **Step 5 is ✅ done, the inspector (C-062):**
+    - a header with the node's icon, title and what it does (`about-core-*`);
+    - muted labels, switches, and sections with "none" or a count;
+    - lists with "+ Add", and cards with a bin;
+    - "Choose…" in selects, and a form that scrolls;
+    - a message's text over several lines, with `{…}` as chips in every field that
+      takes variables (`Editor`, `variable_spans`, gpui-kit's inline tokens);
+    - the bot settings in titled parts, with "Save" beside the token;
+    - Problems that name the node and the field ("/ban › Reply").
+  - **Next:** the Discord preview (step 6, D-224). It is a "Preview in Discord" section
+    in the inspector:
+    - for a message node: the bot's name with the APP tag, its text with examples in
+      place of the variables (`option.target` as "@Kuba"), its embed, and its buttons
+      and menu;
+    - for a command: how Discord lists it, with its options.
 
     Then the rest of phase 18 in `ROADMAP.md`, in order. Render the screens with
     `shots` after each step.

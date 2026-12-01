@@ -4,7 +4,10 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{
+    InlineToken, InlineTokenContext, Input, InputContent, InputEvent, InputState, InputToken,
+    Textarea, TextareaState,
+};
 use gpui_kit::component::link::Link;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
@@ -93,8 +96,136 @@ super::dock_panel!(
 struct Field {
     prop: String,
     templates: bool,
-    input: Entity<InputState>,
+    input: Editor,
     _changes: Subscription,
+}
+
+/// Fields that take a message's text, over several lines (D-222).
+const MULTI_LINE: [&str; 2] = ["content", "embed_description"];
+
+/// A text field's editor: one line, or several for a message's text. In a template, each
+/// `{…}` variable is one chip, kept as its text (D-047, D-222).
+#[derive(Clone)]
+enum Editor {
+    Line(Entity<InputState>),
+    Area(Entity<TextareaState>),
+}
+
+impl Editor {
+    fn value(&self, cx: &App) -> SharedString {
+        match self {
+            Self::Line(input) => input.read(cx).value(),
+            Self::Area(area) => area.read(cx).value(),
+        }
+    }
+
+    /// Shows `value`, as after an undo, with its variables as chips.
+    fn set_value(&self, value: String, templates: bool, window: &mut Window, cx: &mut App) {
+        match self {
+            Self::Line(input) => input.update(cx, |input, cx| {
+                input.set_value(value, window, cx);
+                if templates {
+                    mark_line(input, cx);
+                }
+            }),
+            Self::Area(area) => area.update(cx, |area, cx| {
+                area.set_value(value, window, cx);
+                mark_area(area, cx);
+            }),
+        }
+    }
+
+    fn insert(&self, text: String, window: &mut Window, cx: &mut App) {
+        match self {
+            Self::Line(input) => input.update(cx, |input, cx| input.insert(text, window, cx)),
+            Self::Area(area) => area.update(cx, |area, cx| area.insert(text, window, cx)),
+        }
+    }
+
+    #[cfg(test)]
+    fn focus(&self, window: &mut Window, cx: &mut App) {
+        match self {
+            Self::Line(input) => input.update(cx, |input, cx| input.focus(window, cx)),
+            Self::Area(area) => area.update(cx, |area, cx| area.focus(window, cx)),
+        }
+    }
+
+    fn element(&self) -> gpui_kit::AnyElement {
+        match self {
+            Self::Line(input) => Input::new(input).token(chip).into_any_element(),
+            Self::Area(area) => Textarea::new(area).token(chip).into_any_element(),
+        }
+    }
+}
+
+/// The `{…}` variables of a template as byte ranges and paths, read as
+/// [`rustbot_core::template::parse`] reads them: `{{` and `}}` are text, and a variable
+/// has no empty part. One not closed yet ends the list.
+fn variable_spans(text: &str) -> Vec<(std::ops::Range<usize>, String)> {
+    let bytes = text.as_bytes();
+    let mut spans = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'{' | b'}' if bytes.get(at + 1) == Some(&bytes[at]) => at += 2,
+            b'{' => {
+                let Some(len) = text[at + 1..].find('}') else {
+                    break;
+                };
+                let end = at + len + 2;
+                let path = &text[at + 1..end - 1];
+                let parts: Vec<&str> = path.split('.').map(str::trim).collect();
+                // A chip is one line of plain text.
+                if !parts.iter().any(|part| part.is_empty()) && !path.chars().any(char::is_control)
+                {
+                    spans.push((at..end, parts.join(".")));
+                }
+                at = end;
+            }
+            _ => at += 1,
+        }
+    }
+    spans
+}
+
+/// `text` with its variables as tokens.
+fn tokens(text: &SharedString) -> Option<InputContent> {
+    let spans = variable_spans(text);
+    spans
+        .into_iter()
+        .try_fold(InputContent::new(text.clone()), |content, (range, path)| {
+            let token = InlineToken::new(path.clone(), &text[range.clone()]).with_label(path);
+            content.with_token(range, token).ok()
+        })
+}
+
+// shortcut: a token that would cut the selection, such as a variable closed just before
+// the cursor moved into it, waits for the next change; fine while chips are made as one
+// types.
+fn mark_line(input: &mut InputState, cx: &mut Context<'_, InputState>) {
+    if let Some(content) = tokens(&input.value()) {
+        let _ = input.set_tokens(content, cx);
+    }
+}
+
+fn mark_area(area: &mut TextareaState, cx: &mut Context<'_, TextareaState>) {
+    if let Some(content) = tokens(&area.value()) {
+        let _ = area.set_tokens(content, cx);
+    }
+}
+
+/// A variable in a field, drawn as on the canvas's nodes (C-061).
+fn chip(token: &InlineTokenContext, _: &mut Window, cx: &mut App) -> InputToken {
+    let theme = cx.theme();
+    let chip = InputToken::new(token)
+        .text_color(theme.link)
+        .font_family(theme.mono_font_family.clone());
+    if token.is_selected() {
+        chip
+    } else {
+        chip.bg(theme.primary.opacity(0.16))
+            .border_color(theme.primary.opacity(0.24))
+    }
 }
 
 /// Where a form field is kept.
@@ -243,10 +374,8 @@ impl Properties {
                 .map(|field| prop_text(file, node, &field.prop))
                 .collect();
             for (field, value) in self.fields.iter().zip(values) {
-                if field.input.read(cx).value() != value.as_str() {
-                    field
-                        .input
-                        .update(cx, |input, cx| input.set_value(value, window, cx));
+                if field.input.value(cx) != value.as_str() {
+                    field.input.set_value(value, field.templates, window, cx);
                 }
             }
             if !self.sync_pickers(window, cx) {
@@ -1138,20 +1267,52 @@ impl Properties {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Field {
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
         let name = prop.clone();
-        let changes = cx.subscribe_in(
-            &input,
-            window,
-            move |this, input, event, _, cx| match event {
-                InputEvent::Focus => this.fresh = true,
-                InputEvent::Change => {
-                    let value = input.read(cx).value().to_string();
-                    this.write(&name, value, cx);
+        let (input, changes) = if templates && MULTI_LINE.contains(&prop.as_str()) {
+            let area = cx.new(|cx| {
+                let mut area = TextareaState::new(window, cx)
+                    .auto_grow(3, 12)
+                    .default_value(value);
+                mark_area(&mut area, cx);
+                area
+            });
+            let changes =
+                cx.subscribe_in(&area, window, move |this, area, event, _, cx| match event {
+                    InputEvent::Focus => this.fresh = true,
+                    InputEvent::Change => {
+                        let value = area.read(cx).value().to_string();
+                        this.write(&name, value, cx);
+                        area.update(cx, mark_area);
+                    }
+                    _ => {}
+                });
+            (Editor::Area(area), changes)
+        } else {
+            let input = cx.new(|cx| {
+                let mut input = InputState::new(window, cx).default_value(value);
+                if templates {
+                    mark_line(&mut input, cx);
                 }
-                _ => {}
-            },
-        );
+                input
+            });
+            let changes =
+                cx.subscribe_in(
+                    &input,
+                    window,
+                    move |this, input, event, _, cx| match event {
+                        InputEvent::Focus => this.fresh = true,
+                        InputEvent::Change => {
+                            let value = input.read(cx).value().to_string();
+                            this.write(&name, value, cx);
+                            if templates {
+                                input.update(cx, mark_line);
+                            }
+                        }
+                        _ => {}
+                    },
+                );
+            (Editor::Line(input), changes)
+        };
         Field {
             prop,
             templates,
@@ -1727,7 +1888,7 @@ impl Properties {
                     .child(label(name, cx))
                     .children(picker),
             )
-            .child(Input::new(&field.input))
+            .child(field.input.element())
     }
 
     /// A command's options, each in a card (D-076, D-222).
@@ -1805,9 +1966,7 @@ impl Properties {
         };
         let input = field.input.clone();
         self.fresh = true;
-        input.update(cx, |input, cx| {
-            input.insert(variable.to_owned(), window, cx);
-        });
+        input.insert(variable.to_owned(), window, cx);
     }
 
     /// Writes a field into the graph; the first change after focusing is one undo step.
@@ -2841,6 +3000,23 @@ mod tests {
     use super::Properties;
     use crate::state::AppState;
 
+    /// A field's chips are the variables the bot fills in: doubled braces are text, a path
+    /// is trimmed, and an unclosed or empty variable or one over two lines is no chip.
+    #[test]
+    fn variables_are_found_as_the_parser_reads_them() {
+        let spans = |text: &str| super::variable_spans(text);
+        assert_eq!(
+            spans("Pong, {user.name}!"),
+            [(6..17, "user.name".to_owned())]
+        );
+        assert_eq!(spans("{{literal}} {a}"), [(12..15, "a".to_owned())]);
+        assert_eq!(spans("{ user . name }"), [(0..15, "user.name".to_owned())]);
+        assert_eq!(spans("{user.} {open"), []);
+        assert_eq!(spans("a{b\nc}d"), []);
+        let content = super::tokens(&"Hi {user.mention}".into()).unwrap();
+        assert_eq!(content.tokens()[0].token().label().as_ref(), "user.mention");
+    }
+
     /// "+ Add option" adds a text option with a free name; typing its description writes it,
     /// undo takes the option back out, and "Remove" deletes it (D-076).
     #[gpui_kit::test]
@@ -3052,7 +3228,7 @@ mod tests {
         let state = state.unwrap();
         cx.update(|window, cx| {
             let field = properties.read(cx).fields[0].input.clone();
-            field.update(cx, |input, cx| input.focus(window, cx));
+            field.focus(window, cx);
             window.render_frame(cx);
         });
         cx.update(|window, cx| window.press("home", cx));
@@ -3239,7 +3415,7 @@ mod tests {
         let state = state.unwrap();
         cx.update(|window, cx| {
             let field = properties.read(cx).fields[0].input.clone();
-            field.update(cx, |input, cx| input.focus(window, cx));
+            field.focus(window, cx);
             window.render_frame(cx);
         });
         cx.update(|window, cx| window.press("end", cx));
@@ -3257,7 +3433,7 @@ mod tests {
             window.render_frame(cx);
         });
         assert_eq!(content(cx), "Pong, {user.name}!");
-        let shown = cx.read(|cx| properties.read(cx).fields[0].input.read(cx).value());
+        let shown = cx.read(|cx| properties.read(cx).fields[0].input.value(cx));
         assert_eq!(shown.as_str(), "Pong, {user.name}!");
     }
 

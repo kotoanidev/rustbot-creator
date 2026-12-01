@@ -203,7 +203,7 @@ layer, before the scope widens.
       headers; the status bar
 - [x] Project tree: icons, sections that fold, counts, no overlapping rows
 - [x] Canvas: nodes that show their content, pins, wires, the zoom control
-- [ ] Inspector: sections, a message field with variables, option cards
+- [x] Inspector: sections, a message field with variables, option cards
 - [ ] The Discord preview
 - [ ] Start page, wizard, Settings, Marketplace, Logs and Problems
 - [ ] Search with Ctrl+K

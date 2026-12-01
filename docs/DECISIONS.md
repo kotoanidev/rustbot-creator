@@ -2765,6 +2765,10 @@ alternatives that were considered, and why.
     "{} Variable".
   - **Bot settings:** "Save" sits beside the token, buttons are as wide as their text,
     and Hosting, RustBot Cloud and GitHub are titled parts under a line (`ui::group`).
+  - **Message fields:** a message's text and an embed's description take 3 to 12 lines
+    and grow with the text. In every field that takes variables, each `{…}` is one chip,
+    drawn as on the nodes. A chip moves and deletes as one, and the field keeps `{path}`
+    as its text.
   - **Scrolling:** the form scrolls when it is taller than the panel.
   - **Problems:** a problem says where it is as "/ban › Reply" instead of "ban: n4", and
     names a field as the node does ("Reason", not `reason`).
