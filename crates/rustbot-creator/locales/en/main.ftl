@@ -94,8 +94,6 @@ problem-not-a-number = The field “{ $prop }” must be a number, or a variable
 
 ## The graph canvas.
 canvas-add = Add a node
-canvas-add-short = + Node
-canvas-fit = Fit
 canvas-fit-hint = Show the whole graph (F)
 canvas-zoom-in = Zoom in (Ctrl+=)
 canvas-zoom-out = Zoom out (Ctrl+−)
@@ -249,7 +247,7 @@ node-core-edit_message = Edit message
 node-core-set_nickname = Change nickname
 node-core-wait = Wait
 node-core-memory_set = Set memory
-node-core-memory_change = Change memory by
+node-core-memory_change = Change memory
 node-core-memory_reset = Reset memory
 node-core-show_form = Show form
 prop-core-send_dm-user = User

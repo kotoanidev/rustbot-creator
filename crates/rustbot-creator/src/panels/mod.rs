@@ -18,7 +18,7 @@ pub(crate) use logs::Logs;
 pub(crate) use market::MarketPanel;
 pub(crate) use problems::Problems;
 pub(crate) use project_tree::ProjectTree;
-pub(crate) use properties::Properties;
+pub(crate) use properties::{Properties, choice_label};
 pub(crate) use settings::{OpenWizard, SettingsPanel};
 
 /// The dock traits of a panel with a `focus` field, named `$name` in saved layouts and

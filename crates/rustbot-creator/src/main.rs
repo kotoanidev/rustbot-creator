@@ -25,6 +25,7 @@ mod settings;
 #[cfg(test)]
 mod shots;
 mod state;
+mod summary;
 mod templates;
 mod trust;
 mod ui;

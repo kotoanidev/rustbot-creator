@@ -94,8 +94,6 @@ problem-not-a-number = Pole „{ $prop }” musi być liczbą albo zmienną.
 
 ## Płótno grafu.
 canvas-add = Dodaj węzeł
-canvas-add-short = + Węzeł
-canvas-fit = Dopasuj
 canvas-fit-hint = Pokaż cały graf (F)
 canvas-zoom-in = Przybliż (Ctrl+=)
 canvas-zoom-out = Oddal (Ctrl+−)
@@ -249,7 +247,7 @@ node-core-edit_message = Edytuj wiadomość
 node-core-set_nickname = Zmień pseudonim
 node-core-wait = Czekaj
 node-core-memory_set = Ustaw w pamięci
-node-core-memory_change = Zmień w pamięci o
+node-core-memory_change = Zmień w pamięci
 node-core-memory_reset = Wyczyść z pamięci
 node-core-show_form = Pokaż formularz
 prop-core-send_dm-user = Użytkownik

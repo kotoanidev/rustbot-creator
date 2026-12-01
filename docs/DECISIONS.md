@@ -2745,6 +2745,36 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-061 — The canvas's nodes, wires and controls (D-222, D-224)
+- **Date:** 2026-12-01
+- **Choice:**
+  - **Nodes:** 190 px wide with 8 px corners. The 30 px title sits on a 16% tint of the
+    category's colour and shows an icon for what the node does, such as a gavel for
+    "Ban", or else its category's (`summary::icon`). Reactions get a heart, since the
+    icon set has no smile. A command's title is `/name`.
+  - **Lines (D-224):** under the title, up to three 16 px lines come from the fields that
+    differ from a new node's, in the form's order (`summary.rs`):
+    - a message or a description shows its first line, ending in "…" when more follow;
+    - other fields show as "Name: value", with the name cut before the form's hint
+      ("Reason (audit log)" becomes "Reason");
+    - variables, and `{…}` in texts, are chips with their path, as typed in templates;
+    - a switch that is on gets a check mark, a command's options are chips, and buttons,
+      menu options, form fields and code inputs are counted;
+    - colours are left out.
+  - **Pins:**
+    - the first "run" input and a lone flow output sit in the title, unnamed;
+    - the others are named, in 20 px rows under the lines;
+    - a pin is a 10 px ring, filled when wired;
+    - flow pins and their wires are grey, and the selected nodes' wires take the accent.
+  - **Selection:** a 2 px accent ring, 4 px outside the node, so that a problem's red or a
+    warning's orange border still shows.
+  - **Controls:** "Add node" is an outlined button with a plus. The zoom control is one
+    pill: −, the zoom in percent, +, then Fit as a frame icon.
+  - **Node picker:** in the canvas's lower half it opens above the pointer. It stays
+    inside the canvas and scrolls its list when there is little room.
+  - **Names:** "Change memory by" becomes "Change memory" ("Zmień w pamięci"), since the
+    node shows the amount.
+
 ### C-060 — The project tree (D-222)
 - **Date:** 2026-11-30
 - **Choice:**

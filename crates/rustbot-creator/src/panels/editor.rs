@@ -7,26 +7,30 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::v_flex;
+use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Bounds, Context, CursorStyle, Entity, FocusHandle, Hsla,
-    InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, PathBuilder, PinchEvent, Pixels, Point,
-    Render, ScrollDelta, ScrollEvent, ScrollSource, Styled, Subscription, Window, canvas, div,
-    point, px,
+    AnyElement, AppContext as _, Bounds, Context, CursorStyle, Entity, FocusHandle, FontWeight,
+    Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, PathBuilder, PinchEvent,
+    Pixels, Point, Render, ScrollDelta, ScrollEvent, ScrollSource, StatefulInteractiveElement as _,
+    Styled, Subscription, Window, canvas, div, point, px,
 };
 use rustbot_core::registry::{Category, DataType, Direction, Pin, PinKind};
+use rustbot_core::template::Segment;
 use rustbot_core::{Graph, GraphFile, NodeId, PinRef, Registry};
 
 use crate::canvas::{self, Hit};
 use crate::i18n::{t, t_or};
 use crate::state::AppState;
+use crate::summary::Line;
 use crate::ui::SMALL;
 
 pub(crate) struct Editor {
@@ -783,14 +787,15 @@ impl Editor {
         let mut added = None;
         self.state.update(cx, |state, cx| {
             state.edit(true, cx, |file, registry| {
-                // The new node's first row sits under the pointer, on the wire's side.
+                // The new node's title, where its run and a lone output are, sits under the
+                // pointer, on the wire's side.
                 let left = match &picker.wire {
                     Some((_, pin)) if pin.direction == Direction::In => canvas::WIDTH,
                     _ => 0.,
                 };
                 let at = [
                     snap(picker.at[0] - left),
-                    snap(picker.at[1] - canvas::HEADER - canvas::ROW / 2.),
+                    snap(picker.at[1] - canvas::HEADER / 2.),
                 ];
                 let id = canvas::add_node(file, registry, kind, at);
                 if let Some((from, pin)) = &picker.wire {
@@ -932,24 +937,29 @@ impl Editor {
         cx.notify();
     }
 
-    /// Node `id`; `mark` is `Some(true)` for a problem and `Some(false)` for a warning.
+    /// Node `id` (D-222, D-224): its title with its icon in its category's colour, what it
+    /// does, and its pins, filled when wired. `mark` is `Some(true)` for a problem and
+    /// `Some(false)` for a warning.
     fn render_node(
         &self,
         file: &GraphFile,
         registry: &Registry,
         id: &NodeId,
         mark: Option<bool>,
+        wired: &BTreeSet<(&NodeId, &str)>,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let node = &file.graph.nodes[id];
         let kind = registry.get(&node.kind);
         let all = registry.pins(node);
+        let lines = kind.map_or_else(Vec::new, |kind| crate::summary::summary(node, kind));
         let [x, y] = canvas::position(file, id);
-        let [w, h] = canvas::size(&all);
+        let [w, h] = canvas::size(&all, lines.len());
         let selected =
             self.selection.contains(id) || self.state.read(cx).selected_node.as_ref() == Some(id);
-        let accent = match kind.map(|kind| kind.category) {
+        let category = kind.map(|kind| kind.category);
+        let accent = match category {
             // D-222: blue is the accent, so it marks no category.
             Some(Category::Trigger) => theme.yellow,
             Some(Category::Action) => theme.green,
@@ -957,17 +967,105 @@ impl Editor {
             Some(Category::Data) => theme.magenta,
             None => theme.danger,
         };
-        let title = kind.map_or_else(|| node.kind.clone(), |kind| node_name(&kind.id));
-        let pins = [Direction::In, Direction::Out]
-            .into_iter()
-            .flat_map(|direction| {
-                canvas::pins(&all, direction)
-                    .into_iter()
-                    .map(move |(pin, [px_x, px_y])| (pin.clone(), direction, px_x, px_y))
-            });
+        // A command is called by its name, as in Discord.
+        let title = match node.props.get("name").and_then(|name| name.as_str()) {
+            Some(name) if node.kind == "core.slash_command" => format!("/{name}"),
+            _ => kind.map_or_else(|| node.kind.clone(), |kind| node_name(&kind.id)),
+        };
+        let pins = self.render_pins(node, id, &all, lines.len(), wired, cx);
+        let header = h_flex()
+            .h(self.scaled(canvas::HEADER))
+            .px(self.scaled(10.))
+            .gap(self.scaled(7.))
+            .rounded_t(self.scaled(8.))
+            .bg(accent.opacity(0.16))
+            .border_b_1()
+            .border_color(theme.input)
+            .child(
+                Icon::new(crate::summary::icon(&node.kind, category))
+                    .with_size(self.scaled(14.))
+                    .text_color(accent),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(self.scaled(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title),
+            );
+        let body = (!lines.is_empty()).then(|| {
+            v_flex()
+                .px(self.scaled(10.))
+                .pt(self.scaled(canvas::PAD))
+                .text_size(self.scaled(12.))
+                .text_color(theme.muted_foreground)
+                .children(lines.iter().map(|line| self.render_line(line, cx)))
+        });
+        // The selection is a ring around the node, so that a problem's colour still shows.
+        let ring = selected.then(|| {
+            div()
+                .absolute()
+                .top(-self.scaled(4.))
+                .left(-self.scaled(4.))
+                .right(-self.scaled(4.))
+                .bottom(-self.scaled(4.))
+                .rounded(self.scaled(11.))
+                .border_2()
+                .border_color(theme.ring)
+        });
+        div()
+            .absolute()
+            .left(self.pan.x + self.scaled(x))
+            .top(self.pan.y + self.scaled(y))
+            .w(self.scaled(w))
+            .h(self.scaled(h))
+            .rounded(self.scaled(8.))
+            .border_1()
+            .when(mark.is_some(), Styled::border_2)
+            .border_color(match mark {
+                Some(true) => theme.danger,
+                Some(false) => theme.warning,
+                None => theme.input,
+            })
+            .bg(theme.popover)
+            .shadow_sm()
+            .children(ring)
+            .child(header)
+            .children(body)
+            .children(pins)
+    }
+
+    /// A node's pins, filled when wired, and the names of those in rows (D-224).
+    fn render_pins(
+        &self,
+        node: &rustbot_core::Node,
+        id: &NodeId,
+        all: &[Pin],
+        lines: usize,
+        wired: &BTreeSet<(&NodeId, &str)>,
+        cx: &Context<'_, Self>,
+    ) -> Vec<AnyElement> {
+        let theme = cx.theme();
         let clicks = click_labels(node);
-        let pins: Vec<_> = pins
-            .map(|(pin, direction, pin_x, pin_y)| {
+        let mut pins: Vec<AnyElement> = Vec::new();
+        for direction in [Direction::In, Direction::Out] {
+            for (pin, [pin_x, pin_y]) in canvas::pins(all, direction, lines) {
+                let color = pin_color(pin.kind, cx);
+                let on = wired.contains(&(id, pin.name.as_str()));
+                let dot = div()
+                    .absolute()
+                    .left(self.scaled(pin_x - 5.))
+                    .top(self.scaled(pin_y - 5.))
+                    .size(self.scaled(10.))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(color)
+                    .bg(if on { color } else { theme.popover });
+                pins.push(dot.into_any_element());
+                if canvas::in_title(all, pin) {
+                    continue;
+                }
                 // A button's or menu option's output is named by its label (D-098, D-099).
                 let name = clicks
                     .get(&pin.name)
@@ -976,7 +1074,7 @@ impl Editor {
                 let label = div()
                     .absolute()
                     .top(self.scaled(pin_y - 8.))
-                    .text_size(self.scaled(12.))
+                    .text_size(self.scaled(11.))
                     .text_color(theme.muted_foreground)
                     .child(name);
                 let label = if direction == Direction::In {
@@ -984,48 +1082,64 @@ impl Editor {
                 } else {
                     label.right(self.scaled(12.))
                 };
-                let dot = div()
-                    .absolute()
-                    .left(self.scaled(pin_x - 5.))
-                    .top(self.scaled(pin_y - 5.))
-                    .size(self.scaled(10.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(theme.background)
-                    .bg(pin_color(pin.kind, cx));
-                [label.into_any_element(), dot.into_any_element()]
-            })
-            .collect();
-        div()
-            .absolute()
-            .left(self.pan.x + self.scaled(x))
-            .top(self.pan.y + self.scaled(y))
-            .w(self.scaled(w))
-            .h(self.scaled(h))
-            .rounded(self.scaled(6.))
-            // A problem's colour wins; a selected node's border is thicker instead.
-            .when(!selected, Styled::border_1)
-            .when(selected, Styled::border_2)
-            .border_color(match mark {
-                Some(true) => theme.danger,
-                Some(false) => theme.warning,
-                None if selected => theme.ring,
-                None => theme.border,
-            })
-            .bg(theme.popover)
-            .child(
-                div()
-                    .h(self.scaled(canvas::HEADER))
-                    .px(self.scaled(10.))
-                    .flex()
-                    .items_center()
-                    .overflow_hidden()
-                    .rounded_t(self.scaled(6.))
-                    .bg(accent.opacity(0.18))
-                    .text_size(self.scaled(14.))
-                    .child(title),
-            )
-            .children(pins.into_iter().flatten())
+                pins.push(label.into_any_element());
+            }
+        }
+        pins
+    }
+
+    /// A line of what a node does, with its variables as chips (D-224). A plain text ends
+    /// in "…"; with variables, the line is cut at the node's edge, and a long field name
+    /// gives way to them.
+    fn render_line(&self, line: &Line, cx: &Context<'_, Self>) -> AnyElement {
+        let theme = cx.theme();
+        let chip = |text: String| {
+            div()
+                .flex_shrink_0()
+                .px(self.scaled(4.))
+                .rounded(self.scaled(3.))
+                .bg(theme.primary.opacity(0.16))
+                .text_color(theme.link)
+                .font_family(theme.mono_font_family.clone())
+                .text_size(self.scaled(11.))
+                .child(text)
+        };
+        let row = h_flex()
+            .h(self.scaled(canvas::LINE))
+            .gap(self.scaled(4.))
+            .overflow_hidden()
+            .whitespace_nowrap();
+        match line {
+            Line::Text { label, text } => {
+                let segments = rustbot_core::template::parse(text)
+                    .unwrap_or_else(|_| vec![Segment::Text(text.clone())]);
+                let plain = matches!(segments.as_slice(), [Segment::Text(_)]);
+                let label = label.as_ref().map(|label| {
+                    let label = div().child(format!("{label}:"));
+                    if plain {
+                        label.flex_shrink_0()
+                    } else {
+                        label.min_w_0().truncate()
+                    }
+                });
+                row.children(label)
+                    .children(segments.into_iter().map(|segment| match segment {
+                        Segment::Text(text) if plain => {
+                            div().min_w_0().truncate().child(text).into_any_element()
+                        }
+                        Segment::Text(text) => div().flex_shrink_0().child(text).into_any_element(),
+                        Segment::Var(path) => chip(path.join(".")).into_any_element(),
+                    }))
+                    .into_any_element()
+            }
+            Line::On(label) => row
+                .child(Icon::new(IconName::Check).with_size(self.scaled(12.)))
+                .child(label.clone())
+                .into_any_element(),
+            Line::Names(names) => row
+                .children(names.iter().map(|name| chip(name.clone())))
+                .into_any_element(),
+        }
     }
 
     /// The wires, and the one being pulled, painted under the nodes. Painting also records
@@ -1048,7 +1162,17 @@ impl Editor {
                     .into_iter()
                     .find(|pin| pin.name == edge.from.pin)?
                     .kind;
-                Some((from, to, pin_color(kind, cx).opacity(0.8)))
+                // The selected nodes' wires stand out (D-222).
+                let hot = [&edge.from.node, &edge.to.node].into_iter().any(|node| {
+                    self.selection.contains(node)
+                        || self.state.read(cx).selected_node.as_ref() == Some(node)
+                });
+                let color = if hot {
+                    cx.theme().ring
+                } else {
+                    pin_color(kind, cx).opacity(0.6)
+                };
+                Some((from, to, color))
             })
             .collect();
         if let Drag::Wire { from, pin, to } = &self.drag
@@ -1117,8 +1241,11 @@ impl Editor {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 Button::new("add-node")
-                    .label(t("canvas-add-short"))
-                    .tooltip(t("canvas-add"))
+                    .outline()
+                    .icon(Icon::new(IconName::Plus))
+                    .label(t("canvas-add"))
+                    .bg(cx.theme().background)
+                    .shadow_sm()
                     .on_click(cx.listener(|this, _, window, cx| {
                         let origin = this.view.get().origin;
                         let at = this.graph_point(origin + point(px(120.), px(80.)));
@@ -1127,25 +1254,30 @@ impl Editor {
             )
     }
 
-    /// −, the zoom in percent, + and Fit in the bottom right corner (D-220).
+    /// −, the zoom in percent, + and Fit in the bottom right corner (D-220, D-222).
     fn render_zoom(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        let button = |id: &'static str, label: String, tip: String| {
-            Button::new(id).ghost().small().label(label).tooltip(tip)
+        let button = |id: &'static str, icon: IconName, tip: String| {
+            Button::new(id)
+                .ghost()
+                .with_size(px(26.))
+                .icon(Icon::new(icon))
+                .tooltip(tip)
         };
-        gpui_kit::component::h_flex()
+        h_flex()
             .absolute()
-            .bottom(px(8.))
-            .right(px(8.))
-            .p(px(2.))
-            .gap(px(2.))
-            .rounded(px(6.))
+            .bottom(px(12.))
+            .right(px(12.))
+            .h(px(32.))
+            .px(px(2.))
+            .rounded(px(7.))
             .border_1()
             .border_color(theme.border)
-            .bg(theme.popover)
+            .bg(theme.background)
+            .shadow_sm()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                button("zoom-out", "−".to_owned(), t("canvas-zoom-out")).on_click(cx.listener(
+                button("zoom-out", IconName::Minus, t("canvas-zoom-out")).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.zoom_centre(1. / BUTTON_ZOOM);
                         cx.notify();
@@ -1153,27 +1285,29 @@ impl Editor {
                 )),
             )
             .child(
-                button(
-                    "zoom-reset",
-                    format!("{:.0}%", self.zoom * 100.),
-                    t("canvas-zoom-reset"),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.glide = None;
-                    this.zoom_centre(1. / this.zoom);
-                    cx.notify();
-                })),
+                Button::new("zoom-reset")
+                    .ghost()
+                    .small()
+                    .w(px(48.))
+                    .label(format!("{:.0}%", self.zoom * 100.))
+                    .tooltip(t("canvas-zoom-reset"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.glide = None;
+                        this.zoom_centre(1. / this.zoom);
+                        cx.notify();
+                    })),
             )
             .child(
-                button("zoom-in", "+".to_owned(), t("canvas-zoom-in")).on_click(cx.listener(
+                button("zoom-in", IconName::Plus, t("canvas-zoom-in")).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.zoom_centre(BUTTON_ZOOM);
                         cx.notify();
                     },
                 )),
             )
+            .child(div().w(px(1.)).h(px(16.)).mx(px(2.)).bg(theme.border))
             .child(
-                button("fit-graph", t("canvas-fit"), t("canvas-fit-hint")).on_click(cx.listener(
+                button("fit-graph", IconName::Scan, t("canvas-fit-hint")).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.glide_fit(cx);
                         cx.notify();
@@ -1191,16 +1325,29 @@ impl Editor {
         // shortcut: checks the graph every frame (0.7 ms for 500 nodes); keep the result in
         // AppState per change if graphs grow or frames get slow.
         let marks = marks(&state.registry, &file.graph);
+        let wired: BTreeSet<(&NodeId, &str)> = file
+            .graph
+            .edges
+            .iter()
+            .flat_map(|edge| {
+                [
+                    (&edge.from.node, edge.from.pin.as_str()),
+                    (&edge.to.node, edge.to.pin.as_str()),
+                ]
+            })
+            .collect();
         file.graph
             .nodes
             .iter()
             .filter(|(id, node)| {
                 let corner = canvas::position(file, id);
-                let [width, height] = canvas::size(&state.registry.pins(node));
+                let (pins, lines) = canvas::shape(node, &state.registry);
+                let [width, height] = canvas::size(&pins, lines);
                 canvas::in_view(visible, corner, [corner[0] + width, corner[1] + height])
             })
             .map(|(id, _)| {
-                self.render_node(file, &state.registry, id, marks.get(id).copied(), cx)
+                let mark = marks.get(id).copied();
+                self.render_node(file, &state.registry, id, mark, &wired, cx)
                     .into_any_element()
             })
             .collect()
@@ -1239,10 +1386,28 @@ impl Editor {
                         this.pick(&kind, cx);
                     }))
             });
+        // It opens away from the nearer edge of the canvas, stays inside it, and scrolls
+        // when the room is short. Before the canvas is first painted its size is unknown.
+        let size = self.view.get().size;
+        let at = self.pan + point(self.scaled(picker.at[0]), self.scaled(picker.at[1]));
+        let up = size.height > px(0.) && at.y > size.height / 2.;
+        let room = if up { at.y } else { size.height - at.y } - px(8.);
+        let left = if size.width > px(0.) {
+            at.x.min(size.width - px(248.)).max(px(8.))
+        } else {
+            at.x
+        };
         v_flex()
             .absolute()
-            .left(self.pan.x + self.scaled(picker.at[0]))
-            .top(self.pan.y + self.scaled(picker.at[1]))
+            .left(left)
+            .map(|this| {
+                if up {
+                    this.bottom(size.height - at.y)
+                } else {
+                    this.top(at.y)
+                }
+            })
+            .when(size.height > px(0.), |this| this.max_h(room.max(px(120.))))
             .w(px(240.))
             .p(px(4.))
             .gap(px(4.))
@@ -1255,14 +1420,21 @@ impl Editor {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_up(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(Input::new(&picker.query))
-            .children(rows)
-            .children(empty.then(|| {
-                div()
-                    .p(px(6.))
-                    .text_size(SMALL)
-                    .text_color(theme.muted_foreground)
-                    .child(t("picker-empty"))
-            }))
+            .child(
+                v_flex()
+                    .id("picker-rows")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .children(rows)
+                    .children(empty.then(|| {
+                        div()
+                            .p(px(6.))
+                            .text_size(SMALL)
+                            .text_color(theme.muted_foreground)
+                            .child(t("picker-empty"))
+                    })),
+            )
     }
 }
 
@@ -1274,7 +1446,7 @@ pub(crate) fn node_name(id: &str) -> String {
 fn pin_color(kind: PinKind, cx: &gpui_kit::App) -> Hsla {
     let theme = cx.theme();
     match kind {
-        PinKind::Flow => theme.foreground,
+        PinKind::Flow => theme.muted_foreground,
         PinKind::Data(DataType::Text) => theme.cyan,
         PinKind::Data(DataType::Number) => theme.yellow,
         PinKind::Data(DataType::Bool) => theme.red,
@@ -1306,7 +1478,8 @@ impl Render for Editor {
                 && let Some(node) = file.graph.nodes.get(id)
             {
                 let [x, y] = canvas::position(file, id);
-                let [w, h] = canvas::size(&state.registry.pins(node));
+                let (pins, lines) = canvas::shape(node, &state.registry);
+                let [w, h] = canvas::size(&pins, lines);
                 let size = self.view.get().size;
                 self.pan = point(
                     size.width / 2. - self.scaled(x + w / 2.),
@@ -1436,7 +1609,8 @@ const GRID: f32 = 20.;
 fn bounds(file: &GraphFile, registry: &Registry) -> Option<[f32; 4]> {
     file.graph.nodes.iter().fold(None, |extent, (id, node)| {
         let [left, top] = canvas::position(file, id);
-        let [width, height] = canvas::size(&registry.pins(node));
+        let (pins, lines) = canvas::shape(node, registry);
+        let [width, height] = canvas::size(&pins, lines);
         let (right, bottom) = (left + width, top + height);
         Some(
             extent.map_or([left, top, right, bottom], |[l, t, r, b]: [f32; 4]| {
@@ -2066,7 +2240,10 @@ mod tests {
     #[gpui_kit::test]
     fn a_dropped_wire_adds_a_wired_node(cx: &mut TestAppContext) {
         let (state, cx, _dir) = editor(cx);
-        let then = point(px(380. + crate::canvas::WIDTH), px(120. + 30. + 12.));
+        let then = point(
+            px(380. + crate::canvas::WIDTH),
+            px(120. + crate::canvas::HEADER / 2.),
+        );
         cx.update(|window, cx| window.drag(then, point(px(700.), px(400.)), cx));
         let reply = super::node_name("core.reply");
         cx.update(|window, cx| window.input(&reply, cx));

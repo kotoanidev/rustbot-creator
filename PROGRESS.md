@@ -669,11 +669,28 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - **Step 3 is ✅ done, the project tree (C-060):** section icons, fold arrows that
     stay as set, counts, a variable's type, 26 px rows that end long names in "…", and
     a warning on "Bot" while no token is saved (`AppState::token_saved`).
-  - **Next:** the canvas (step 4: nodes that show what they do, pins, wires, the zoom
-    control, "Add node"), then the rest of phase 18 in `ROADMAP.md` in order, rendering
-    the screens with `shots` after each step.
+  - **Step 4 is ✅ done, the canvas (C-061):**
+    - nodes show up to three lines of what they do (`summary.rs`), under a title with an
+      icon for their kind;
+    - the "run" input and a lone output sit in the title, and the other pins in named
+      rows (`canvas::shape`, `canvas::in_title`);
+    - pins fill when wired, and wires are grey except the selected nodes', which are
+      blue;
+    - a ring marks the selection;
+    - the zoom control is one pill, and "Add node" has a plus;
+    - the node picker stays inside the canvas.
+  - **Next:** the inspector (step 5):
+    - a header with the node's icon and what it does;
+    - labelled fields in sections that fold;
+    - a message field over several lines, with variables as chips;
+    - switches and option cards;
+    - a Polish placeholder instead of "Please select";
+    - node names instead of IDs in Problems.
 
-1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory by" and
+    Then the rest of phase 18 in `ROADMAP.md`, in order. Render the screens with
+    `shots` after each step.
+
+1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with
    the channel filled in, or "Levels") and the new nodes (e.g. a private ticket channel)
    on the test server; fix what they find.

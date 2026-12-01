@@ -4,15 +4,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rustbot_core::registry::{Category, Direction, NodeType, Pin};
+use rustbot_core::registry::{Category, Direction, NodeType, Pin, PinKind};
 use rustbot_core::{Edge, GraphFile, Node, NodeId, PinRef, Registry};
 
 /// A node's width.
 pub(crate) const WIDTH: f32 = 190.;
-/// The height of a node's title.
+/// The height of a node's title, where its "run" and a lone output sit (D-224).
 pub(crate) const HEADER: f32 = 30.;
-/// The height of one row of pins.
-pub(crate) const ROW: f32 = 24.;
+/// The height of a line of what a node does (D-224).
+pub(crate) const LINE: f32 = 16.;
+/// The height of a row of named pins.
+pub(crate) const ROW: f32 = 20.;
+/// The space above and below a node's lines and rows.
+pub(crate) const PAD: f32 = 6.;
 /// How far from a pin's centre a click still hits it.
 const PIN_REACH: f32 = 9.;
 
@@ -36,29 +40,65 @@ fn side(pins: &[Pin], direction: Direction) -> impl Iterator<Item = &Pin> {
     pins.iter().filter(move |pin| pin.direction == direction)
 }
 
-/// A node's size, from its pins as [`Registry::pins`] gives them: a title over as many rows
-/// as its longer side of pins.
-pub(crate) fn size(pins: &[Pin]) -> [f32; 2] {
-    let rows = side(pins, Direction::In)
-        .count()
-        .max(side(pins, Direction::Out).count())
-        .max(1);
-    [
-        WIDTH,
-        HEADER + ROW * f32::from(u16::try_from(rows).unwrap_or(u16::MAX)) + 6.,
-    ]
+fn n(count: usize) -> f32 {
+    f32::from(u16::try_from(count).unwrap_or(u16::MAX))
+}
+
+/// A node's pins as [`Registry::pins`] gives them, and how many lines of what it does it
+/// shows (D-224).
+pub(crate) fn shape(node: &Node, registry: &Registry) -> (Vec<Pin>, usize) {
+    let lines = registry
+        .get(&node.kind)
+        .map_or(0, |kind| crate::summary::count(node, kind));
+    (registry.pins(node), lines)
+}
+
+/// Whether `pin` sits in the node's title, unnamed: the first flow input, and a flow
+/// output that is the only output. The others are named, in rows under the lines.
+pub(crate) fn in_title(pins: &[Pin], pin: &Pin) -> bool {
+    match pin.direction {
+        Direction::In => side(pins, Direction::In)
+            .find(|p| p.kind == PinKind::Flow)
+            .is_some_and(|first| first.name == pin.name),
+        Direction::Out => pin.kind == PinKind::Flow && side(pins, Direction::Out).count() == 1,
+    }
+}
+
+/// A node's size: its title over its lines and its rows of named pins.
+pub(crate) fn size(pins: &[Pin], lines: usize) -> [f32; 2] {
+    let named = |direction| {
+        side(pins, direction)
+            .filter(|pin| !in_title(pins, pin))
+            .count()
+    };
+    let rows = named(Direction::In).max(named(Direction::Out));
+    let body = if lines + rows == 0 {
+        0.
+    } else {
+        PAD * 2. + LINE * n(lines) + ROW * n(rows)
+    };
+    [WIDTH, HEADER + body]
 }
 
 /// The pins on one side of a node, with their centres relative to the node.
-pub(crate) fn pins(pins: &[Pin], direction: Direction) -> Vec<(&Pin, [f32; 2])> {
+pub(crate) fn pins(pins: &[Pin], direction: Direction, lines: usize) -> Vec<(&Pin, [f32; 2])> {
     let x = if direction == Direction::In {
         0.
     } else {
         WIDTH
     };
+    let top = HEADER + PAD + LINE * n(lines);
+    let mut row = 0;
     side(pins, direction)
-        .zip(0_u16..)
-        .map(|(pin, row)| (pin, [x, HEADER + ROW * (f32::from(row) + 0.5)]))
+        .map(|pin| {
+            let y = if in_title(pins, pin) {
+                HEADER / 2.
+            } else {
+                row += 1;
+                top + ROW * (n(row) - 0.5)
+            };
+            (pin, [x, y])
+        })
         .collect()
 }
 
@@ -70,10 +110,10 @@ pub(crate) fn pin_position(
 ) -> Option<[f32; 2]> {
     let node = file.graph.nodes.get(&pin.node)?;
     let at = position(file, &pin.node);
-    let all = registry.pins(node);
+    let (all, lines) = shape(node, registry);
     [Direction::In, Direction::Out]
         .into_iter()
-        .flat_map(|direction| pins(&all, direction))
+        .flat_map(|direction| pins(&all, direction, lines))
         .find(|(p, _)| p.name == pin.pin)
         .map(|(_, offset)| [at[0] + offset[0], at[1] + offset[1]])
 }
@@ -93,9 +133,9 @@ pub(crate) enum Hit {
 pub(crate) fn hit(file: &GraphFile, registry: &Registry, point: [f32; 2]) -> Hit {
     for (id, node) in file.graph.nodes.iter().rev() {
         let at = position(file, id);
-        let all = registry.pins(node);
+        let (all, lines) = shape(node, registry);
         for direction in [Direction::In, Direction::Out] {
-            for (pin, offset) in pins(&all, direction) {
+            for (pin, offset) in pins(&all, direction, lines) {
                 let dx = point[0] - (at[0] + offset[0]);
                 let dy = point[1] - (at[1] + offset[1]);
                 if dx * dx + dy * dy <= PIN_REACH * PIN_REACH {
@@ -107,7 +147,7 @@ pub(crate) fn hit(file: &GraphFile, registry: &Registry, point: [f32; 2]) -> Hit
                 }
             }
         }
-        let [w, h] = size(&all);
+        let [w, h] = size(&all, lines);
         if (at[0]..=at[0] + w).contains(&point[0]) && (at[1]..=at[1] + h).contains(&point[1]) {
             return Hit::Node(id.clone());
         }
@@ -260,7 +300,8 @@ pub(crate) fn in_box(
         .iter()
         .filter(|(id, node)| {
             let corner = position(file, id);
-            let [width, height] = size(&registry.pins(node));
+            let (pins, lines) = shape(node, registry);
+            let [width, height] = size(&pins, lines);
             in_view(view, corner, [corner[0] + width, corner[1] + height])
         })
         .map(|(id, _)| id.clone())
@@ -317,9 +358,10 @@ mod tests {
     fn pins_nodes_and_empty_space_are_hit() {
         let file = ping();
         let registry = Registry::with_core();
-        // n1 (the slash command) is at [80, 120]; its `then` output is on its right edge.
+        // n1 (the slash command) is at [80, 120]; its lone `then` is in its title, on its
+        // right edge.
         let then = pin_position(&file, &registry, &pin("n1", "then")).unwrap();
-        assert_eq!(then, [80. + WIDTH, 120. + HEADER + ROW / 2.]);
+        assert_eq!(then, [80. + WIDTH, 120. + HEADER / 2.]);
         let Hit::Pin(at, found) = hit(&file, &registry, [then[0] - 3., then[1] + 2.]) else {
             panic!("the pin is missed");
         };

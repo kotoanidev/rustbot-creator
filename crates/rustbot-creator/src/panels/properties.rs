@@ -2426,7 +2426,7 @@ fn variable_label(name: &str) -> String {
 }
 
 /// A fixed list's value in the app's language, e.g. "Ban members".
-fn choice_label(choices: rustbot_core::registry::Choices, value: &str) -> String {
+pub(crate) fn choice_label(choices: rustbot_core::registry::Choices, value: &str) -> String {
     let list = match choices {
         rustbot_core::registry::Choices::Permission => "permission",
         rustbot_core::registry::Choices::Comparison => "comparison",

@@ -202,7 +202,7 @@ layer, before the scope widens.
 - [x] Shell: the toolbar with the project, undo and redo, and the Hosting menu; panel
       headers; the status bar
 - [x] Project tree: icons, sections that fold, counts, no overlapping rows
-- [ ] Canvas: nodes that show their content, pins, wires, the zoom control
+- [x] Canvas: nodes that show their content, pins, wires, the zoom control
 - [ ] Inspector: sections, a message field with variables, option cards
 - [ ] The Discord preview
 - [ ] Start page, wizard, Settings, Marketplace, Logs and Problems
