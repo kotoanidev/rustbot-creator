@@ -206,7 +206,7 @@ layer, before the scope widens.
 - [x] Inspector: sections, a message field with variables, option cards
 - [x] The Discord preview (C-063)
 - [x] Start page, wizard, Settings, Marketplace, Logs and Problems (C-064, C-065)
-- [ ] Search with Ctrl+K
+- [x] Search with Ctrl+K (C-066)
 - [ ] Emoji: reported upstream ([gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267)), and a workaround
 
 # Later (order still to be decided)

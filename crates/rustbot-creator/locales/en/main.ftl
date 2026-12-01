@@ -25,6 +25,12 @@ ago-months = { $count ->
    *[other] { $count } months ago
 }
 ago-years = over a year ago
+search = Search
+search-graphs = Commands and events
+search-nodes = Nodes
+search-actions = Actions
+search-placeholder = Search commands, nodes and actions
+search-empty = Nothing found.
 welcome-recent = Recent projects
 recent-remove = Remove from the list
 new-project = New project…

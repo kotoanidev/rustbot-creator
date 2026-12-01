@@ -2745,6 +2745,21 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-066 — The search (D-224)
+- **Date:** 2026-12-01
+- **Choice:**
+  - **Opened** with Ctrl+K anywhere, or from the field in the toolbar and on the start
+    page. Escape or a click outside closes it, and what had the focus gets it back.
+  - **It finds** commands and events, nodes by their name, the graph they are in and any
+    text they hold, and the actions that can be done now; on the start page, recent
+    projects and templates. Several words may be in different places: "ban reply".
+  - **Order:** names that start with the query, then names that have it, then texts. At
+    most 40 nodes are listed, and none before something is typed.
+  - **More shortcuts,** shown in the mock-ups: Ctrl+O opens a project, unless the bot runs
+    or builds, and Ctrl+, opens Settings.
+  - The icons of Run and Hosting are 14 px: gpui-kit's large button draws them bigger than
+    its text.
+
 ### C-065 — Settings, the marketplace, the wizard, the guide, Problems and Logs (D-222)
 - **Date:** 2026-12-01
 - **Choice:**

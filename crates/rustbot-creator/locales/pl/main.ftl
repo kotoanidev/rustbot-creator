@@ -24,6 +24,12 @@ ago-days = { $count ->
 }
 ago-months = { $count } mies. temu
 ago-years = ponad rok temu
+search = Szukaj
+search-graphs = Komendy i zdarzenia
+search-nodes = Węzły
+search-actions = Działania
+search-placeholder = Szukaj komend, węzłów i działań
+search-empty = Nic nie znaleziono.
 welcome-recent = Ostatnie projekty
 recent-remove = Usuń z listy
 new-project = Nowy projekt…

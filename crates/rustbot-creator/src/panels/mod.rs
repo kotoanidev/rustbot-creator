@@ -12,7 +12,7 @@ mod properties;
 mod settings;
 
 pub(crate) use code::CodePanel;
-pub(crate) use editor::{Editor, canvas_color};
+pub(crate) use editor::{Editor, canvas_color, category_color, node_title};
 pub(crate) use github::GitHubSection;
 pub(crate) use logs::Logs;
 pub(crate) use market::MarketPanel;

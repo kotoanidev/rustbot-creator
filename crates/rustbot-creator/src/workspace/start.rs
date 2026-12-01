@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use rustbot_core::GraphKind;
 
-use super::{Over, Workspace};
+use super::{Over, Workspace, shortcut};
 use crate::i18n::{t, t_count, t_with};
 use crate::templates::TemplateFile;
 use crate::ui::{SMALL, heading, list, page};
@@ -40,6 +40,11 @@ struct Recent {
 }
 
 impl Start {
+    /// The folders of the recent projects.
+    pub(super) fn roots(&self) -> impl Iterator<Item = &Path> {
+        self.recent.iter().map(|project| project.root.as_path())
+    }
+
     /// A folder that is gone is left out, though kept in the settings: it may be on a
     /// disk not plugged in.
     fn read(roots: Vec<PathBuf>) -> Self {
@@ -207,17 +212,20 @@ impl Workspace {
                     .primary()
                     .mb(px(8.))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.choosing = true;
-                        this.over_welcome = None;
-                        this.error = None;
-                        Self::refresh_start(cx);
-                        cx.notify();
+                        this.choose_template(cx);
                     })),
             )
             .child(
                 rail_button("open-project", IconName::FolderOpen, t("open-project"))
+                    .child(shortcut("o", cx))
                     .ghost()
                     .on_click(cx.listener(|_, _, window, cx| Self::pick_folder(window, cx))),
+            )
+            .child(
+                rail_button("search", IconName::Search, t("search"))
+                    .child(shortcut("k", cx))
+                    .ghost()
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_search(window, cx))),
             )
             .child(
                 rail_button("open-start", IconName::Bot, t("start-projects"))
@@ -239,6 +247,7 @@ impl Workspace {
             )
             .child(
                 rail_button("open-settings", IconName::Settings, t("settings"))
+                    .child(shortcut(",", cx))
                     .ghost()
                     .selected(self.over_welcome == Some(Over::Settings))
                     .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
@@ -329,10 +338,17 @@ impl Workspace {
             .child(list(rows, cx))
     }
 
-    /// The templates as cards (D-115), each opening the folder dialog.
-    fn templates(&self, columns: u16, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
+    /// "New project": the templates alone (D-115).
+    pub(super) fn choose_template(&mut self, cx: &mut Context<'_, Self>) {
+        self.choosing = true;
+        self.over_welcome = None;
+        self.error = None;
+        Self::refresh_start(cx);
+        cx.notify();
+    }
+
+    /// Each template's icon, name and description: the built-in ones, then the downloaded.
+    pub(super) fn template_cards(&self) -> Vec<(IconName, String, String)> {
         let built_in = crate::templates::TEMPLATES.iter().map(|template| {
             (
                 template_icon(template.id),
@@ -342,8 +358,16 @@ impl Workspace {
         });
         let downloaded = self.start.iter().flat_map(|start| &start.downloaded);
         let downloaded = downloaded.map(|file| (IconName::Package, file.title(), file.about()));
-        let cards: Vec<_> = built_in
-            .chain(downloaded)
+        built_in.chain(downloaded).collect()
+    }
+
+    /// The templates as cards (D-115), each opening the folder dialog.
+    fn templates(&self, columns: u16, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let cards: Vec<_> = self
+            .template_cards()
+            .into_iter()
             .enumerate()
             .map(|(ix, (icon, name, about))| {
                 card(ix, icon, name, about, cx).on_click(cx.listener(move |_, _, window, cx| {

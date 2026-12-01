@@ -695,8 +695,10 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - **Step 7 is ✅ done:** the start page (`workspace/start.rs`, C-064), and Settings, the
     marketplace, the wizard, the guide, Problems and the status bar (C-065), on the page
     parts of `ui.rs`.
-  - **Next:** step 8, the Ctrl+K search (D-224), then emoji (see "Open questions"). Render
-    the screens with `shots` after each step.
+  - **Step 8 is ✅ done, the Ctrl+K search (C-066):** `workspace/search.rs`.
+  - **Next:** emoji, the last step of phase 18, which waits for the owner's answer (see
+    "Open questions"), and what the owner finds when trying the new look. Render the
+    screens with `shots` after each step.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with

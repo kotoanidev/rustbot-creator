@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{DockArea, DockLayout, DockPlacement, DockSkin, panel_handle};
+use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    Anchor, App, AppContext as _, Context, Entity, FontWeight, Hsla, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, Styled as _, WeakEntity, Window, div, px,
+    Anchor, App, AppContext as _, Context, Entity, FontWeight, Hsla, IntoElement, Keystroke,
+    Modifiers, ParentElement as _, PathPromptOptions, Render, Styled as _, Subscription,
+    WeakEntity, Window, div, px,
 };
 use rustbot_core::Project;
 
@@ -26,6 +28,7 @@ use crate::state::{AppState, Save};
 use crate::ui::SMALL;
 use crate::wizard::{Done, Wizard};
 
+mod search;
 mod start;
 
 pub(crate) struct Workspace {
@@ -35,6 +38,9 @@ pub(crate) struct Workspace {
     choosing: bool,
     /// What the start page shows, once it is read.
     start: Option<start::Start>,
+    /// The search of Ctrl+K, while it is open (D-224).
+    search: Option<search::Search>,
+    _keys: Subscription,
     /// Settings (D-130), made when first opened: a tab of the dock, or the whole window
     /// before a project is open (`over_welcome`).
     settings: Option<Entity<SettingsPanel>>,
@@ -89,6 +95,13 @@ impl Workspace {
             }
         })
         .detach();
+        // Heard before anything focused, so that the shortcuts work everywhere.
+        let (this, handle) = (cx.entity().downgrade(), window.window_handle());
+        let keys = cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() == handle {
+                let _ = this.update(cx, |this, cx| this.key(&event.keystroke, window, cx));
+            }
+        });
         // Plugins load after the window opens, and change in Settings.
         crate::plugins::observe(cx, |this, cx| {
             if let Some((state, _)) = &this.open {
@@ -105,6 +118,8 @@ impl Workspace {
             error: None,
             choosing: false,
             start: None,
+            search: None,
+            _keys: keys,
             settings: None,
             market: None,
             over_welcome: None,
@@ -449,19 +464,27 @@ impl Render for Workspace {
         if let Some(guide) = &self.guide {
             return div().size_full().child(guide.clone()).into_any_element();
         }
+        let search = self.search_overlay(cx);
         let Some((state, dock)) = &self.open else {
-            return self.start_page(window, cx).into_any_element();
+            return div()
+                .relative()
+                .size_full()
+                .child(self.start_page(window, cx))
+                .children(search)
+                .into_any_element();
         };
         let toolbar = toolbar(state, cx);
         let status_bar = self.status_bar(cx);
         let theme = cx.theme();
         v_flex()
+            .relative()
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(dock.clone()))
             .children(status_bar)
+            .children(search)
             .child(crate::measure::frame_end())
             .into_any_element()
     }
@@ -480,6 +503,33 @@ fn problem_count(state: &AppState) -> (usize, usize) {
 }
 
 impl Workspace {
+    /// The shortcuts of the whole window (D-224).
+    fn key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let modifiers = key.modifiers;
+        if !modifiers.secondary(cx) || modifiers.shift || modifiers.alt {
+            return;
+        }
+        let busy = self.wizard.is_some() || self.guide.is_some();
+        let stopped = self
+            .open
+            .as_ref()
+            .is_none_or(|(state, _)| matches!(state.read(cx).run, Run::Stopped));
+        match key.key.as_str() {
+            "k" => self.toggle_search(window, cx),
+            "," if !busy => {
+                self.close_search(window, cx);
+                self.open_settings(window, cx);
+            }
+            // Another project waits while the bot runs or builds, as in the menu.
+            "o" if !busy && stopped => {
+                self.close_search(window, cx);
+                Self::pick_folder(window, cx);
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
     /// Saves the open project and closes it, back to the start page (D-224).
     fn close_project(&mut self, cx: &mut Context<'_, Self>) {
         if let Some((state, _)) = self.open.take() {
@@ -563,6 +613,7 @@ impl Workspace {
 /// whether the changes are saved; then the bot's state, Run or Stop, and the Hosting
 /// menu; then the marketplace and Settings.
 fn toolbar(state: &Entity<AppState>, cx: &mut Context<'_, Workspace>) -> impl IntoElement + use<> {
+    let search = search_field(cx);
     let app = state.read(cx);
     let theme = cx.theme();
     let (save, save_color) = match app.save_state() {
@@ -598,7 +649,7 @@ fn toolbar(state: &Entity<AppState>, cx: &mut Context<'_, Workspace>) -> impl In
                 .text_color(save_color)
                 .child(save),
         )
-        .child(div().flex_1())
+        .child(search)
         .child(bot_state(app, cx))
         .child(run_button(state, &app.run))
         .child(hosting_button(state))
@@ -617,6 +668,64 @@ fn toolbar(state: &Entity<AppState>, cx: &mut Context<'_, Workspace>) -> impl In
                 .tooltip(t("settings"))
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
         )
+}
+
+/// What looks like a field in the middle of the toolbar and opens the search (D-224).
+fn search_field(cx: &mut Context<'_, Workspace>) -> impl IntoElement + use<> {
+    let muted = cx.theme().muted_foreground;
+    let text = t("search-placeholder");
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .justify_center()
+        .px(px(12.))
+        .child(
+            Button::new("search")
+                .w_full()
+                .max_w(px(320.))
+                .h(px(26.))
+                .px(px(8.))
+                .accessibility_label(text.clone())
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(8.))
+                        .text_size(SMALL)
+                        .text_color(muted)
+                        .child(Icon::new(IconName::Search).size(px(14.)))
+                        .child(div().flex_1().min_w_0().truncate().child(text))
+                        .child(shortcut("k", cx)),
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_search(window, cx))),
+        )
+}
+
+/// A shortcut of the whole window, as its keys are named on this system.
+fn shortcut(key: &str, cx: &App) -> Kbd {
+    Kbd::new(Keystroke {
+        modifiers: Modifiers::secondary_key(cx),
+        key: key.to_owned(),
+        key_char: None,
+    })
+}
+
+/// A toolbar button's icon and name: the large button's own icon is bigger than its text.
+fn named(icon: IconName, name: String) -> impl IntoElement {
+    h_flex()
+        .gap(px(6.))
+        .child(Icon::new(icon).size(px(14.)))
+        .child(name)
+}
+
+/// Shows the bot's settings in Properties (D-217).
+fn show_bot(state: &Entity<AppState>, cx: &mut App) {
+    state.update(cx, |state, cx| {
+        state.selected_node = None;
+        state.bot_selected = true;
+        cx.notify();
+    });
 }
 
 /// The project's name, which opens its menu.
@@ -672,8 +781,8 @@ fn run_button(state: &Entity<AppState>, run: &Run) -> Button {
         Run::Stopped => Button::new("run")
             .primary()
             .large()
-            .icon(Icon::new(IconName::Play))
-            .label(t("run"))
+            .accessibility_label(t("run"))
+            .child(named(IconName::Play, t("run")))
             .on_click(move |_, window, cx| crate::run::start(state.clone(), window, cx)),
         // Checking, building, starting or stopping: nothing to press until it ends.
         Run::Busy(_) => Button::new("run")
@@ -685,8 +794,8 @@ fn run_button(state: &Entity<AppState>, run: &Run) -> Button {
         Run::Running(_) => Button::new("stop")
             .danger()
             .large()
-            .icon(Icon::new(IconName::Square))
-            .label(t("stop"))
+            .accessibility_label(t("stop"))
+            .child(named(IconName::Square, t("stop")))
             .on_click(move |_, _, cx| crate::run::stop(&state, cx)),
     }
 }
@@ -697,8 +806,8 @@ fn hosting_button(state: &Entity<AppState>) -> impl IntoElement + use<> {
     Button::new("hosting")
         .outline()
         .large()
-        .icon(Icon::new(IconName::Server))
-        .label(t("hosting"))
+        .accessibility_label(t("hosting"))
+        .child(named(IconName::Server, t("hosting")))
         .dropdown_caret(true)
         .dropdown_menu(move |menu, _, cx| hosting_menu(&state, menu, cx))
         .anchor(Anchor::TopRight)
@@ -786,6 +895,16 @@ enum Hosting {
     Publish,
 }
 
+impl Hosting {
+    fn start(self, state: Entity<AppState>, window: &mut Window, cx: &mut App) {
+        match self {
+            Self::Export => crate::export::start(state, window, cx),
+            Self::Host => crate::host::host(state, window, cx),
+            Self::Publish => crate::publish::publish(state, window, cx),
+        }
+    }
+}
+
 /// Export always, hosting on this PC while the bot is not hosted, and Cloud while signed
 /// in and not published, as the toolbar offered them before (D-217).
 fn hosting_actions(app: &AppState) -> Vec<Hosting> {
@@ -813,23 +932,12 @@ fn hosting_menu(state: &Entity<AppState>, mut menu: PopupMenu, cx: &App) -> Popu
         let state = state.clone();
         let item = PopupMenuItem::new(t(key))
             .disabled(!stopped)
-            .on_click(move |_, window, cx| match action {
-                Hosting::Export => crate::export::start(state.clone(), window, cx),
-                Hosting::Host => crate::host::host(state.clone(), window, cx),
-                Hosting::Publish => crate::publish::publish(state.clone(), window, cx),
-            });
+            .on_click(move |_, window, cx| action.start(state.clone(), window, cx));
         menu = menu.item(item);
     }
     let state = state.clone();
-    menu.separator().item(
-        PopupMenuItem::new(t("bot-settings")).on_click(move |_, _, cx| {
-            state.update(cx, |state, cx| {
-                state.selected_node = None;
-                state.bot_selected = true;
-                cx.notify();
-            });
-        }),
-    )
+    menu.separator()
+        .item(PopupMenuItem::new(t("bot-settings")).on_click(move |_, _, cx| show_bot(&state, cx)))
 }
 
 #[cfg(test)]

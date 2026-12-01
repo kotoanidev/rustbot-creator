@@ -330,6 +330,35 @@ fn welcome_screens(shots: &mut Shots) {
     }
 }
 
+fn search_screens(shots: &mut Shots) {
+    if !shots.wants("search") {
+        return;
+    }
+    let root = shots.project("moderation");
+    for (look, query, name) in [
+        (DARK, "", "search"),
+        (DARK, "nie", "search-text"),
+        (DARK, "xyz", "search-empty"),
+        (LIGHT, "ban", "search-light"),
+        (SMALL, "ban", "search-small"),
+    ] {
+        let shot = shots.open(look, Some(root.clone()));
+        shots.window(&shot, |window, cx| {
+            window.press("ctrl-k", cx);
+            window.render_frame(cx);
+            for key in query.chars() {
+                window.press(&key.to_string(), cx);
+            }
+        });
+        shots.settle(&shot);
+        shots.save(&shot, name);
+    }
+    let shot = shots.open(DARK, None);
+    shots.window(&shot, |window, cx| window.press("ctrl-k", cx));
+    shots.settle(&shot);
+    shots.save(&shot, "search-start");
+}
+
 fn editor_screens(shots: &mut Shots) {
     if !shots.wants("editor") {
         return;
@@ -614,6 +643,7 @@ fn shots() {
     let _texts = crate::i18n::TEXT_LOCK.lock();
     let mut shots = Shots::new();
     welcome_screens(&mut shots);
+    search_screens(&mut shots);
     editor_screens(&mut shots);
     message_screens(&mut shots);
     bot_screens(&mut shots);
