@@ -1,6 +1,31 @@
 ## Ekran powitalny.
-welcome-tagline = Twórz boty na Discorda na swoim komputerze: bez kodu albo z pełną kontrolą nad kodem.
+start-version = Wersja { $version }
+start-projects = Projekty
+start-templates = Nowy projekt z szablonu
+start-more-templates = Więcej szablonów w Rynku
+start-tools-ready = Rust { $version } jest gotowy
+start-tools-missing = Rust nie jest jeszcze zainstalowany
+start-commands = { $count ->
+    [one] { $count } komenda
+    [few] { $count } komendy
+   *[many] { $count } komend
+}
+start-events = { $count ->
+    [one] { $count } zdarzenie
+    [few] { $count } zdarzenia
+   *[many] { $count } zdarzeń
+}
+ago-now = przed chwilą
+ago-minutes = { $count } min temu
+ago-hours = { $count } godz. temu
+ago-days = { $count ->
+    [one] { $count } dzień temu
+   *[many] { $count } dni temu
+}
+ago-months = { $count } mies. temu
+ago-years = ponad rok temu
 welcome-recent = Ostatnie projekty
+recent-remove = Usuń z listy
 new-project = Nowy projekt…
 open-project = Otwórz projekt…
 pick-project-folder = Wybierz folder projektu bota

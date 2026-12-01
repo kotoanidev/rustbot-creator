@@ -1,6 +1,32 @@
 ## The welcome screen.
-welcome-tagline = Build Discord bots on your desktop, with no coding or with full control over the code.
+start-version = Version { $version }
+start-projects = Projects
+start-templates = New project from a template
+start-more-templates = More templates in the marketplace
+start-tools-ready = Rust { $version } is ready
+start-tools-missing = Rust is not installed yet
+start-commands = { $count ->
+    [one] { $count } command
+   *[other] { $count } commands
+}
+start-events = { $count ->
+    [one] { $count } event
+   *[other] { $count } events
+}
+ago-now = just now
+ago-minutes = { $count } min ago
+ago-hours = { $count } h ago
+ago-days = { $count ->
+    [one] { $count } day ago
+   *[other] { $count } days ago
+}
+ago-months = { $count ->
+    [one] { $count } month ago
+   *[other] { $count } months ago
+}
+ago-years = over a year ago
 welcome-recent = Recent projects
+recent-remove = Remove from the list
 new-project = New project…
 open-project = Open project…
 pick-project-folder = Choose a bot project folder

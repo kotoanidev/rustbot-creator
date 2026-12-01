@@ -2745,6 +2745,19 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-064 — The start page (D-222)
+- **Date:** 2026-12-01
+- **Choice:**
+  - **Left side:** "New project" and "Open project", then the pages Projects, Marketplace
+    and Settings, which open on the right without leaving it. At the bottom, whether
+    Rust is ready; if not, a click opens the wizard at that step.
+  - **Recent projects:** name, folder, what the project has and when it last changed, as
+    time passed ("3 h ago"), since the app has no time zone data. An × under the pointer
+    takes a project off the list; its folder stays. They are read in the background.
+  - **Templates** are on the same page, and "New project" shows them alone (D-115).
+  - **Left out of the mock-up:** the search field, since the list has at most 8 projects,
+    and "From a template file…", which is not a function the app has.
+
 ### C-063 — The preview in Discord (D-224)
 - **Date:** 2026-12-01
 - **Choice:**

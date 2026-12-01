@@ -10,9 +10,8 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    Anchor, App, AppContext as _, Context, Entity, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Render, StatefulInteractiveElement as _,
-    Styled as _, WeakEntity, Window, div, px,
+    Anchor, App, AppContext as _, Context, Entity, FontWeight, Hsla, IntoElement,
+    ParentElement as _, PathPromptOptions, Render, Styled as _, WeakEntity, Window, div, px,
 };
 use rustbot_core::Project;
 
@@ -27,14 +26,15 @@ use crate::state::{AppState, Save};
 use crate::ui::SMALL;
 use crate::wizard::{Done, Wizard};
 
+mod start;
+
 pub(crate) struct Workspace {
     pub(crate) open: Option<(Entity<AppState>, Entity<DockArea>)>,
     error: Option<String>,
     /// "New project" shows the templates (D-115).
     choosing: bool,
-    /// The downloaded templates "New project" shows after the built-in ones (D-201),
-    /// read when it opens.
-    downloaded: Vec<crate::templates::TemplateFile>,
+    /// What the start page shows, once it is read.
+    start: Option<start::Start>,
     /// Settings (D-130), made when first opened: a tab of the dock, or the whole window
     /// before a project is open (`over_welcome`).
     settings: Option<Entity<SettingsPanel>>,
@@ -104,7 +104,7 @@ impl Workspace {
             open: None,
             error: None,
             choosing: false,
-            downloaded: Vec::new(),
+            start: None,
             settings: None,
             market: None,
             over_welcome: None,
@@ -121,13 +121,20 @@ impl Workspace {
         } else if !crate::settings::get(cx).first_run_done {
             this.open_wizard(window, cx);
         }
+        if this.open.is_none() {
+            Self::refresh_start(cx);
+        }
         this
     }
 
     fn open_project(&mut self, root: &Path, window: &mut Window, cx: &mut Context<'_, Self>) {
         match Project::open(root) {
             Ok(project) => self.show(project, window, cx),
-            Err(e) => self.error = Some(t_with("error-open", &[("error", &e.to_string())])),
+            Err(e) => {
+                // The start page shows it.
+                self.over_welcome = None;
+                self.error = Some(t_with("error-open", &[("error", &e.to_string())]));
+            }
         }
         cx.notify();
     }
@@ -145,7 +152,8 @@ impl Workspace {
             crate::templates::create(root, template)
         } else {
             let ix = template - crate::templates::TEMPLATES.len();
-            let Some(file) = self.downloaded.get(ix) else {
+            let downloaded = self.start.as_ref().map(|start| &start.downloaded);
+            let Some(file) = downloaded.and_then(|files| files.get(ix)) else {
                 return;
             };
             crate::templates::create_from_file(root, file)
@@ -253,6 +261,7 @@ impl Workspace {
         })
         .detach();
         self.open = Some((state, dock));
+        self.over_welcome = None;
         self.error = None;
     }
 
@@ -264,7 +273,7 @@ impl Workspace {
             this.wizard = None;
             this.over_welcome = None;
             this.choosing = done.choose_template && this.open.is_none();
-            this.downloaded = crate::templates::downloaded();
+            Self::refresh_start(cx);
             this.guide_next = this.choosing;
             cx.notify();
         })
@@ -385,116 +394,10 @@ impl Workspace {
                 dock.add_panel_view(panel, DockPlacement::Center, None, window, cx);
             });
         } else {
+            self.choosing = false;
             self.over_welcome = Some(over);
         }
         cx.notify();
-    }
-
-    /// The welcome screen, before a project is open.
-    fn welcome(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        v_flex()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .gap(px(16.))
-            .bg(theme.background)
-            .text_color(theme.foreground)
-            .child(div().text_2xl().child("RustBot Creator"))
-            .child(
-                div()
-                    .text_color(theme.muted_foreground)
-                    .child(t("welcome-tagline")),
-            )
-            .child(
-                h_flex()
-                    .gap(px(8.))
-                    .child(
-                        Button::new("new-project")
-                            .primary()
-                            .label(t("new-project"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.choosing = true;
-                                this.downloaded = crate::templates::downloaded();
-                                this.error = None;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("open-project")
-                            .label(t("open-project"))
-                            .on_click(
-                                cx.listener(|_, _, window, cx| Self::pick_folder(window, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new("open-market")
-                            .label(t("market"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_market(window, cx);
-                            })),
-                    )
-                    .child(Button::new("open-settings").label(t("settings")).on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.open_settings(window, cx);
-                        }),
-                    )),
-            )
-            .children(
-                self.error
-                    .clone()
-                    .map(|error| div().text_color(theme.danger).child(error)),
-            )
-            .children(Self::recent(cx))
-    }
-
-    /// The projects opened last, each opened with a click (D-217). A folder that is gone
-    /// is left out, though kept in the settings: it may be on a disk not plugged in.
-    fn recent(cx: &mut Context<'_, Self>) -> Option<impl IntoElement + use<>> {
-        let folders: Vec<PathBuf> = crate::settings::get(cx)
-            .recent
-            .iter()
-            .map(PathBuf::from)
-            .filter(|folder| folder.is_dir())
-            .collect();
-        if folders.is_empty() {
-            return None;
-        }
-        let muted = cx.theme().muted_foreground;
-        let rows = folders.into_iter().enumerate().map(|(ix, folder)| {
-            let name = folder.file_name().map_or_else(
-                || folder.display().to_string(),
-                |name| name.to_string_lossy().into_owned(),
-            );
-            let path = folder.display().to_string();
-            gpui_kit::component::list::ListItem::new(("recent", ix))
-                .child(
-                    h_flex().gap(px(12.)).child(name).child(
-                        div()
-                            .text_size(SMALL)
-                            .text_color(muted)
-                            .truncate()
-                            .child(path),
-                    ),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_project(&folder, window, cx);
-                }))
-        });
-        Some(
-            v_flex()
-                .w(px(520.))
-                .mt(px(16.))
-                .gap(px(2.))
-                .child(
-                    div()
-                        .px(px(12.))
-                        .text_size(SMALL)
-                        .text_color(muted)
-                        .child(t("welcome-recent")),
-                )
-                .children(rows),
-        )
     }
 
     fn pick_folder(window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -537,99 +440,8 @@ pub(crate) fn new_project(root: &Path) -> Result<Project, rustbot_core::Error> {
     crate::templates::create(root, &crate::templates::TEMPLATES[0])
 }
 
-/// The template cards "New project" shows (D-115), then the folder dialog.
-fn template_cards(
-    downloaded: &[crate::templates::TemplateFile],
-    cx: &mut Context<'_, Workspace>,
-) -> impl IntoElement {
-    let theme = cx.theme();
-    let built_in = crate::templates::TEMPLATES.iter().map(|template| {
-        (
-            t(&format!("template-{}", template.id)),
-            t(&format!("template-{}-about", template.id)),
-        )
-    });
-    let files = downloaded.iter().map(|file| (file.title(), file.about()));
-    let cards = built_in
-        .chain(files)
-        .enumerate()
-        .map(|(ix, (title, about))| {
-            v_flex()
-                .id(("template", ix))
-                .w(px(260.))
-                .gap(px(6.))
-                .p(px(12.))
-                .border_1()
-                .border_color(theme.border)
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.secondary_hover))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                .child(
-                    div()
-                        .text_size(SMALL)
-                        .text_color(theme.muted_foreground)
-                        .child(about),
-                )
-                .on_click(cx.listener(move |_, _, window, cx| {
-                    Workspace::pick_new_folder(ix, window, cx);
-                }))
-        })
-        .collect::<Vec<_>>();
-    v_flex()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .gap(px(16.))
-        .bg(theme.background)
-        .text_color(theme.foreground)
-        .child(div().text_xl().child(t("choose-template")))
-        .child(
-            h_flex()
-                .flex_wrap()
-                .justify_center()
-                .max_w(px(840.))
-                .gap(px(12.))
-                .children(cards),
-        )
-        .child(
-            div()
-                .text_size(SMALL)
-                .text_color(theme.muted_foreground)
-                .child(t("template-fill-hint")),
-        )
-        .child(
-            Button::new("templates-back")
-                .label(t("back"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.choosing = false;
-                    cx.notify();
-                })),
-        )
-}
-
-/// Settings over the welcome screen, before a project is open (D-130).
-fn settings_screen(panel: gpui_kit::AnyView, cx: &mut Context<'_, Workspace>) -> impl IntoElement {
-    v_flex()
-        .size_full()
-        .bg(cx.theme().background)
-        .child(div().flex_1().min_h_0().child(panel))
-        .child(
-            h_flex()
-                .p(px(16.))
-                .child(
-                    Button::new("settings-back")
-                        .label(t("back"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.over_welcome = None;
-                            cx.notify();
-                        })),
-                ),
-        )
-}
-
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         crate::measure::frame_start();
         if let Some(wizard) = &self.wizard {
             return div().size_full().child(wizard.clone()).into_any_element();
@@ -637,21 +449,8 @@ impl Render for Workspace {
         if let Some(guide) = &self.guide {
             return div().size_full().child(guide.clone()).into_any_element();
         }
-        if self.open.is_none() && self.choosing {
-            return template_cards(&self.downloaded, cx).into_any_element();
-        }
-        if self.open.is_none() {
-            let over: Option<gpui_kit::AnyView> = match self.over_welcome {
-                Some(Over::Settings) => self.settings.clone().map(Into::into),
-                Some(Over::Market) => self.market.clone().map(Into::into),
-                None => None,
-            };
-            if let Some(panel) = over {
-                return settings_screen(panel, cx).into_any_element();
-            }
-        }
         let Some((state, dock)) = &self.open else {
-            return self.welcome(cx).into_any_element();
+            return self.start_page(window, cx).into_any_element();
         };
         let toolbar = toolbar(state, cx);
         let status_bar = self.status_bar(cx);
@@ -687,6 +486,7 @@ impl Workspace {
         self.bottom = None;
         self.guide = None;
         self.code.clear();
+        Self::refresh_start(cx);
         cx.notify();
     }
 
@@ -943,16 +743,9 @@ fn project_menu(
     if !recent.is_empty() {
         menu = menu.separator().label(t("welcome-recent"));
     }
-    let (home, muted) = (crate::settings::home(), cx.theme().muted_foreground);
+    let muted = cx.theme().muted_foreground;
     for folder in recent {
-        let name = folder.file_name().map_or_else(
-            || folder.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
-        let path = folder.strip_prefix(&home).map_or_else(
-            |_| folder.display().to_string(),
-            |inside| format!("~/{}", inside.display()),
-        );
+        let (name, path) = start::folder_label(&folder);
         let this = this.clone();
         let item = PopupMenuItem::element(move |_, _| {
             h_flex()
@@ -1126,6 +919,7 @@ mod tests {
         });
         let (workspace, cx) =
             cx.add_window_view(|window, cx| super::Workspace::new(None, window, cx));
+        cx.run_until_parked();
         cx.update(|window, cx| {
             window.render_frame(cx);
             window.click(("recent", 0usize), cx);

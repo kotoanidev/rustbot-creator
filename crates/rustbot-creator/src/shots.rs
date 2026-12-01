@@ -297,8 +297,10 @@ fn welcome_screens(shots: &mut Shots) {
         }
         let shot = shots.open(DARK, None);
         shots.save(&shot, "welcome-recent");
-        let shot = shots.open(LIGHT, None);
-        shots.save(&shot, "welcome-light");
+        for (look, name) in [(LIGHT, "light"), (SMALL, "small"), (LARGE, "large")] {
+            let shot = shots.open(look, None);
+            shots.save(&shot, &format!("welcome-{name}"));
+        }
     }
     if shots.wants("templates") {
         let shot = shots.open(DARK, None);

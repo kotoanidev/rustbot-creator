@@ -63,6 +63,11 @@ impl Wizard {
         wizard
     }
 
+    /// Starts at the step that installs gcc and Rust.
+    pub(crate) fn show_toolchain(&mut self) {
+        self.step = Step::Toolchain;
+    }
+
     /// Looks for gcc and the private Rust in the background.
     fn check(&mut self, cx: &mut Context<'_, Self>) {
         self.setup = Setup::Checking;

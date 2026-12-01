@@ -136,6 +136,13 @@ pub(crate) fn t_with(id: &str, args: &[(&str, &str)]) -> String {
     format(id, Some(&fluent)).unwrap_or_else(|| id.to_owned())
 }
 
+/// The message `id` with a number, whose form follows it, e.g. "1 command", "2 commands".
+pub(crate) fn t_count(id: &str, count: usize) -> String {
+    let mut fluent = FluentArgs::new();
+    fluent.set("count", count);
+    format(id, Some(&fluent)).unwrap_or_else(|| id.to_owned())
+}
+
 fn format(id: &str, args: Option<&FluentArgs<'_>>) -> Option<String> {
     let text = text();
     let chosen = if language() == "pl" {
@@ -215,6 +222,19 @@ mod tests {
         assert_eq!(super::t_or(OTHER_KEY, "?"), "?");
         super::set_plugin_texts(std::iter::empty());
         assert_eq!(super::t_or(PLUGIN_KEY, "?"), "?");
+    }
+
+    /// Polish has three forms for a number: 1, 2 to 4 but not 12 to 14, and the rest.
+    #[test]
+    fn a_number_chooses_its_form() {
+        let polish = |count: usize| {
+            let bundle = super::bundle("pl", super::POLISH);
+            let mut args = super::FluentArgs::new();
+            args.set("count", count);
+            super::from(&bundle, "start-commands", Some(&args)).unwrap()
+        };
+        let forms = [1, 3, 12, 22].map(polish);
+        assert_eq!(forms, ["1 komenda", "3 komendy", "12 komend", "22 komendy"]);
     }
 
     #[test]
