@@ -70,6 +70,7 @@ gpui_kit::assets::icon_assets!(
         Hash,
         Heart,
         Hourglass,
+        Image,
         Lock,
         MessageSquare,
         MessageSquareText,
@@ -123,7 +124,30 @@ mod tests {
     /// Every icon the app names loads, from gpui-kit's set or the app's own.
     #[test]
     fn the_icons_load() {
-        for icon in [IconName::Store, IconName::Server, IconName::Undo2] {
+        let nodes = rustbot_core::Registry::with_core();
+        let nodes = nodes
+            .iter()
+            .map(|kind| crate::summary::icon(&kind.id, Some(kind.category)));
+        for icon in [
+            IconName::ArrowRight,
+            IconName::Bot,
+            IconName::Braces,
+            IconName::ChevronDown,
+            IconName::ChevronRight,
+            IconName::ExternalLink,
+            IconName::Eye,
+            IconName::GitBranch,
+            IconName::Image,
+            IconName::Scan,
+            IconName::Server,
+            IconName::Store,
+            IconName::Trash,
+            IconName::Undo2,
+            IconName::Zap,
+        ]
+        .into_iter()
+        .chain(nodes)
+        {
             let path = icon.path();
             assert!(super::Assets.load(&path).unwrap().is_some(), "{path}");
         }

@@ -707,6 +707,22 @@ about-core-custom_code = Calls a function of your own code in src/ and keeps its
 select-placeholder = Choose…
 section-empty = none
 variable-insert = Variable
+
+# "Preview in Discord" (D-224): an example person who used the command, others for user
+# options, and Discord's own words.
+preview-section = Preview in Discord
+preview-app = APP
+preview-author = Alex
+preview-used = used
+preview-people = Sam, Jo, Kim
+preview-server = My server
+preview-channel = general
+preview-role = Moderators
+preview-only-you = Only you can see this
+preview-edited = (edited)
+preview-example = Example: { $values }
+preview-menu = Make a selection
+preview-image = Image
 prop-core-custom_code-function = Function (a Rust name, e.g. give_points)
 prop-core-custom_code-inputs = Inputs
 prop-core-custom_code-result = Result

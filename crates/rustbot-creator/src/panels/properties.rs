@@ -18,7 +18,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     App, AppContext as _, ClickEvent, Context, ElementId, Entity, FocusHandle, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px, rems,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px, relative, rems,
 };
 use rustbot_core::registry::{
     ButtonStyle, CodeInput, CommandOption, DataType, MenuOption, PropKind, valid_memory_name,
@@ -29,6 +29,7 @@ use crate::i18n::{t, t_or, t_with};
 use crate::state::AppState;
 use crate::ui::{SMALL, TITLE};
 
+#[allow(clippy::struct_excessive_bools)] // each section folds on its own
 pub(crate) struct Properties {
     focus: FocusHandle,
     state: Entity<AppState>,
@@ -42,6 +43,8 @@ pub(crate) struct Properties {
     embed_open: bool,
     /// Whether the "Buttons and menu" section is open (D-098).
     clicks_open: bool,
+    /// Whether "Preview in Discord" is open; it starts open and stays as set (D-224).
+    preview_open: bool,
     /// The shown message's buttons and menu options (D-098, D-099).
     buttons: Vec<ItemRow>,
     menu: Vec<ItemRow>,
@@ -333,6 +336,7 @@ impl Properties {
             checks: Vec::new(),
             embed_open: false,
             clicks_open: false,
+            preview_open: true,
             buttons: Vec::new(),
             menu: Vec::new(),
             form_fields: Vec::new(),
@@ -2061,6 +2065,46 @@ impl Properties {
             )
     }
 
+    /// "Preview in Discord" (D-224). It follows a short form, and under a long one it stays
+    /// in view while the form scrolls, so that it shows what is being typed.
+    fn render_preview(
+        &self,
+        node: &rustbot_core::Node,
+        graph: &rustbot_core::Graph,
+        cx: &Context<'_, Self>,
+    ) -> Option<gpui_kit::AnyElement> {
+        if !crate::preview::has_preview(node) {
+            return None;
+        }
+        let header = section("preview-section", self.preview_open, None, cx, |this| {
+            this.preview_open = !this.preview_open;
+        });
+        let preview = self.preview_open.then(|| {
+            let preview = if node.kind == "core.slash_command" {
+                crate::preview::command_entry(node, cx)
+            } else {
+                let bot = &self.state.read(cx).project.manifest.bot.name;
+                crate::preview::message(node, graph, bot, cx)
+            };
+            div()
+                .id("preview-scroll")
+                .min_h_0()
+                .pt(px(4.))
+                .pb(px(12.))
+                .overflow_y_scroll()
+                .child(preview)
+        });
+        Some(
+            v_flex()
+                .flex_shrink_0()
+                .max_h(relative(0.5))
+                .px(px(12.))
+                .child(header)
+                .children(preview)
+                .into_any_element(),
+        )
+    }
+
     fn build_bot_form(&self, window: &mut Window, cx: &mut Context<'_, Self>) -> BotForm {
         let token = cx.new(|cx| {
             InputState::new(window, cx)
@@ -2899,6 +2943,7 @@ fn type_index(ty: DataType) -> Option<usize> {
 impl Render for Properties {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
+        let mut preview = None;
         let body = match (&self.shown, state.open_file()) {
             (Some((_, node)), Some(file)) => {
                 let kind = &file.graph.nodes[node].kind;
@@ -2939,6 +2984,7 @@ impl Render for Properties {
                     about(shown),
                     cx,
                 );
+                preview = self.render_preview(shown, &file.graph, cx);
                 v_flex()
                     .child(header)
                     .child(
@@ -2982,11 +3028,11 @@ impl Render for Properties {
             .child(
                 div()
                     .id("properties-scroll")
-                    .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .child(body),
             )
+            .children(preview)
     }
 }
 

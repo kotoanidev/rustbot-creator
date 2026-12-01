@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use rustbot_core::{
     Graph, GraphFile, GraphKind, Layout, Manifest, MemoryScope, MemoryType, MemoryVar, NodeId,
-    Project,
+    Project, Registry,
 };
 
 use crate::i18n::t;
@@ -343,15 +343,20 @@ fn layout(graph: &Graph) -> Layout {
             }
         }
     }
-    let mut rows: BTreeMap<usize, usize> = BTreeMap::new();
+    // Templates use only built-in nodes (D-115).
+    let registry = Registry::with_core();
+    let mut tops: BTreeMap<usize, f32> = BTreeMap::new();
     let mut layout = Layout::default();
     for id in order {
         let col = column[&id];
-        let row = rows.entry(col).or_default();
-        // Columns 300 apart fit a node and its wires; rows 150 apart fit a tall node.
+        let top = tops.entry(col).or_insert(120.);
+        // Columns 300 apart fit a node and its wires.
         #[allow(clippy::cast_precision_loss)] // a few dozen nodes
-        let position = [80. + 300. * col as f32, 120. + 150. * *row as f32];
-        *row += 1;
+        let position = [80. + 300. * col as f32, *top];
+        // Rows are 150 apart, and more below a tall node, which may still grow by a line.
+        let (pins, lines) = crate::canvas::shape(&graph.nodes[&id], &registry);
+        let [_, height] = crate::canvas::size(&pins, lines);
+        *top += f32::max(150., ((height + 40.) / 20.).ceil() * 20.);
         layout.nodes.insert(id, position);
     }
     layout
@@ -398,6 +403,27 @@ mod tests {
                 }
                 assert_eq!(registry.validate(&file.graph), Vec::new());
                 assert_eq!(file.layout.nodes.len(), file.graph.nodes.len());
+                // No node covers another, however much it shows (C-061).
+                let boxes: Vec<_> = file
+                    .graph
+                    .nodes
+                    .iter()
+                    .map(|(id, node)| {
+                        let (pins, lines) = crate::canvas::shape(node, &registry);
+                        let [w, h] = crate::canvas::size(&pins, lines);
+                        let [x, y] = file.layout.nodes[id];
+                        (id, [x, y, x + w, y + h])
+                    })
+                    .collect();
+                for (ix, (a, first)) in boxes.iter().enumerate() {
+                    for (b, second) in &boxes[ix + 1..] {
+                        let apart = first[2] <= second[0]
+                            || second[2] <= first[0]
+                            || first[3] + 20. <= second[1]
+                            || second[3] + 20. <= first[1];
+                        assert!(apart, "{} {}: {a} and {b}", template.id, file.name);
+                    }
+                }
             }
             rustbot_codegen::generate(&project, &registry).unwrap();
             let reopened = rustbot_core::Project::open(&project.root).unwrap();

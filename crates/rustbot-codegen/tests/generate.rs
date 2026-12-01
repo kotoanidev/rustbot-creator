@@ -1600,6 +1600,23 @@ fn literal_braces_stay_literal() {
     );
 }
 
+/// A message takes several lines in the form (C-062).
+#[test]
+fn a_message_over_several_lines_keeps_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = project(
+        dir.path(),
+        Manifest::new("Bot"),
+        &[command("ping", "d", "Hi {user.name},\n\"bye\"")],
+    );
+    let output = generate(&project, &Registry::with_core()).unwrap();
+    let code = &output.files[Path::new("generated/src/commands/ping.rs")];
+    assert!(
+        code.contains(r#"format!("Hi {},\n\"bye\"", user_name)"#),
+        "{code}"
+    );
+}
+
 #[test]
 fn errors() {
     let registry = Registry::with_core();

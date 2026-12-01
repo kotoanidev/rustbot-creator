@@ -19,6 +19,7 @@ mod market;
 mod measure;
 mod panels;
 mod plugins;
+mod preview;
 mod publish;
 mod run;
 mod settings;

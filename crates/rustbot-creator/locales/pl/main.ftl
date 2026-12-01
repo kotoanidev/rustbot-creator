@@ -707,6 +707,22 @@ about-core-custom_code = Wywołuje funkcję z Twojego kodu w src/ i zapamiętuje
 select-placeholder = Wybierz…
 section-empty = brak
 variable-insert = Zmienna
+
+# "Preview in Discord" (D-224): an example person who used the command, others for user
+# options, and Discord's own words.
+preview-section = Podgląd w Discordzie
+preview-app = APLIKACJA
+preview-author = Ola
+preview-used = użyła
+preview-people = Kuba, Ania, Tomek
+preview-server = Mój serwer
+preview-channel = ogólny
+preview-role = Moderatorzy
+preview-only-you = Tylko Ty to widzisz
+preview-edited = (edytowano)
+preview-example = Przykład: { $values }
+preview-menu = Wybierz opcję
+preview-image = Obrazek
 prop-core-custom_code-function = Funkcja (nazwa w Ruście, np. give_points)
 prop-core-custom_code-inputs = Wejścia
 prop-core-custom_code-result = Wynik

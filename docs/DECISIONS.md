@@ -2745,6 +2745,24 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-063 — The preview in Discord (D-224)
+- **Date:** 2026-12-01
+- **Choice:**
+  - **Where:** "Preview in Discord" in the inspector, for the four message nodes and for
+    a command. It follows a short form. Under a long one it stays in view, in at most
+    half of the panel, while the form scrolls. It can be folded.
+  - **A message** has the bot's name with Discord's "APP", its text, embed, buttons and
+    menu, in Discord's dark or light colours like the app's theme. A reply in a command's
+    graph shows who used the command, also when only a click leads to it. A private reply
+    says "Only you can see this", and an edited message ends in "(edited)".
+  - **A command** is drawn as Discord lists it: `/name`, its options, required ones
+    brighter, and its description.
+  - **Examples:** names and mentions of the author, the server, the channel and the
+    user, channel and role options show as example names ("@Sam"), and the line below
+    tells which: "Example: target = @Sam". Any other variable shows as its `{path}`.
+  - **Left out:** pictures, since the app fetches none (D-060), and Discord's markdown,
+    which shows as typed.
+
 ### C-062 — The inspector's form (D-222)
 - **Date:** 2026-12-01
 - **Choice:**
@@ -2802,6 +2820,8 @@ alternatives that were considered, and why.
     inside the canvas and scrolls its list when there is little room.
   - **Names:** "Change memory by" becomes "Change memory" ("Zmień w pamięci"), since the
     node shows the amount.
+  - **Templates:** nodes in a column are 150 px apart, and further below a tall node, so
+    that no node covers another.
 
 ### C-060 — The project tree (D-222)
 - **Date:** 2026-11-30
@@ -3283,6 +3303,12 @@ alternatives that were considered, and why.
 ## Open questions (to ask the owner when relevant)
 
 
+- **Emoji: GPUI Fast or a bundled font (D-225)?** gpui-fast#205 (f6ae995, merged on
+  2026-12-01) draws COLRv1 emoji on Linux, and no release has it yet: 0.1.20 is older.
+  Only the GPUI Fast backend gets it, and the app uses gpui-pre (D-042). gpui-kit 0.10.0
+  takes any gpui-fast 0.1.x from 0.1.16, so after the next release its `gpui-fast`
+  feature may be enough, without a newer gpui-kit. Wait for it and switch the backend,
+  or bundle a color emoji font?
 - **Polish for gpui-kit's own strings (D-037):** gpui-component compiles its rust-i18n
   YAML into itself, so the app cannot add a Polish one at runtime. A few component
   strings, such as an input's context menu or "Search...", stay English. Contribute a

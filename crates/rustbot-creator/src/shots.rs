@@ -462,19 +462,35 @@ fn message_screens(shots: &mut Shots) {
     if !shots.wants("message") {
         return;
     }
-    for (template, kind, name) in [
-        ("welcome", "core.send_message", "message-welcome"),
-        ("roles", "core.reply", "message-roles"),
-        ("report", "core.form", "message-report-form"),
-        ("report", "core.reply", "message-report-reply"),
-        ("levels", "core.memory_change", "message-levels-memory"),
+    // The node of a type, and with a field filled in when one is named.
+    for (template, kind, filled, name) in [
+        ("welcome", "core.send_message", "", "message-welcome"),
+        ("roles", "core.reply", "", "message-roles"),
+        ("roles", "core.reply", "menu", "message-roles-menu"),
+        ("report", "core.form", "", "message-report-form"),
+        ("report", "core.reply", "", "message-report-reply"),
+        ("levels", "core.memory_change", "", "message-levels-memory"),
+        (
+            "levels",
+            "core.reply",
+            "embed_title",
+            "message-levels-embed",
+        ),
     ] {
         let root = shots.project(template);
         let shot = shots.open(DARK, Some(root));
         let mut found = false;
         shots.state(&shot, |state, cx| {
             for graph in 0..state.project.graphs.len() {
-                if let Some(node) = find(state, graph, kind) {
+                let node = state.project.graphs[graph]
+                    .graph
+                    .nodes
+                    .iter()
+                    .find(|(_, node)| {
+                        node.kind == kind && (filled.is_empty() || node.props.contains_key(filled))
+                    })
+                    .map(|(id, _)| id.clone());
+                if let Some(node) = node {
                     state.show_node(graph, Some(node), cx);
                     found = true;
                     break;

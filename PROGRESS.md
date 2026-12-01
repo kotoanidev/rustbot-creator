@@ -655,8 +655,9 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     themes, and text is 13 px by default.
   - **Emoji** are blank on Fedora because its only emoji font is COLRv1. This is reported
     as [gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267), and the
-    sources of gpui-kit 0.12.0 still have it. A workaround with an emoji font built into
-    the app waits for the owner's answer on its size and licence.
+    sources of gpui-kit 0.12.0 still have it. It is fixed in GPUI Fast's `main`
+    (gpui-fast#205, merged on 2026-12-01), but no release has it. The owner decides
+    between that backend and a bundled font (see "Open questions").
   - **Step 2 is ✅ done, the shell (C-059):**
     - the toolbar has the project's menu (open, recent, close), undo and redo, the save
       state, the bot's state, Run or Stop, the Hosting menu, the marketplace and
@@ -688,15 +689,12 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
       takes variables (`Editor`, `variable_spans`, gpui-kit's inline tokens);
     - the bot settings in titled parts, with "Save" beside the token;
     - Problems that name the node and the field ("/ban › Reply").
-  - **Next:** the Discord preview (step 6, D-224). It is a "Preview in Discord" section
-    in the inspector:
-    - for a message node: the bot's name with the APP tag, its text with examples in
-      place of the variables (`option.target` as "@Kuba"), its embed, and its buttons
-      and menu;
-    - for a command: how Discord lists it, with its options.
-
-    Then the rest of phase 18 in `ROADMAP.md`, in order. Render the screens with
-    `shots` after each step.
+  - **Step 6 is ✅ done, the Discord preview (C-063):** `preview.rs` draws a message node
+    or a command as Discord does, with examples in place of the variables. It stays in
+    view while the form scrolls. Template layouts now leave room for tall nodes.
+  - **Next:** step 7, the start page (mock-up: recent projects and templates), then the
+    wizard, Settings, the Marketplace, Logs and Problems. Then the rest of phase 18 in
+    `ROADMAP.md`, in order. Render the screens with `shots` after each step.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with
