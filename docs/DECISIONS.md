@@ -2745,6 +2745,30 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-062 — The inspector's form (D-222)
+- **Date:** 2026-12-01
+- **Choice:**
+  - **Header:** the node's icon in its category's colour, its title (14 px, semibold) and
+    one sentence on what it does (`about-core-*`, written for every built-in node). A
+    command says how it is called: "Runs this graph when someone uses /ban on a server".
+    The bot's settings get the same header.
+  - **Fields:** names are 12 px, medium and muted, over what is typed in. Switches replace
+    checkboxes, with the name on the left of the panel and the switch on the right. Every
+    select says "Choose…" ("Wybierz…") until set, since gpui-kit's "Please select" has
+    no Polish.
+  - **Sections:** Embed and "Buttons and menu" open from a 34 px header across the panel,
+    under a line, with an arrow and, at the end, "none" or how many buttons and menu
+    options there are.
+  - **Lists:** a command's options, buttons, menu options, form fields and code inputs
+    have a header with their name, how many there are and "+ Add". Each item is a card,
+    and a bin with the tooltip "Remove" deletes it. A text field's variable menu is
+    "{} Variable".
+  - **Bot settings:** "Save" sits beside the token, buttons are as wide as their text,
+    and Hosting, RustBot Cloud and GitHub are titled parts under a line (`ui::group`).
+  - **Scrolling:** the form scrolls when it is taller than the panel.
+  - **Problems:** a problem says where it is as "/ban › Reply" instead of "ban: n4", and
+    names a field as the node does ("Reason", not `reason`).
+
 ### C-061 — The canvas's nodes, wires and controls (D-222, D-224)
 - **Date:** 2026-12-01
 - **Choice:**

@@ -23,7 +23,7 @@ use gpui_kit::{
     Pixels, Point, Render, ScrollDelta, ScrollEvent, ScrollSource, StatefulInteractiveElement as _,
     Styled, Subscription, Window, canvas, div, point, px,
 };
-use rustbot_core::registry::{Category, DataType, Direction, Pin, PinKind};
+use rustbot_core::registry::{Category, DataType, Direction, NodeType, Pin, PinKind};
 use rustbot_core::template::Segment;
 use rustbot_core::{Graph, GraphFile, NodeId, PinRef, Registry};
 
@@ -959,19 +959,8 @@ impl Editor {
         let selected =
             self.selection.contains(id) || self.state.read(cx).selected_node.as_ref() == Some(id);
         let category = kind.map(|kind| kind.category);
-        let accent = match category {
-            // D-222: blue is the accent, so it marks no category.
-            Some(Category::Trigger) => theme.yellow,
-            Some(Category::Action) => theme.green,
-            Some(Category::Logic) => theme.cyan,
-            Some(Category::Data) => theme.magenta,
-            None => theme.danger,
-        };
-        // A command is called by its name, as in Discord.
-        let title = match node.props.get("name").and_then(|name| name.as_str()) {
-            Some(name) if node.kind == "core.slash_command" => format!("/{name}"),
-            _ => kind.map_or_else(|| node.kind.clone(), |kind| node_name(&kind.id)),
-        };
+        let accent = category_color(category, cx);
+        let title = node_title(node, kind);
         let pins = self.render_pins(node, id, &all, lines.len(), wired, cx);
         let header = h_flex()
             .h(self.scaled(canvas::HEADER))
@@ -1441,6 +1430,26 @@ impl Editor {
 /// A node type's name in the app's language; a plugin's node without one shows its id.
 pub(crate) fn node_name(id: &str) -> String {
     t_or(&format!("node-{}", id.replace('.', "-")), id)
+}
+
+/// A node's title: a command by its name, as in Discord, else its type's name.
+pub(crate) fn node_title(node: &rustbot_core::Node, kind: Option<&NodeType>) -> String {
+    match node.props.get("name").and_then(serde_json::Value::as_str) {
+        Some(name) if node.kind == "core.slash_command" => format!("/{name}"),
+        _ => kind.map_or_else(|| node.kind.clone(), |kind| node_name(&kind.id)),
+    }
+}
+
+/// A category's colour (D-222). Blue is the accent, so it marks no category.
+pub(crate) fn category_color(category: Option<Category>, cx: &gpui_kit::App) -> Hsla {
+    let theme = cx.theme();
+    match category {
+        Some(Category::Trigger) => theme.yellow,
+        Some(Category::Action) => theme.green,
+        Some(Category::Logic) => theme.cyan,
+        Some(Category::Data) => theme.magenta,
+        None => theme.danger,
+    }
 }
 
 fn pin_color(kind: PinKind, cx: &gpui_kit::App) -> Hsla {

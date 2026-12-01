@@ -6,16 +6,18 @@
 
 use std::borrow::Cow;
 
-use gpui_kit::component::{ActiveTheme as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     App, AssetSource, FontWeight, IntoElement, ParentElement as _, Rems, SharedString, Styled as _,
-    px, rems,
+    div, px, rems,
 };
 
 /// Secondary text: hints, paths, counts and the status bar.
 pub(crate) const SMALL: Rems = rems(12. / 13.);
 /// Labels in capitals, such as a side panel's name.
 pub(crate) const CAPS: Rems = rems(11. / 13.);
+/// A title over a form, such as the selected node's name.
+pub(crate) const TITLE: Rems = rems(14. / 13.);
 
 /// The header of a side panel: its name in capitals (D-222). The dock's own title bar is
 /// left out, since it adds a menu with nothing in it.
@@ -28,6 +30,27 @@ pub(crate) fn panel_header(name: &str, cx: &App) -> impl IntoElement + use<> {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().muted_foreground)
         .child(name.to_uppercase())
+}
+
+/// A titled part of a side panel's form, under a line across the panel (D-222). It
+/// expects the form's 12 px side padding.
+pub(crate) fn group(title: String, cx: &App) -> gpui_kit::Div {
+    v_flex()
+        .gap(px(6.))
+        .mx(px(-12.))
+        .mt(px(6.))
+        .px(px(12.))
+        .pt(px(10.))
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .child(
+            div()
+                .h(px(22.))
+                .flex()
+                .items_center()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
 }
 
 gpui_kit::assets::icon_assets!(

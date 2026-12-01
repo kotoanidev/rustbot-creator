@@ -87,12 +87,14 @@ impl GitHubSection {
             .child(hint(t("github-about"), cx))
             .children(code)
             .child(
-                Button::new("github-connect")
-                    .label(label)
-                    .disabled(github.busy)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        crate::github::connect(&this.state, cx);
-                    })),
+                h_flex().child(
+                    Button::new("github-connect")
+                        .label(label)
+                        .disabled(github.busy)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            crate::github::connect(&this.state, cx);
+                        })),
+                ),
             )
     }
 
@@ -282,10 +284,7 @@ impl GitHubSection {
 
 impl Render for GitHubSection {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let section = v_flex()
-            .gap(px(6.))
-            .pt(px(8.))
-            .child(div().text_size(SMALL).child(t("github-section")));
+        let section = crate::ui::group(t("github-section"), cx);
         let github = &self.state.read(cx).github;
         if !github.connected() {
             return self.connecting(section, cx);

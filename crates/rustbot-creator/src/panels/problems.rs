@@ -12,6 +12,7 @@ use rustbot_core::template::TemplateError;
 
 use crate::i18n::{t, t_with};
 use crate::state::AppState;
+use crate::summary::field_name;
 use crate::ui::SMALL;
 
 pub(crate) struct Problems {
@@ -51,7 +52,16 @@ impl Render for Problems {
                             state.registry.validate(&file.graph)
                         };
                         found.into_iter().map(move |problem| {
-                            let text = format!("{}: {}", file.name, describe(&problem));
+                            let kind = problem
+                                .node
+                                .as_ref()
+                                .and_then(|node| file.graph.nodes.get(node))
+                                .map(|node| node.kind.as_str());
+                            let text = format!(
+                                "{}: {}",
+                                place(file, &problem, state),
+                                describe(&problem, kind)
+                            );
                             (text, warning, ix, problem.node)
                         })
                     })
@@ -94,11 +104,33 @@ impl Render for Problems {
     }
 }
 
+/// Where a problem is: its graph, as the project tree names it, and its node by its title
+/// (D-222), not its ID.
+fn place(file: &rustbot_core::GraphFile, problem: &Problem, state: &AppState) -> String {
+    let graph = match file.kind {
+        rustbot_core::GraphKind::Command => format!("/{}", file.name),
+        rustbot_core::GraphKind::Event => file.name.clone(),
+    };
+    let node = problem.node.as_ref().map(|id| {
+        file.graph.nodes.get(id).map_or_else(
+            || id.to_string(),
+            |node| super::editor::node_title(node, state.registry.get(&node.kind)),
+        )
+    });
+    match node {
+        // A command's own node is the graph.
+        Some(node) if node != graph => format!("{graph} › {node}"),
+        _ => graph,
+    }
+}
+
 /// The problem in the app's language.
 #[allow(clippy::too_many_lines)] // one arm per problem
-pub(crate) fn describe(problem: &Problem) -> String {
+/// Fields are named as their node of type `kind` shows them (D-222).
+pub(crate) fn describe(problem: &Problem, kind: Option<&str>) -> String {
     let pin = |pin: &rustbot_core::PinRef| pin.to_string();
-    let text = match &problem.kind {
+    let field = |prop: &String| kind.map_or_else(|| prop.clone(), |kind| field_name(kind, prop));
+    match &problem.kind {
         ProblemKind::NoTrigger => t("problem-no-trigger"),
         ProblemKind::SeveralTriggers => t("problem-several-triggers"),
         // A node type of a plugin is `<plugin>.<name>` (D-194).
@@ -116,24 +148,27 @@ pub(crate) fn describe(problem: &Problem) -> String {
             &[("from", &pin(from)), ("to", &pin(to))],
         ),
         ProblemKind::SeveralSources(p) => t_with("problem-several-sources", &[("pin", &pin(p))]),
-        ProblemKind::MissingProp(prop) => t_with("problem-missing-prop", &[("prop", prop)]),
-        ProblemKind::UnknownProp(prop) => t_with("problem-unknown-prop", &[("prop", prop)]),
-        ProblemKind::WrongPropType(prop) => t_with("problem-wrong-prop-type", &[("prop", prop)]),
+        ProblemKind::MissingProp(prop) => t_with("problem-missing-prop", &[("prop", &field(prop))]),
+        ProblemKind::UnknownProp(prop) => t_with("problem-unknown-prop", &[("prop", &field(prop))]),
+        ProblemKind::WrongPropType(prop) => {
+            t_with("problem-wrong-prop-type", &[("prop", &field(prop))])
+        }
         ProblemKind::BadTemplate { prop, error } => {
             let id = match error {
                 TemplateError::Unclosed(_) => "problem-template-unclosed",
                 TemplateError::Stray(_) => "problem-template-stray",
                 TemplateError::Empty(_) => "problem-template-empty",
             };
-            t_with(id, &[("prop", prop)])
+            t_with(id, &[("prop", &field(prop))])
         }
         ProblemKind::UnknownVariable { prop, path } => t_with(
             "problem-unknown-variable",
-            &[("prop", prop), ("path", path)],
+            &[("prop", &field(prop)), ("path", path)],
         ),
-        ProblemKind::WrongVariableType { prop, path } => {
-            t_with("problem-variable-type", &[("prop", prop), ("path", path)])
-        }
+        ProblemKind::WrongVariableType { prop, path } => t_with(
+            "problem-variable-type",
+            &[("prop", &field(prop)), ("path", path)],
+        ),
         ProblemKind::NoReply => t("problem-no-reply"),
         // "Reply" in an event: say what to use instead (D-094).
         ProblemKind::WrongTrigger { allowed } if allowed.iter().any(|a| a == "core.message") => {
@@ -148,7 +183,7 @@ pub(crate) fn describe(problem: &Problem) -> String {
         }
         ProblemKind::PrivateOutsideCommand => t("problem-private-outside-command"),
         ProblemKind::EmptyMessage => t("problem-empty-message"),
-        ProblemKind::BadColor(prop) => t_with("problem-bad-color", &[("prop", prop)]),
+        ProblemKind::BadColor(prop) => t_with("problem-bad-color", &[("prop", &field(prop))]),
         ProblemKind::AnyoneCanClick { permission } => t_with(
             "problem-anyone-can-click",
             &[(
@@ -165,7 +200,7 @@ pub(crate) fn describe(problem: &Problem) -> String {
         ),
         ProblemKind::BadNumber { prop, max } => t_with(
             "problem-bad-number",
-            &[("prop", prop), ("max", &max.to_string())],
+            &[("prop", &field(prop)), ("max", &max.to_string())],
         ),
         ProblemKind::BadComponent {
             prop,
@@ -207,7 +242,7 @@ pub(crate) fn describe(problem: &Problem) -> String {
         ProblemKind::MemoryNeedsServer => t("problem-memory-needs-server"),
         ProblemKind::MemoryNeedsUser => t("problem-memory-needs-user"),
         ProblemKind::NotANumber(prop) if prop == "variable" => t("problem-memory-not-number"),
-        ProblemKind::NotANumber(prop) => t_with("problem-not-a-number", &[("prop", prop)]),
+        ProblemKind::NotANumber(prop) => t_with("problem-not-a-number", &[("prop", &field(prop))]),
         ProblemKind::RankingNotPerUser => t("problem-ranking-not-per-user"),
         ProblemKind::BadOption { option, problem } => {
             let id = match problem {
@@ -230,10 +265,6 @@ pub(crate) fn describe(problem: &Problem) -> String {
             let input = input.map_or_else(String::new, |input| (input + 1).to_string());
             t_with(id, &[("input", &input)])
         }
-    };
-    match &problem.node {
-        Some(node) => format!("{node}: {text}"),
-        None => text,
     }
 }
 

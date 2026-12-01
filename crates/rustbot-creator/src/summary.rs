@@ -62,13 +62,7 @@ pub(crate) fn summary(node: &Node, kind: &NodeType) -> Vec<Line> {
 }
 
 fn line(kind: &NodeType, prop: &Prop, value: &Value) -> Line {
-    let label = || {
-        let label = t_or(
-            &format!("prop-{}-{}", kind.id.replace('.', "-"), prop.name),
-            &prop.name,
-        );
-        short(&label).to_owned()
-    };
+    let label = || field_name(&kind.id, &prop.name);
     let labelled = |text: String| Line::Text {
         label: Some(label()),
         text,
@@ -108,6 +102,12 @@ fn line(kind: &NodeType, prop: &Prop, value: &Value) -> Line {
         }
         PropKind::Number { .. } | PropKind::Memory | PropKind::Color => labelled(text_of(value)),
     }
+}
+
+/// Field `prop` of node type `kind` by its name, without the form's hint: "Reason".
+pub(crate) fn field_name(kind: &str, prop: &str) -> String {
+    let label = t_or(&format!("prop-{}-{prop}", kind.replace('.', "-")), prop);
+    short(&label).to_owned()
 }
 
 /// A field's name without its hint. Labels give hints in parentheses or after an example,

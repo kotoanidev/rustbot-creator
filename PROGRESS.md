@@ -679,13 +679,16 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     - a ring marks the selection;
     - the zoom control is one pill, and "Add node" has a plus;
     - the node picker stays inside the canvas.
-  - **Next:** the inspector (step 5):
-    - a header with the node's icon and what it does;
-    - labelled fields in sections that fold;
-    - a message field over several lines, with variables as chips;
-    - switches and option cards;
-    - a Polish placeholder instead of "Please select";
-    - node names instead of IDs in Problems.
+  - **Step 5, the inspector, is in progress (C-062):**
+    - done: a header with the node's icon, title and what it does (`about-core-*`);
+      muted labels; switches; sections with "none" or a count; lists with "+ Add" and
+      cards with a bin; "Choose…" in selects; a form that scrolls; the bot settings in
+      titled parts with "Save" beside the token; and Problems that name the node and
+      field ("/ban › Reply");
+    - **next:** the message field over several lines, with `{…}` variables as chips
+      inside it. gpui-kit's `Textarea` and inline tokens (`TextareaState::set_tokens`,
+      `InlineToken`) can draw them: keep `{path}` in the text and mark each as a token
+      after every change.
 
     Then the rest of phase 18 in `ROADMAP.md`, in order. Render the screens with
     `shots` after each step.

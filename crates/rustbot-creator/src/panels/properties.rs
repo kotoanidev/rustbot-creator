@@ -2,18 +2,20 @@
 //! variable it uses (D-109), or the bot's settings when no node is selected: its token,
 //! kept in the system keyring (D-020), and the test server (D-055, D-065).
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::link::Link;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IndexPath, Sizable as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, h_flex, v_flex,
 };
 use gpui_kit::{
-    AppContext as _, Context, Entity, FocusHandle, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div, px,
+    App, AppContext as _, ClickEvent, Context, ElementId, Entity, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px, rems,
 };
 use rustbot_core::registry::{
     ButtonStyle, CodeInput, CommandOption, DataType, MenuOption, PropKind, valid_memory_name,
@@ -22,7 +24,7 @@ use rustbot_core::{GraphFile, MemoryScope, MemoryType, NodeId, Registry};
 
 use crate::i18n::{t, t_or, t_with};
 use crate::state::AppState;
-use crate::ui::SMALL;
+use crate::ui::{SMALL, TITLE};
 
 pub(crate) struct Properties {
     focus: FocusHandle,
@@ -450,7 +452,7 @@ impl Properties {
         });
         v_flex()
             .gap(px(6.))
-            .child(self.render_picker(ix, node_id))
+            .child(self.render_picker(ix, node_id, cx))
             .children(new)
             .children(
                 self.memory
@@ -491,11 +493,19 @@ impl Properties {
             .border_l_2()
             .border_color(theme.border)
             .child(note(t("memory-shared-hint"), false))
-            .child(label(t("memory-type")))
-            .child(Select::new(&form.ty).small())
-            .child(label(t("memory-scope")))
-            .child(Select::new(&form.scope).small())
-            .child(label(t("memory-initial")))
+            .child(label(t("memory-type"), cx))
+            .child(
+                Select::new(&form.ty)
+                    .small()
+                    .placeholder(t("select-placeholder")),
+            )
+            .child(label(t("memory-scope"), cx))
+            .child(
+                Select::new(&form.scope)
+                    .small()
+                    .placeholder(t("select-placeholder")),
+            )
+            .child(label(t("memory-initial"), cx))
             .child(Input::new(&form.initial).small())
             .children(
                 form.bad_initial
@@ -666,7 +676,7 @@ impl Properties {
         };
         v_flex()
             .gap(px(2.))
-            .child(self.render_text_field(ix, node_id, variables, this))
+            .child(self.render_text_field(ix, node_id, variables, this, cx))
             .child(
                 div()
                     .text_size(SMALL)
@@ -832,43 +842,39 @@ impl Properties {
                 .text_color(theme.muted_foreground)
                 .child(t(id))
         };
+        let add = Button::new("code-input-add")
+            .ghost()
+            .xsmall()
+            .icon(Icon::new(IconName::Plus))
+            .label(t("code-input-add"))
+            .on_click(cx.listener(|this, _, _, cx| this.add_code_input(cx)));
         v_flex()
             .gap(px(6.))
-            .child(label(label_text))
+            .child(list_header(label_text, self.code_inputs.len(), add, cx))
             .children(self.code_inputs.iter().enumerate().map(|(ix, row)| {
-                v_flex()
-                    .gap(px(4.))
-                    .p(px(6.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .rounded(px(4.))
+                let remove = cx.listener(move |this, _, _, cx| {
+                    this.edit_items("inputs", true, cx, |items| {
+                        if ix < items.len() {
+                            items.remove(ix);
+                        }
+                    });
+                });
+                card(cx)
                     .child(
                         h_flex()
-                            .gap(px(4.))
+                            .gap(px(6.))
                             .child(div().flex_1().child(Input::new(&row.name).small()))
-                            .child(div().w(px(120.)).child(Select::new(&row.ty).small()))
                             .child(
-                                Button::new(("code-input-remove", ix))
-                                    .ghost()
-                                    .xsmall()
-                                    .label(t("option-remove"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.edit_items("inputs", true, cx, |items| {
-                                            if ix < items.len() {
-                                                items.remove(ix);
-                                            }
-                                        });
-                                    })),
-                            ),
+                                div().w(px(120.)).child(
+                                    Select::new(&row.ty)
+                                        .small()
+                                        .placeholder(t("select-placeholder")),
+                                ),
+                            )
+                            .child(remove_button(("code-input-remove", ix), remove)),
                     )
                     .child(Input::new(&row.value).small())
             }))
-            .child(
-                Button::new("code-input-add")
-                    .xsmall()
-                    .label(t("code-input-add"))
-                    .on_click(cx.listener(|this, _, _, cx| this.add_code_input(cx))),
-            )
             .child(hint("code-inputs-hint"))
             .child(
                 Button::new("code-create")
@@ -908,9 +914,16 @@ impl Properties {
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let items = self.current_items("fields", cx);
+        let add = Button::new("field-add")
+            .ghost()
+            .xsmall()
+            .icon(Icon::new(IconName::Plus))
+            .label(t("form-field-add"))
+            .disabled(items.len() >= 5)
+            .on_click(cx.listener(|this, _, _, cx| this.add_form_field(cx)));
         v_flex()
             .gap(px(6.))
-            .child(label(label_text))
+            .child(list_header(label_text, items.len(), add, cx))
             .children(
                 self.form_fields
                     .iter()
@@ -919,8 +932,9 @@ impl Properties {
                     .map(|(ix, (row, item))| {
                         let flag =
                             |key: &str| item.get(key) == Some(&serde_json::Value::Bool(true));
-                        let check = |key: &'static str, id: &'static str| {
-                            Checkbox::new((id, ix))
+                        let switch = |key: &'static str, id: &'static str| {
+                            Switch::new((id, ix))
+                                .small()
                                 .checked(flag(key))
                                 .label(t(&format!("form-field-{key}")))
                                 .on_click(cx.listener(move |this, checked: &bool, _, cx| {
@@ -930,52 +944,35 @@ impl Properties {
                                     });
                                 }))
                         };
-                        v_flex()
-                            .gap(px(4.))
-                            .p(px(6.))
-                            .border_1()
-                            .border_color(theme.border)
-                            .rounded(px(4.))
+                        let remove = cx.listener(move |this, _, _, cx| {
+                            this.edit_items("fields", true, cx, |items| {
+                                if ix < items.len() {
+                                    items.remove(ix);
+                                }
+                            });
+                        });
+                        card(cx)
                             .child(
                                 h_flex()
-                                    .gap(px(4.))
+                                    .gap(px(6.))
                                     .child(div().w(px(96.)).child(Input::new(&row.name).small()))
                                     .child(div().flex_1().child(Input::new(&row.label).small()))
-                                    .child(
-                                        Button::new(("field-remove", ix))
-                                            .ghost()
-                                            .xsmall()
-                                            .label(t("option-remove"))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.edit_items("fields", true, cx, |items| {
-                                                    if ix < items.len() {
-                                                        items.remove(ix);
-                                                    }
-                                                });
-                                            })),
-                                    ),
+                                    .child(remove_button(("field-remove", ix), remove)),
                             )
                             .child(Input::new(&row.placeholder).small())
                             .child(
                                 h_flex()
-                                    .gap(px(4.))
+                                    .gap(px(6.))
                                     .child(div().flex_1().child(Input::new(&row.min).small()))
                                     .child(div().flex_1().child(Input::new(&row.max).small())),
                             )
                             .child(
                                 h_flex()
-                                    .gap(px(12.))
-                                    .child(check("long", "field-long"))
-                                    .child(check("required", "field-required")),
+                                    .gap(px(16.))
+                                    .child(switch("long", "field-long"))
+                                    .child(switch("required", "field-required")),
                             )
                     }),
-            )
-            .child(
-                Button::new("field-add")
-                    .xsmall()
-                    .label(t("form-field-add"))
-                    .disabled(items.len() >= 5)
-                    .on_click(cx.listener(|this, _, _, cx| this.add_form_field(cx))),
             )
             .child(
                 div()
@@ -1542,6 +1539,7 @@ impl Properties {
         let mut header = false;
         let mut clicks_header = false;
         let props = &file.graph.nodes[node].props;
+        let (embed_meta, clicks_meta) = section_metas(props);
         for slot in &self.layout {
             let prop = match *slot {
                 Slot::Text(ix) => &self.fields[ix].prop,
@@ -1557,9 +1555,16 @@ impl Properties {
             if CLICK_PROPS.contains(&prop) && node_id != "core-show_form" {
                 if !clicks_header {
                     clicks_header = true;
-                    rows.push(section("clicks-section", self.clicks_open, cx, |this| {
-                        this.clicks_open = !this.clicks_open;
-                    }));
+                    let meta = clicks_meta.clone();
+                    rows.push(section(
+                        "clicks-section",
+                        self.clicks_open,
+                        meta,
+                        cx,
+                        |this| {
+                            this.clicks_open = !this.clicks_open;
+                        },
+                    ));
                 }
                 let hidden = match prop {
                     "menu_placeholder" => MenuOption::list(props.get("menu")).is_empty(),
@@ -1573,9 +1578,16 @@ impl Properties {
             if prop.starts_with("embed_") {
                 if !header {
                     header = true;
-                    rows.push(section("embed-section", self.embed_open, cx, |this| {
-                        this.embed_open = !this.embed_open;
-                    }));
+                    let meta = embed_meta.clone();
+                    rows.push(section(
+                        "embed-section",
+                        self.embed_open,
+                        meta,
+                        cx,
+                        |this| {
+                            this.embed_open = !this.embed_open;
+                        },
+                    ));
                 }
                 if !self.embed_open {
                     continue;
@@ -1594,7 +1606,7 @@ impl Properties {
                     self.render_code_inputs(name, cx).into_any_element()
                 }
                 Slot::Text(ix) => self
-                    .render_text_field(ix, node_id, variables, this)
+                    .render_text_field(ix, node_id, variables, this, cx)
                     .into_any_element(),
                 Slot::Buttons | Slot::Menu => {
                     let prop = if matches!(*slot, Slot::Buttons) {
@@ -1608,27 +1620,11 @@ impl Properties {
                 Slot::Pick(ix) if self.pickers[ix].kind == PropKind::Memory => {
                     self.render_memory_picker(ix, node_id, cx)
                 }
-                Slot::Pick(ix) => self.render_picker(ix, node_id).into_any_element(),
+                Slot::Pick(ix) => self.render_picker(ix, node_id, cx).into_any_element(),
                 Slot::Check(ix) => {
-                    let prop = self.checks[ix].clone();
-                    let checked = file.graph.nodes[node].props.get(&prop)
-                        == Some(&serde_json::Value::Bool(true));
-                    let name = t_or(&format!("prop-{node_id}-{prop}"), &prop);
-                    Checkbox::new(("prop-check", ix))
-                        .checked(checked)
-                        .label(name)
-                        .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                            this.fresh = true;
-                            this.write(&prop, *checked, cx);
-                            // Others get a private answer, in the app's language (D-100).
-                            if prop == "only_author"
-                                && *checked
-                                && this.text("not_yours", cx).is_empty()
-                            {
-                                this.write("not_yours", t("not-yours-default"), cx);
-                            }
-                        }))
-                        .into_any_element()
+                    let checked =
+                        props.get(&self.checks[ix]) == Some(&serde_json::Value::Bool(true));
+                    self.render_switch(ix, checked, node_id, cx)
                 }
                 Slot::Options => {
                     let prop = self.options_prop.clone().unwrap_or_default();
@@ -1640,14 +1636,48 @@ impl Properties {
         rows
     }
 
+    /// Switch `ix`, with its name on the left as in Settings (D-222).
+    fn render_switch(
+        &self,
+        ix: usize,
+        checked: bool,
+        node_id: &str,
+        cx: &Context<'_, Self>,
+    ) -> gpui_kit::AnyElement {
+        let prop = self.checks[ix].clone();
+        let name = t_or(&format!("prop-{node_id}-{prop}"), &prop);
+        let switch = Switch::new(("prop-check", ix))
+            .checked(checked)
+            .accessibility_label(name.clone())
+            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                this.fresh = true;
+                this.write(&prop, *checked, cx);
+                // Others get a private answer, in the app's language (D-100).
+                if prop == "only_author" && *checked && this.text("not_yours", cx).is_empty() {
+                    this.write("not_yours", t("not-yours-default"), cx);
+                }
+            }));
+        h_flex()
+            .min_h(px(28.))
+            .gap(px(12.))
+            .justify_between()
+            .child(div().min_w_0().child(name))
+            .child(switch)
+            .into_any_element()
+    }
+
     /// Picker `ix` with its label and, after "Role with ID…", the ID's field (D-080).
-    fn render_picker(&self, ix: usize, node_id: &str) -> impl IntoElement + use<> {
+    fn render_picker(&self, ix: usize, node_id: &str, cx: &App) -> impl IntoElement + use<> {
         let picker = &self.pickers[ix];
         let name = t_or(&format!("prop-{node_id}-{}", picker.prop), &picker.prop);
         v_flex()
-            .gap(px(4.))
-            .child(label(name))
-            .child(Select::new(&picker.select).small())
+            .gap(px(2.))
+            .child(label(name, cx))
+            .child(
+                Select::new(&picker.select)
+                    .small()
+                    .placeholder(t("select-placeholder")),
+            )
             .children(
                 picker
                     .id
@@ -1664,6 +1694,7 @@ impl Properties {
         node_id: &str,
         variables: &[String],
         this: &gpui_kit::WeakEntity<Self>,
+        cx: &App,
     ) -> impl IntoElement + use<> {
         let field = &self.fields[ix];
         let name = t_or(&format!("prop-{node_id}-{}", field.prop), &field.prop);
@@ -1672,7 +1703,8 @@ impl Properties {
             Button::new(("insert-variable", ix))
                 .ghost()
                 .xsmall()
-                .label("{x}")
+                .icon(Icon::new(IconName::Braces))
+                .label(t("variable-insert"))
                 .dropdown_menu(move |mut menu, _, _| {
                     for variable in &variables {
                         let (this, variable) = (this.clone(), variable.clone());
@@ -1688,81 +1720,74 @@ impl Properties {
                 })
         });
         v_flex()
-            .gap(px(4.))
+            .gap(px(2.))
             .child(
                 h_flex()
                     .justify_between()
-                    .items_end()
-                    .child(label(name))
+                    .child(label(name, cx))
                     .children(picker),
             )
             .child(Input::new(&field.input))
     }
 
+    /// A command's options, each in a card (D-076, D-222).
     fn render_options(
         &self,
         label_text: String,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement + use<> {
-        let theme = cx.theme();
         let options = self.current_options(cx);
+        let add = Button::new("option-add")
+            .ghost()
+            .xsmall()
+            .icon(Icon::new(IconName::Plus))
+            .label(t("option-add"))
+            .on_click(cx.listener(|this, _, _, cx| this.add_option(cx)));
         v_flex()
             .gap(px(6.))
-            .child(label(label_text))
+            .child(list_header(label_text, options.len(), add, cx))
             .children(
                 self.options
                     .iter()
                     .zip(options)
                     .enumerate()
                     .map(|(ix, (row, option))| {
-                        v_flex()
-                            .gap(px(4.))
-                            .p(px(6.))
-                            .border_1()
-                            .border_color(theme.border)
-                            .rounded(px(4.))
+                        let required = Switch::new(("option-required", ix))
+                            .small()
+                            .checked(option.required)
+                            .label(t("option-required"))
+                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                let checked = *checked;
+                                this.edit_options(true, cx, |options| {
+                                    options[ix].required = checked;
+                                });
+                            }));
+                        let remove = cx.listener(move |this, _, _, cx| {
+                            this.edit_options(true, cx, |options| {
+                                options.remove(ix);
+                            });
+                        });
+                        card(cx)
                             .child(
                                 h_flex()
-                                    .gap(px(4.))
+                                    .gap(px(6.))
                                     .child(div().flex_1().child(Input::new(&row.name).small()))
-                                    .child(div().w(px(112.)).child(Select::new(&row.ty).small())),
+                                    .child(
+                                        div().w(px(112.)).child(
+                                            Select::new(&row.ty)
+                                                .small()
+                                                .placeholder(t("select-placeholder")),
+                                        ),
+                                    ),
                             )
                             .child(Input::new(&row.description).small())
                             .child(
                                 h_flex()
                                     .justify_between()
-                                    .child(
-                                        Checkbox::new(("option-required", ix))
-                                            .checked(option.required)
-                                            .label(t("option-required"))
-                                            .on_click(cx.listener(
-                                                move |this, checked: &bool, _, cx| {
-                                                    let checked = *checked;
-                                                    this.edit_options(true, cx, |options| {
-                                                        options[ix].required = checked;
-                                                    });
-                                                },
-                                            )),
-                                    )
-                                    .child(
-                                        Button::new(("option-remove", ix))
-                                            .ghost()
-                                            .xsmall()
-                                            .label(t("option-remove"))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.edit_options(true, cx, |options| {
-                                                    options.remove(ix);
-                                                });
-                                            })),
-                                    ),
+                                    .child(required)
+                                    .child(remove_button(("option-remove", ix), remove)),
                             )
                     }),
-            )
-            .child(
-                Button::new("option-add")
-                    .xsmall()
-                    .label(t("option-add"))
-                    .on_click(cx.listener(|this, _, _, cx| this.add_option(cx))),
             )
     }
 
@@ -1823,16 +1848,22 @@ impl Properties {
         label_text: String,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement + use<> {
-        let theme = cx.theme();
         let items = self.current_items(prop, cx);
         let (rows, most, add, remove) = if prop == "buttons" {
             (&self.buttons, 5, "button-add", "button-remove")
         } else {
             (&self.menu, 25, "menu-option-add", "menu-option-remove")
         };
+        let add = Button::new(add)
+            .ghost()
+            .xsmall()
+            .icon(Icon::new(IconName::Plus))
+            .label(t(add))
+            .disabled(items.len() >= most)
+            .on_click(cx.listener(move |this, _, _, cx| this.add_item(prop, cx)));
         v_flex()
             .gap(px(6.))
-            .child(label(label_text))
+            .child(list_header(label_text, items.len(), add, cx))
             .children(
                 rows.iter()
                     .zip(&items)
@@ -1840,32 +1871,26 @@ impl Properties {
                     .map(|(ix, (row, item))| {
                         let link =
                             item.get("style").and_then(serde_json::Value::as_str) == Some("link");
-                        v_flex()
-                            .gap(px(4.))
-                            .p(px(6.))
-                            .border_1()
-                            .border_color(theme.border)
-                            .rounded(px(4.))
+                        let on_remove = cx.listener(move |this, _, _, cx| {
+                            this.edit_items(prop, true, cx, |items| {
+                                if ix < items.len() {
+                                    items.remove(ix);
+                                }
+                            });
+                        });
+                        card(cx)
                             .child(
                                 h_flex()
-                                    .gap(px(4.))
+                                    .gap(px(6.))
                                     .child(div().flex_1().child(Input::new(&row.label).small()))
                                     .children(row.style.as_ref().map(|style| {
-                                        div().w(px(104.)).child(Select::new(style).small())
+                                        div().w(px(104.)).child(
+                                            Select::new(style)
+                                                .small()
+                                                .placeholder(t("select-placeholder")),
+                                        )
                                     }))
-                                    .child(
-                                        Button::new((remove, ix))
-                                            .ghost()
-                                            .xsmall()
-                                            .label(t("option-remove"))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.edit_items(prop, true, cx, |items| {
-                                                    if ix < items.len() {
-                                                        items.remove(ix);
-                                                    }
-                                                });
-                                            })),
-                                    ),
+                                    .child(remove_button((remove, ix), on_remove)),
                             )
                             .children(
                                 row.url
@@ -1874,13 +1899,6 @@ impl Properties {
                                     .map(|url| Input::new(url).small()),
                             )
                     }),
-            )
-            .child(
-                Button::new(add)
-                    .xsmall()
-                    .label(t(add))
-                    .disabled(items.len() >= most)
-                    .on_click(cx.listener(move |this, _, _, cx| this.add_item(prop, cx))),
             )
     }
 
@@ -2032,30 +2050,42 @@ impl Properties {
         };
         v_flex()
             .gap(px(6.))
-            .child(div().text_size(SMALL).child(t("bot-settings")))
             .child(
-                Button::new("connect-discord")
-                    .label(t("guide-open"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.state
-                            .update(cx, |_, cx| cx.emit(crate::state::OpenGuide));
-                    })),
+                h_flex().child(
+                    Button::new("connect-discord")
+                        .outline()
+                        .label(t("guide-open"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state
+                                .update(cx, |_, cx| cx.emit(crate::state::OpenGuide));
+                        })),
+                ),
             )
-            .child(label(t("bot-token")))
-            .child(Input::new(&bot.token))
+            .child(label(t("bot-token"), cx))
             .child(
-                Button::new("save-token")
-                    .primary()
-                    .label(t("save"))
-                    .on_click(cx.listener(|this, _, window, cx| this.save_token(window, cx))),
+                h_flex()
+                    .gap(px(6.))
+                    .child(div().flex_1().child(Input::new(&bot.token)))
+                    .child(
+                        Button::new("save-token")
+                            .primary()
+                            .label(t("save"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.save_token(window, cx)),
+                            ),
+                    ),
             )
             .child(status(bot.token_status.clone()))
-            .child(label(t("bot-test-server")))
+            .child(label(t("bot-test-server"), cx))
             .child(Input::new(&bot.server))
             .child(status((t("bot-test-server-hint"), false)))
             .children(bot.server_status.clone().map(status))
-            .child(label(t("bot-license")))
-            .child(Select::new(&bot.license).small())
+            .child(label(t("bot-license"), cx))
+            .child(
+                Select::new(&bot.license)
+                    .small()
+                    .placeholder(t("select-placeholder")),
+            )
             .children(crate::host::AVAILABLE.then(|| hosting_section(hosted, cx)))
             .children(
                 published
@@ -2071,10 +2101,7 @@ impl Properties {
 fn hosting_section(hosted: &crate::host::Hosted, cx: &Context<'_, Properties>) -> gpui_kit::Div {
     use rustbot_runner::service::State;
     let theme = cx.theme();
-    let section = v_flex()
-        .gap(px(6.))
-        .pt(px(8.))
-        .child(div().text_size(SMALL).child(t("host-section")));
+    let section = crate::ui::group(t("host-section"), cx);
     let Some(text) = hosted.label() else {
         return section
             .child(
@@ -2084,11 +2111,13 @@ fn hosting_section(hosted: &crate::host::Hosted, cx: &Context<'_, Properties>) -
                     .child(t("host-none")),
             )
             .child(
-                Button::new("host-here")
-                    .label(t("host"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        crate::host::host(this.state.clone(), window, cx);
-                    })),
+                h_flex().child(
+                    Button::new("host-here")
+                        .label(t("host"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            crate::host::host(this.state.clone(), window, cx);
+                        })),
+                ),
             );
     };
     // While Run tests the bot, its hosted copy must stay stopped (D-141).
@@ -2138,10 +2167,7 @@ fn cloud_section(
             .text_color(theme.muted_foreground)
             .child(text)
     };
-    let section = v_flex()
-        .gap(px(6.))
-        .pt(px(8.))
-        .child(div().text_size(SMALL).child(t("cloud-section")));
+    let section = crate::ui::group(t("cloud-section"), cx);
     if !published.signed_in() {
         return cloud_sign_in(section, published, cx);
     }
@@ -2320,23 +2346,169 @@ fn license_name(license: &str) -> SharedString {
 }
 
 /// A header that opens and closes a section of the form, titled by the Fluent message
-/// `id` (D-087, D-098).
+/// `id`, with what it holds at its end (D-087, D-098, D-222). It spans the panel, under a
+/// line.
 fn section(
     id: &'static str,
     open: bool,
+    meta: Option<String>,
     cx: &Context<'_, Properties>,
     toggle: fn(&mut Properties),
 ) -> gpui_kit::AnyElement {
-    let arrow = if open { "▾" } else { "▸" };
+    let theme = cx.theme();
+    let arrow = if open {
+        IconName::ChevronDown
+    } else {
+        IconName::ChevronRight
+    };
+    div()
+        .mx(px(-12.))
+        .border_t_1()
+        .border_color(theme.border)
+        .child(
+            Button::new(id)
+                .ghost()
+                .w_full()
+                .h(px(34.))
+                .px(px(10.))
+                .rounded_none()
+                .child(
+                    Icon::new(arrow)
+                        .with_size(px(14.))
+                        .text_color(theme.muted_foreground),
+                )
+                .child(
+                    div()
+                        .text_size(rems(1.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .child(t(id)),
+                )
+                .child(div().flex_1())
+                .children(meta.map(|meta| {
+                    div()
+                        .text_size(SMALL)
+                        .text_color(theme.muted_foreground)
+                        .child(meta)
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    toggle(this);
+                    cx.notify();
+                })),
+        )
+        .into_any_element()
+}
+
+/// What the folded Embed and "Buttons and menu" hold (D-222): "none" for an empty
+/// embed, and the number of buttons and menu options, or "none".
+fn section_metas(
+    props: &std::collections::BTreeMap<String, serde_json::Value>,
+) -> (Option<String>, Option<String>) {
+    let count = |prop: &str| {
+        props
+            .get(prop)
+            .and_then(serde_json::Value::as_array)
+            .map_or(0, Vec::len)
+    };
+    let clicks = count("buttons") + count("menu");
+    let clicks = if clicks == 0 {
+        t("section-empty")
+    } else {
+        clicks.to_string()
+    };
+    let embed = props
+        .iter()
+        .all(|(prop, value)| {
+            !prop.starts_with("embed_") || matches!(value.as_str(), Some("") | None)
+        })
+        .then(|| t("section-empty"));
+    (embed, Some(clicks))
+}
+
+/// A list's name, how many it holds and its "Add" (D-222).
+fn list_header(name: String, count: usize, add: Button, cx: &App) -> impl IntoElement {
+    h_flex()
+        .gap(px(6.))
+        .child(label(name, cx))
+        .children((count > 0).then(|| {
+            div()
+                .text_size(SMALL)
+                .text_color(cx.theme().muted_foreground)
+                .child(count.to_string())
+        }))
+        .child(div().flex_1())
+        .child(add)
+}
+
+/// The box around one item of a list, such as a command's option (D-222).
+fn card(cx: &App) -> gpui_kit::Div {
+    v_flex()
+        .gap(px(6.))
+        .p(px(8.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(cx.theme().border)
+}
+
+/// "Remove" for one item of a list: a bin, named by its tooltip.
+fn remove_button(
+    id: impl Into<ElementId>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
     Button::new(id)
         .ghost()
-        .small()
-        .label(format!("{arrow} {}", t(id)))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            toggle(this);
-            cx.notify();
+        .xsmall()
+        .icon(Icon::new(IconName::Trash))
+        .tooltip(t("option-remove"))
+        .on_click(on_click)
+}
+
+/// The name and what it is over a form (D-222): the selected node's, or the bot's.
+fn form_header(
+    icon: IconName,
+    color: gpui_kit::Hsla,
+    title: String,
+    about: Option<String>,
+    cx: &App,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    v_flex()
+        .gap(px(4.))
+        .px(px(12.))
+        .pt(px(2.))
+        .pb(px(12.))
+        .border_b_1()
+        .border_color(theme.border)
+        .child(
+            h_flex()
+                .gap(px(8.))
+                .child(Icon::new(icon).with_size(px(16.)).text_color(color))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(TITLE)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                ),
+        )
+        .children(about.map(|about| {
+            div()
+                .text_size(SMALL)
+                .text_color(theme.muted_foreground)
+                .child(about)
         }))
-        .into_any_element()
+}
+
+/// What `node` does, in a sentence; a command says how it is called.
+fn about(node: &rustbot_core::Node) -> Option<String> {
+    match node.props.get("name").and_then(serde_json::Value::as_str) {
+        Some(name) if node.kind == "core.slash_command" => {
+            Some(t_with("about-core-slash_command", &[("name", name)]))
+        }
+        _ => Some(t_or(&format!("about-{}", node.kind.replace('.', "-")), ""))
+            .filter(|about| !about.is_empty()),
+    }
 }
 
 fn token_status(found: Result<bool, rustbot_secrets::Error>) -> (String, bool) {
@@ -2347,8 +2519,16 @@ fn token_status(found: Result<bool, rustbot_secrets::Error>) -> (String, bool) {
     }
 }
 
-fn label(text: String) -> impl IntoElement {
-    div().pt(px(6.)).text_size(SMALL).child(text)
+/// A field's name over it (D-222), quieter than what is typed in.
+fn label(text: String, cx: &App) -> impl IntoElement {
+    div()
+        .h(px(22.))
+        .flex()
+        .items_center()
+        .text_size(SMALL)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
 }
 
 /// A field's text; anything that is not a string shows as JSON.
@@ -2590,25 +2770,64 @@ impl Render for Properties {
                         )
                 })
                 .collect();
+                let shown = &file.graph.nodes[node];
+                let node_type = state.registry.get(kind);
+                let category = node_type.map(|node_type| node_type.category);
+                let header = form_header(
+                    crate::summary::icon(kind, category),
+                    super::editor::category_color(category, cx),
+                    super::editor::node_title(shown, node_type),
+                    about(shown),
+                    cx,
+                );
                 v_flex()
-                    .gap(px(6.))
-                    .child(div().text_size(SMALL).child(super::editor::node_name(kind)))
-                    .children(self.rows(file, node, &node_id, &variables, &this, cx))
-                    .children(notes)
+                    .child(header)
+                    .child(
+                        v_flex()
+                            .gap(px(10.))
+                            .p(px(12.))
+                            .children(self.rows(file, node, &node_id, &variables, &this, cx))
+                            .children(notes),
+                    )
                     .into_any_element()
             }
             _ => match self.bot.as_ref().filter(|_| state.bot_selected) {
                 Some(bot) => {
                     let app = self.state.read(cx);
-                    Self::render_bot_form(bot, &app.hosted, &app.published, cx).into_any_element()
+                    let header = form_header(
+                        IconName::Bot,
+                        cx.theme().foreground,
+                        t("bot-settings"),
+                        None,
+                        cx,
+                    );
+                    v_flex()
+                        .child(header)
+                        .child(div().p(px(12.)).child(Self::render_bot_form(
+                            bot,
+                            &app.hosted,
+                            &app.published,
+                            cx,
+                        )))
+                        .into_any_element()
                 }
-                None => super::placeholder(t("properties-empty"), cx).into_any_element(),
+                None => div()
+                    .px(px(12.))
+                    .child(super::placeholder(t("properties-empty"), cx))
+                    .into_any_element(),
             },
         };
         v_flex()
             .size_full()
             .child(crate::ui::panel_header(&t("panel-properties"), cx))
-            .child(div().flex_1().min_h_0().px(px(12.)).pb(px(12.)).child(body))
+            .child(
+                div()
+                    .id("properties-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body),
+            )
     }
 }
 
