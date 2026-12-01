@@ -94,7 +94,7 @@ fn line(kind: &NodeType, prop: &Prop, value: &Value) -> Line {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|option| Some(option.get("name")?.as_str()?.to_owned()))
+                .filter_map(|option| Some(text_of(option.get("name")?)))
                 .collect(),
         ),
         PropKind::Buttons | PropKind::MenuOptions | PropKind::FormFields | PropKind::CodeInputs => {
@@ -121,18 +121,23 @@ fn short(label: &str) -> &str {
         .map_or(label, |end| &label[..end])
 }
 
+/// A field's text, a little over what is drawn, so that [`first_line`] sees more follows.
 fn text_of(value: &Value) -> String {
     match value {
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
+        Value::String(text) => text.chars().take(LONGEST + 1).collect(),
+        other => other.to_string().chars().take(LONGEST + 1).collect(),
     }
 }
+
+/// A node is drawn every frame and has room for some 30 characters.
+const LONGEST: usize = 100;
 
 /// The first line of a text, marked when more follow.
 fn first_line(text: &str) -> String {
     let mut lines = text.trim().lines();
-    let first = lines.next().unwrap_or_default().to_owned();
-    if lines.next().is_some() {
+    let line = lines.next().unwrap_or_default();
+    let first: String = line.chars().take(LONGEST).collect();
+    if lines.next().is_some() || first.len() < line.len() {
         format!("{first} …")
     } else {
         first
@@ -238,5 +243,6 @@ mod tests {
         assert_eq!(super::short("Colour, e.g. #5865F2 (empty: none)"), "Colour");
         let whole = "Kliknąć może tylko ten, kto to uruchomił";
         assert_eq!(super::short(whole), whole);
+        assert_eq!(super::first_line(&"ż".repeat(9000)).chars().count(), 102);
     }
 }

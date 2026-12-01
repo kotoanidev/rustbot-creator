@@ -159,7 +159,7 @@ impl TemplateFile {
                 return Err(format!("{name:?} is not a graph name"));
             }
             let mut missing = None;
-            graph(value.clone(), &mut |key| {
+            let graph = graph(value.clone(), &mut |key| {
                 let text = self.text_in("en", key);
                 if text.is_none() {
                     missing = Some(key.to_owned());
@@ -169,6 +169,10 @@ impl TemplateFile {
             .map_err(|e| format!("{name}: {e}"))?;
             if let Some(key) = missing {
                 return Err(format!("{name}: no English text {key:?}"));
+            }
+            let known = |pin: &rustbot_core::PinRef| graph.nodes.contains_key(&pin.node);
+            if !graph.edges.iter().all(|e| known(&e.from) && known(&e.to)) {
+                return Err(format!("{name}: a wire leads to a node it does not have"));
             }
         }
         Ok(())
@@ -348,13 +352,17 @@ fn layout(graph: &Graph) -> Layout {
     let mut tops: BTreeMap<usize, f32> = BTreeMap::new();
     let mut layout = Layout::default();
     for id in order {
+        // A wire may lead to a node the graph does not have.
+        let Some(node) = graph.nodes.get(&id) else {
+            continue;
+        };
         let col = column[&id];
         let top = tops.entry(col).or_insert(120.);
         // Columns 300 apart fit a node and its wires.
         #[allow(clippy::cast_precision_loss)] // a few dozen nodes
         let position = [80. + 300. * col as f32, *top];
         // Rows are 150 apart, and more below a tall node, which may still grow by a line.
-        let (pins, lines) = crate::canvas::shape(&graph.nodes[&id], &registry);
+        let (pins, lines) = crate::canvas::shape(node, &registry);
         let [_, height] = crate::canvas::size(&pins, lines);
         *top += f32::max(150., ((height + 40.) / 20.).ceil() * 20.);
         layout.nodes.insert(id, position);
@@ -529,6 +537,17 @@ mod tests {
             v["commands"]["dice"]["nodes"]["n2"]["props"]["content"] = "$tpl-ping-reply".into();
         });
         refused(&|v| v["commands"]["dice"]["nodes"] = "not nodes".into());
+        refused(&|v| v["commands"]["dice"]["edges"][0]["to"] = "n9.run".into());
+        refused(&|v| v["commands"]["dice"]["edges"][0]["from"] = "n9.then".into());
+    }
+
+    /// Laying out a graph whose wire leads nowhere leaves that node out.
+    #[test]
+    fn a_wire_to_a_missing_node_is_laid_out_without_it() {
+        let mut value = dice()["commands"]["dice"].take();
+        value["edges"][0]["to"] = "n9.run".into();
+        let layout = super::layout(&serde_json::from_value(value).unwrap());
+        assert_eq!(layout.nodes.len(), 2);
     }
 
     /// The bots the templates make build against djs-rs with clippy, their IDs filled in.
