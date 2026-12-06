@@ -705,8 +705,11 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     with bars for the lines (D-227). The same frame takes p50 10.5 ms, p99 15.5–16.7 ms.
   - **Emoji are skipped (D-226)**, and "Zmień w pamięci" stays (D-228).
   - **Next, in this order (owner, 2026-12-06):**
-    1. Check the far-out nodes (D-227) for visual defects: at zoom 0.3, 0.45 and 0.5, a
-       selected node, problem marks, overlaps, long titles and the light theme.
+    1. Check the far-out nodes (D-227) for visual defects. **Mostly done (2026-12-07):**
+       the `far` shots group (`RUSTBOT_SHOTS_ONLY=far`) renders zoom 46% and 30%, the
+       light theme and problem marks. Looked at: no defects, except two fixed: the line
+       under the header, and the rounded bottom of a node that is only a header. Left:
+       render `far` once more to see the two fixes, and look at a long title far out.
     2. A new, vivid palette (D-230) for both themes, and stronger node headers. Show
        screenshots before and after.
     3. Emoji as SVG images in the app's own texts (D-229): node summaries, the Discord

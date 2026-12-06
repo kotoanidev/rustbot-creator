@@ -1785,15 +1785,22 @@ fn paint_far(
             .border_widths(px(width))
             .border_color(border),
     );
+    // A node that is only its header, such as a trigger, is rounded at the bottom too.
+    let only_header = h <= canvas::HEADER + 0.5;
+    let bottom = if only_header { px(8. * zoom) } else { px(0.) };
     let header = Bounds::new(at(0., 0.), size(w, canvas::HEADER));
     window.paint_quad(
         gpui_kit::fill(header, node.accent.opacity(0.16)).corner_radii(gpui_kit::Corners {
             top_left: px(8. * zoom),
             top_right: px(8. * zoom),
-            bottom_left: px(0.),
-            bottom_right: px(0.),
+            bottom_left: bottom,
+            bottom_right: bottom,
         }),
     );
+    if !only_header {
+        let line = Bounds::new(at(0., canvas::HEADER), gpui_kit::size(px(w * zoom), px(1.)));
+        window.paint_quad(gpui_kit::fill(line, colors.line));
+    }
     for (ix, bar) in node.bars.iter().enumerate() {
         let row = f32::from(u16::try_from(ix).unwrap_or(u16::MAX));
         let y = canvas::HEADER + canvas::PAD + row * canvas::LINE + (canvas::LINE - 6.) / 2.;

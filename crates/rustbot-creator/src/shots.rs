@@ -426,6 +426,30 @@ fn editor_screens(shots: &mut Shots) {
     shots.save(&shot, "editor-ping");
 }
 
+/// Nodes far out (D-227): below 50% zoom, frames and bars instead of their text.
+fn far_screens(shots: &mut Shots) {
+    if !shots.wants("far") {
+        return;
+    }
+    for (look, template, steps, name) in [
+        (DARK, "moderation", 1, "far-45"),
+        (DARK, "moderation", 3, "far-30"),
+        (LIGHT, "moderation", 1, "far-light"),
+        (DARK, "welcome", 3, "far-problems"),
+    ] {
+        let root = shots.project(template);
+        let shot = shots.open(look, Some(root));
+        shots.state(&shot, select_kind(0, "core.reply"));
+        for _ in 0..steps {
+            shots.click(&shot, "zoom-out");
+        }
+        // The zoom glides; let it end.
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        shots.settle(&shot);
+        shots.save(&shot, name);
+    }
+}
+
 fn node_screens(shots: &mut Shots) {
     let root = shots.project("moderation");
     let shot = shots.open(DARK, Some(root));
@@ -688,6 +712,7 @@ fn shots() {
     let mut shots = Shots::new();
     welcome_screens(&mut shots);
     showcase_screens(&mut shots);
+    far_screens(&mut shots);
     search_screens(&mut shots);
     editor_screens(&mut shots);
     message_screens(&mut shots);
