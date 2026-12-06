@@ -1983,7 +1983,7 @@ alternatives that were considered, and why.
   its size and licence before it is added.
 - **Alternatives:** only report it; leave it for later.
 
-### D-226 — Emoji: no workaround
+### D-226 — Emoji: no workaround (superseded by D-229)
 - **Date:** 2026-12-06 · **Decided by:** Owner
 - **Decision:** the emoji step of phase 18 is skipped. No emoji font is bundled, and the
   backend is not switched to GPUI Fast for it. The report upstream (gpui-kit#4267)
@@ -2003,6 +2003,25 @@ alternatives that were considered, and why.
 - **Decision:** the Polish name of the memory change node stays "Zmień w pamięci" (C-061).
 - **Alternatives:** the old name.
 
+
+### D-229 — Emoji: our own workaround
+- **Date:** 2026-12-06 · **Decided by:** Owner (replaces D-226)
+- **Decision:** checked first: on 2026-12-06 gpui-kit#4267 is open, and no release of
+  gpui-fast (0.1.20), gpui-pre (0.3.15) or gpui-kit (0.12.0) has the fix. So the app
+  works around it on its own. gpui's SVG renderer (usvg and resvg 0.45, with the system
+  fonts) draws COLRv1 emoji in colour, which a test in a separate crate confirmed. The
+  app's own texts draw each emoji as a small SVG image of that emoji, in the system emoji
+  font. No dependency is added. Text inputs belong to gpui-kit, and their emoji stay
+  blank until the fix is released.
+- **Alternatives:** wait for the release; bundle an emoji font.
+
+### D-230 — New, vivid colours
+- **Date:** 2026-12-06 · **Decided by:** Owner
+- **Decision:** the colours look washed out, "as if through a fog". The themes get a
+  new, vivid palette with more contrast and saturation: clear text, strong category
+  colours on nodes and a bright accent. Tinted greys of the same washed-out style are not
+  what is wanted (variants A–D shown on 2026-12-06 were rejected).
+- **Alternatives:** the current graphite; variants of it (Discord-like, warm, slate).
 ---
 
 ## Defaults chosen by Claude (reviewable)

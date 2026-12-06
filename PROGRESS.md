@@ -704,8 +704,13 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     about 20 ms. Below 50% zoom, nodes are now painted by one canvas without their text,
     with bars for the lines (D-227). The same frame takes p50 10.5 ms, p99 15.5–16.7 ms.
   - **Emoji are skipped (D-226)**, and "Zmień w pamięci" stays (D-228).
-  - **Next:** friendlier colours, which the owner asked for on 2026-12-06 (the options
-    are being shown to the owner), and what the owner finds when trying the new look. Render the
+  - **Next, in this order (owner, 2026-12-06):**
+    1. Check the far-out nodes (D-227) for visual defects: at zoom 0.3, 0.45 and 0.5, a
+       selected node, problem marks, overlaps, long titles and the light theme.
+    2. A new, vivid palette (D-230) for both themes, and stronger node headers. Show
+       screenshots before and after.
+    3. Emoji as SVG images in the app's own texts (D-229): node summaries, the Discord
+       preview, template cards, search. The test crate that proved it is not kept. Render the
     screens with `shots` after each step.
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory" and
