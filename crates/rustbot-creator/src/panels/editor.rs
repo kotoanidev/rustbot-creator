@@ -65,6 +65,17 @@ pub(crate) struct Editor {
     /// The canvas scrolls by itself while a drag holds near its edge (D-220).
     edge_scroll: Option<gpui_kit::Task<()>>,
     picker: Option<Picker>,
+    /// The open graph's problem marks, made again only when they can change.
+    marked: std::cell::RefCell<Option<Marked>>,
+}
+
+/// What [`marks`] found, and what it depends on: the graph, and the registry, which comes
+/// from the plugins and the memory (D-038).
+struct Marked {
+    graph: Graph,
+    memory: Vec<rustbot_core::MemoryVar>,
+    plugins: std::sync::Arc<crate::plugins::Plugins>,
+    marks: BTreeMap<NodeId, bool>,
 }
 
 /// A zoom or fit in progress (D-220): the zoom goes from `zoom.0` to `zoom.1`, while the
@@ -177,6 +188,7 @@ impl Editor {
             pan: Point::default(),
             zoom: 1.,
             fitted: None,
+            marked: std::cell::RefCell::default(),
             revealed: 0,
             view: Rc::default(),
             drag: Drag::None,
@@ -1306,14 +1318,35 @@ impl Editor {
     }
 
     /// The nodes on screen, marked with their problems and warnings.
+    /// [`marks`] for the open graph. Checking 500 nodes takes about 5 ms, too long for
+    /// every frame, while comparing the graph with the one last checked takes far less.
+    fn marks(&self, state: &AppState, graph: &Graph) -> BTreeMap<NodeId, bool> {
+        let mut marked = self.marked.borrow_mut();
+        let memory = &state.project.manifest.memory;
+        let same = marked.as_ref().is_some_and(|marked| {
+            std::sync::Arc::ptr_eq(&marked.plugins, &state.plugins)
+                && marked.memory == *memory
+                && marked.graph == *graph
+        });
+        if !same {
+            *marked = Some(Marked {
+                graph: graph.clone(),
+                memory: memory.clone(),
+                plugins: state.plugins.clone(),
+                marks: marks(&state.registry, graph),
+            });
+        }
+        marked
+            .as_ref()
+            .map_or_else(BTreeMap::new, |marked| marked.marks.clone())
+    }
+
     fn render_nodes(&self, cx: &Context<'_, Self>) -> Vec<gpui_kit::AnyElement> {
         let state = self.state.read(cx);
         let (Some(file), Some(visible)) = (state.open_file(), self.visible()) else {
             return Vec::new();
         };
-        // shortcut: checks the graph every frame (0.7 ms for 500 nodes); keep the result in
-        // AppState per change if graphs grow or frames get slow.
-        let marks = marks(&state.registry, &file.graph);
+        let marks = self.marks(state, &file.graph);
         let wired: BTreeSet<(&NodeId, &str)> = file
             .graph
             .edges
@@ -1708,6 +1741,38 @@ mod tests {
             window.dispatch_event(gpui_kit::InputEvent::to_platform_input(event), cx);
             window.render_frame(cx);
         });
+    }
+
+    /// Problem marks are kept between frames, and follow a change to the graph.
+    #[gpui_kit::test]
+    fn marks_follow_a_change(cx: &mut TestAppContext) {
+        let (editor, state, cx, _dir) = editor_view(cx);
+        let marks = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| {
+                let app = state.read(cx);
+                editor.read(cx).marks(app, &app.open_file().unwrap().graph)
+            })
+        };
+        assert!(marks(cx).is_empty());
+        let n2 = rustbot_core::NodeId("n2".to_owned());
+        let set = |content: &str, cx: &mut VisualTestContext| {
+            let n2 = n2.clone();
+            let content = serde_json::Value::from(content);
+            state.update(cx, |state, cx| {
+                state.edit(true, cx, |file, _| {
+                    file.graph
+                        .nodes
+                        .get_mut(&n2)
+                        .unwrap()
+                        .props
+                        .insert("content".to_owned(), content);
+                });
+            });
+        };
+        set("", cx);
+        assert_eq!(marks(cx).get(&n2), Some(&true));
+        set("Pong!", cx);
+        assert!(marks(cx).is_empty());
     }
 
     /// A wheel notch zooms around the pointer, a touchpad pans, and a pinch zooms (D-218).

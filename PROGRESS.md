@@ -696,6 +696,11 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     marketplace, the wizard, the guide, Problems and the status bar (C-065), on the page
     parts of `ui.rs`.
   - **Step 8 is ✅ done, the Ctrl+K search (C-066):** `workspace/search.rs`.
+  - **Measured after the redesign (2026-12-06):** startup is within budget. A 501-node
+    graph was over the frame budget, with p99 21–22 ms. It is p99 10–12.5 ms now that problem
+    marks are kept between frames (C-067). With all 500 nodes on screen a frame still takes
+    about 20 ms. Fixing that means drawing less of each node at a low zoom, which is for
+    the owner to decide.
   - **Next:** emoji, the last step of phase 18, which waits for the owner's answer (see
     "Open questions"), and what the owner finds when trying the new look. Render the
     screens with `shots` after each step.

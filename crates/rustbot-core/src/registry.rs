@@ -10,7 +10,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::template::{self, Segment, TemplateError};
-use crate::{Graph, MemoryType, MemoryVar, Node, NodeId, PinRef};
+use crate::{Edge, Graph, MemoryType, MemoryVar, Node, NodeId, PinRef};
 
 /// What a node type is: its pins, its form fields, and what it provides and needs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1000,6 +1000,7 @@ impl Registry {
         }
         // (node, guarded, anyone) triples, so loops and joins end. `anyone`: after a click
         // waited for that anyone may make, so `user` is not necessarily who clicked.
+        let outgoing = outgoing(graph);
         let mut seen = BTreeSet::new();
         let mut next = vec![(trigger.clone(), false, false)];
         while let Some((id, guarded, anyone)) = next.pop() {
@@ -1026,7 +1027,7 @@ impl Registry {
             let clicks = click_items(node);
             let waits = waits_for_click(node);
             let only_author = node.props.get("only_author") == Some(&serde_json::Value::Bool(true));
-            for edge in graph.edges.iter().filter(|edge| edge.from.node == id) {
+            for &edge in outgoing.get(&id).into_iter().flatten() {
                 let (guarded, anyone) = if !clicks.contains(&edge.from.pin) {
                     (guarded || (checks_author && edge.from.pin == "yes"), anyone)
                 } else if !waits {
@@ -1280,6 +1281,7 @@ impl Registry {
         trigger: Option<&NodeId>,
     ) -> BTreeMap<NodeId, BTreeSet<Context>> {
         let mut reached: BTreeMap<NodeId, BTreeSet<Context>> = BTreeMap::new();
+        let outgoing = outgoing(graph);
         let mut next: Vec<(NodeId, Context)> = trigger
             .map(|id| (id.clone(), Context::default()))
             .into_iter()
@@ -1301,7 +1303,7 @@ impl Registry {
             let quick = self.get(&node.kind).is_some_and(|t| {
                 t.category == Category::Trigger || t.pins.iter().any(|pin| pin.name == "yes")
             });
-            for edge in graph.edges.iter().filter(|edge| edge.from.node == id) {
+            for &edge in outgoing.get(&id).into_iter().flatten() {
                 let after = if node.kind == "core.show_form" {
                     let mut after = Context {
                         late: true,
@@ -1939,4 +1941,14 @@ fn valid_option_name(name: &str) -> bool {
         && name.chars().all(|c| {
             c == '-' || c == '_' || c.is_numeric() || (c.is_alphabetic() && !c.is_uppercase())
         })
+}
+
+/// The graph's edges by the node they leave, so a walk looks at each edge once instead of
+/// scanning them all at every node.
+fn outgoing(graph: &Graph) -> BTreeMap<&NodeId, Vec<&Edge>> {
+    let mut outgoing: BTreeMap<&NodeId, Vec<&Edge>> = BTreeMap::new();
+    for edge in &graph.edges {
+        outgoing.entry(&edge.from.node).or_default().push(edge);
+    }
+    outgoing
 }

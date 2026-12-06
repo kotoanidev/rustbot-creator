@@ -2745,6 +2745,15 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-067 — Problem marks are kept between frames (D-038)
+- **Date:** 2026-12-06
+- **Choice:** The editor keeps the open graph's problem marks, and checks the graph again
+  only when it, the memory or the plugins changed. The registry comes only from the
+  plugins and the memory. It compares them with what it checked last, as
+  `AppState::generated` does for the code. The validation walks in `rustbot-core` look
+  edges up by the node they leave. A 501-node graph went from p50 13–15 ms a frame to
+  7.6–7.8 ms (`docs/PERFORMANCE.md`).
+
 ### C-066 — The search (D-224)
 - **Date:** 2026-12-01
 - **Choice:**
