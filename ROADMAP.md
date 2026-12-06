@@ -207,7 +207,8 @@ layer, before the scope widens.
 - [x] The Discord preview (C-063)
 - [x] Start page, wizard, Settings, Marketplace, Logs and Problems (C-064, C-065)
 - [x] Search with Ctrl+K (C-066)
-- [ ] Emoji: reported upstream ([gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267)), and a workaround
+- [x] Emoji: reported upstream ([gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267)); no workaround (D-226)
+- [x] Simpler nodes at a low zoom (D-227)
 
 # Later (order still to be decided)
 - Paid marketplace items through RustBot Cloud (D-197); plugin panels and integrations

@@ -1983,6 +1983,26 @@ alternatives that were considered, and why.
   its size and licence before it is added.
 - **Alternatives:** only report it; leave it for later.
 
+### D-226 — Emoji: no workaround
+- **Date:** 2026-12-06 · **Decided by:** Owner
+- **Decision:** the emoji step of phase 18 is skipped. No emoji font is bundled, and the
+  backend is not switched to GPUI Fast for it. The report upstream (gpui-kit#4267)
+  stays open, and emoji will work once the fix reaches the backend the app uses.
+- **Alternatives:** wait for the gpui-fast release and switch the backend; bundle Twemoji
+  Mozilla (1.5 MB, CC-BY 4.0) or Noto Color Emoji (10.7 MB, OFL).
+
+### D-227 — Simpler nodes at a low zoom
+- **Date:** 2026-12-06 · **Decided by:** Owner
+- **Decision:** when the graph is zoomed far out, nodes draw less than their full content,
+  done as well as it can be. Text that would be too small to read is left out, so a
+  large graph stays smooth with every node on screen.
+- **Alternatives:** keep drawing everything.
+
+### D-228 — "Zmień w pamięci" stays
+- **Date:** 2026-12-06 · **Decided by:** Owner
+- **Decision:** the Polish name of the memory change node stays "Zmień w pamięci" (C-061).
+- **Alternatives:** the old name.
+
 ---
 
 ## Defaults chosen by Claude (reviewable)
@@ -3365,12 +3385,6 @@ alternatives that were considered, and why.
 ## Open questions (to ask the owner when relevant)
 
 
-- **Emoji: GPUI Fast or a bundled font (D-225)?** gpui-fast#205 (f6ae995, merged on
-  2026-12-01) draws COLRv1 emoji on Linux, and no release has it yet: 0.1.20 is older.
-  Only the GPUI Fast backend gets it, and the app uses gpui-pre (D-042). gpui-kit 0.10.0
-  takes any gpui-fast 0.1.x from 0.1.16, so after the next release its `gpui-fast`
-  feature may be enough, without a newer gpui-kit. Wait for it and switch the backend,
-  or bundle a color emoji font?
 - **Polish for gpui-kit's own strings (D-037):** gpui-component compiles its rust-i18n
   YAML into itself, so the app cannot add a Polish one at runtime. A few component
   strings, such as an input's context menu or "Search...", stay English. Contribute a

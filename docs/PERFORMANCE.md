@@ -23,6 +23,7 @@ Xe, Fedora 44 KDE on Wayland) unless noted.
 | 2026-12-06 | Startup to the first frame, release, warm: the start page / a 2-node project / 501 nodes (3–4 runs) | ≤ 500 ms | 237–286 / 223–245 / 196–361 ms; the first run after a build 538 ms | `RUSTBOT_MEASURE=1 target/release/rustbot-creator [<project>]` |
 | 2026-12-06 | Frame time, 501 nodes in one row (about 19 on screen), after the phase 18 redesign: before / after the fix below, 600 frames × 2 runs | ≤ 16.6 ms p99 | on CPU p50 12.9–14.5 / 7.6–7.8 ms, p99 20.7–22.2 ✗ / 10.3–12.5 ms | `RUSTBOT_MEASURE=frames target/release/rustbot-creator <project>` |
 | 2026-12-06 | Frame time, 501 nodes all on screen (fitted at the lowest zoom, 0.3) | — | on CPU p50 21.7 ms, p99 37 ms (25 / 45 ms before the fix) | same |
+| 2026-12-06 | Frame time, 501 nodes all on screen at zoom 0.3, after simpler nodes far out (D-227): lines as bars, then nodes painted by one canvas | ≤ 16.6 ms p99 | on CPU p50 15.4–15.6 ms, p99 24–28 ms; then p50 10.4–10.6 ms, p99 15.5–16.7 ms | same |
 | 2026-12-06 | Frame time, graph of 2 nodes, with the dot grid | — | on CPU p50 4.9–5.5 ms, p99 7.2–10.6 ms | same |
 
 ## Notes
@@ -56,5 +57,6 @@ Xe, Fedora 44 KDE on Wayland) unless noted.
     node they leave.
   - The editor keeps the marks until the graph, the memory or the plugins change, as
     `AppState::generated` keeps the code (C-067).
-  With every node on screen, drawing 500 nodes with their content still takes about
-  20 ms. Drawing less of each node at a low zoom would fix it, but it changes how nodes look.
+  With every node on screen, drawing 500 nodes with their content still took about
+  20 ms. Below 50% zoom, nodes are now painted without their text by one canvas, and only
+  their titles stay elements (D-227).

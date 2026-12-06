@@ -1341,6 +1341,86 @@ impl Editor {
             .map_or_else(BTreeMap::new, |marked| marked.marks.clone())
     }
 
+    /// The nodes when zoomed far out (D-227), where their text would be too small to read:
+    /// frames, headers, bars for the lines and pins, all painted by one canvas, and only
+    /// the titles as elements. Hundreds of nodes laid out one by one take longer than a
+    /// frame.
+    fn render_far<'a>(
+        &self,
+        file: &GraphFile,
+        registry: &Registry,
+        shown: impl Iterator<Item = (&'a NodeId, &'a rustbot_core::Node)>,
+        marks: &BTreeMap<NodeId, bool>,
+        wired: &BTreeSet<(&NodeId, &str)>,
+        cx: &Context<'_, Self>,
+    ) -> Vec<AnyElement> {
+        let theme = cx.theme();
+        let selected = self.state.read(cx).selected_node.as_ref();
+        let mut titles: Vec<AnyElement> = Vec::new();
+        let mut nodes: Vec<FarNode> = Vec::new();
+        for (id, node) in shown {
+            let kind = registry.get(&node.kind);
+            let all = registry.pins(node);
+            let lines = kind.map_or_else(Vec::new, |kind| crate::summary::summary(node, kind));
+            let at = canvas::position(file, id);
+            let size = canvas::size(&all, lines.len());
+            let accent = category_color(kind.map(|kind| kind.category), cx);
+            let mut pins = Vec::new();
+            for direction in [Direction::In, Direction::Out] {
+                for (pin, place) in canvas::pins(&all, direction, lines.len()) {
+                    let on = wired.contains(&(id, pin.name.as_str()));
+                    pins.push((place, pin_color(pin.kind, cx), on));
+                }
+            }
+            nodes.push(FarNode {
+                at,
+                size,
+                accent,
+                mark: marks.get(id).copied(),
+                selected: self.selection.contains(id) || selected == Some(id),
+                bars: lines.iter().map(|line| bar_width(line, size[0])).collect(),
+                pins,
+            });
+            titles.push(
+                div()
+                    .absolute()
+                    .left(self.pan.x + self.scaled(at[0] + 10.))
+                    .top(self.pan.y + self.scaled(at[1]))
+                    .w(self.scaled(size[0] - 20.))
+                    .h(self.scaled(canvas::HEADER))
+                    .flex()
+                    .items_center()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_size(self.scaled(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(node_title(node, kind))
+                    .into_any_element(),
+            );
+        }
+        let colors = FarColors {
+            fill: theme.popover,
+            line: theme.input,
+            bar: theme.muted_foreground.opacity(0.3),
+            ring: theme.ring,
+            danger: theme.danger,
+            warning: theme.warning,
+        };
+        let (pan, zoom) = (self.pan, self.zoom);
+        let shapes = canvas(
+            |_, _, _| {},
+            move |bounds, (), window, _| {
+                for node in &nodes {
+                    paint_far(window, bounds.origin + pan, zoom, node, &colors);
+                }
+            },
+        )
+        .absolute()
+        .size_full()
+        .into_any_element();
+        std::iter::once(shapes).chain(titles).collect()
+    }
+
     fn render_nodes(&self, cx: &Context<'_, Self>) -> Vec<gpui_kit::AnyElement> {
         let state = self.state.read(cx);
         let (Some(file), Some(visible)) = (state.open_file(), self.visible()) else {
@@ -1358,15 +1438,16 @@ impl Editor {
                 ]
             })
             .collect();
-        file.graph
-            .nodes
-            .iter()
-            .filter(|(id, node)| {
-                let corner = canvas::position(file, id);
-                let (pins, lines) = canvas::shape(node, &state.registry);
-                let [width, height] = canvas::size(&pins, lines);
-                canvas::in_view(visible, corner, [corner[0] + width, corner[1] + height])
-            })
+        let shown = file.graph.nodes.iter().filter(|(id, node)| {
+            let corner = canvas::position(file, id);
+            let (pins, lines) = canvas::shape(node, &state.registry);
+            let [width, height] = canvas::size(&pins, lines);
+            canvas::in_view(visible, corner, [corner[0] + width, corner[1] + height])
+        });
+        if self.zoom < FAR_ZOOM {
+            return self.render_far(file, &state.registry, shown, &marks, &wired, cx);
+        }
+        shown
             .map(|(id, _)| {
                 let mark = marks.get(id).copied();
                 self.render_node(file, &state.registry, id, mark, &wired, cx)
@@ -1636,8 +1717,106 @@ fn paint_grid(
     }
 }
 
+/// A node as [`Editor::render_far`] paints it, in graph units.
+struct FarNode {
+    at: [f32; 2],
+    size: [f32; 2],
+    accent: Hsla,
+    mark: Option<bool>,
+    selected: bool,
+    /// The width of each line's bar.
+    bars: Vec<f32>,
+    /// Where each pin is in the node, its colour, and whether it is wired.
+    pins: Vec<([f32; 2], Hsla, bool)>,
+}
+
+struct FarColors {
+    fill: Hsla,
+    line: Hsla,
+    bar: Hsla,
+    ring: Hsla,
+    danger: Hsla,
+    warning: Hsla,
+}
+
+/// How long a line's bar is far out: about as long as its text, within the node (D-227).
+fn bar_width(line: &Line, node_width: f32) -> f32 {
+    let chars = match line {
+        Line::Text { label, text } => {
+            label.as_ref().map_or(0, |label| label.chars().count() + 2) + text.chars().count()
+        }
+        Line::On(label) => label.chars().count() + 2,
+        Line::Names(names) => names.iter().map(|name| name.chars().count() + 1).sum(),
+    };
+    let chars = f32::from(u16::try_from(chars).unwrap_or(u16::MAX));
+    (chars * 6.).clamp(16., (node_width - 20.).max(16.))
+}
+
+/// Paints one far node, as [`Editor::render_node`] draws it near, without its text.
+fn paint_far(
+    window: &mut Window,
+    origin: Point<Pixels>,
+    zoom: f32,
+    node: &FarNode,
+    colors: &FarColors,
+) {
+    let at =
+        |x: f32, y: f32| origin + point(px((node.at[0] + x) * zoom), px((node.at[1] + y) * zoom));
+    let size = |w: f32, h: f32| gpui_kit::size(px(w * zoom), px(h * zoom));
+    let [w, h] = node.size;
+    if node.selected {
+        let ring = Bounds::new(at(-4., -4.), size(w + 8., h + 8.));
+        window.paint_quad(
+            gpui_kit::fill(ring, gpui_kit::transparent_black())
+                .corner_radii(px(11. * zoom))
+                .border_widths(px(2.))
+                .border_color(colors.ring),
+        );
+    }
+    let (border, width) = match node.mark {
+        Some(true) => (colors.danger, 2.),
+        Some(false) => (colors.warning, 2.),
+        None => (colors.line, 1.),
+    };
+    let frame = Bounds::new(at(0., 0.), size(w, h));
+    window.paint_quad(
+        gpui_kit::fill(frame, colors.fill)
+            .corner_radii(px(8. * zoom))
+            .border_widths(px(width))
+            .border_color(border),
+    );
+    let header = Bounds::new(at(0., 0.), size(w, canvas::HEADER));
+    window.paint_quad(
+        gpui_kit::fill(header, node.accent.opacity(0.16)).corner_radii(gpui_kit::Corners {
+            top_left: px(8. * zoom),
+            top_right: px(8. * zoom),
+            bottom_left: px(0.),
+            bottom_right: px(0.),
+        }),
+    );
+    for (ix, bar) in node.bars.iter().enumerate() {
+        let row = f32::from(u16::try_from(ix).unwrap_or(u16::MAX));
+        let y = canvas::HEADER + canvas::PAD + row * canvas::LINE + (canvas::LINE - 6.) / 2.;
+        window.paint_quad(
+            gpui_kit::fill(Bounds::new(at(10., y), size(*bar, 6.)), colors.bar)
+                .corner_radii(px(3. * zoom)),
+        );
+    }
+    for ([x, y], color, on) in &node.pins {
+        let dot = Bounds::new(at(x - 5., y - 5.), size(10., 10.));
+        window.paint_quad(
+            gpui_kit::fill(dot, if *on { *color } else { colors.fill })
+                .corner_radii(px(5. * zoom))
+                .border_widths(px((2. * zoom).max(1.)))
+                .border_color(*color),
+        );
+    }
+}
+
 /// The smallest and largest zoom (D-215).
 const MIN_ZOOM: f32 = 0.3;
+/// Below this zoom, 12 px text is under 6 px: nodes draw bars instead (D-227).
+const FAR_ZOOM: f32 = 0.5;
 const MAX_ZOOM: f32 = 2.;
 /// How much one notch of a mouse wheel zooms (D-218).
 const WHEEL_ZOOM: f32 = 1.15;
@@ -1741,6 +1920,20 @@ mod tests {
             window.dispatch_event(gpui_kit::InputEvent::to_platform_input(event), cx);
             window.render_frame(cx);
         });
+    }
+
+    /// Far out, a line's bar is about as long as its text, and stays inside the node
+    /// (D-227).
+    #[test]
+    fn bars_fit_the_node() {
+        use crate::summary::Line;
+        let text = |text: &str| Line::Text {
+            label: None,
+            text: text.to_owned(),
+        };
+        assert!((super::bar_width(&text("Hi"), 200.) - 16.).abs() < f32::EPSILON);
+        assert!((super::bar_width(&text("Pong, friend"), 200.) - 72.).abs() < f32::EPSILON);
+        assert!((super::bar_width(&text(&"x".repeat(500)), 200.) - 180.).abs() < f32::EPSILON);
     }
 
     /// Problem marks are kept between frames, and follow a change to the graph.
