@@ -8,6 +8,17 @@ top of [djs-rs](https://github.com/kotoanidev/djs-rs).
 > **Pre-alpha.** It works, and you can build and run real bots with it, but it has not been
 > released yet. There are no packages, and the interface will still change.
 
+## Screenshots
+
+![The graph editor: the /warn command of the moderation template, with the Discord preview of the selected reply](docs/screenshots/editor.png)
+
+| Start page | Ctrl+K search | Settings |
+|---|---|---|
+| ![The start page with templates](docs/screenshots/start.png) | ![Searching for "warn" finds the command and the nodes that mention it](docs/screenshots/search.png) | ![Settings](docs/screenshots/settings.png) |
+
+The screenshots are rendered from the app itself, without a window:
+`DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null RUSTBOT_SHOTS=<folder> RUSTBOT_SHOTS_ONLY=showcase cargo test -p rustbot-creator -- --ignored shots`.
+
 ## What works today
 
 - **Bots from templates or from scratch.** A new project starts from a template: empty,

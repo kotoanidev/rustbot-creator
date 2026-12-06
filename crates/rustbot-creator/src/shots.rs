@@ -330,6 +330,50 @@ fn welcome_screens(shots: &mut Shots) {
     }
 }
 
+/// The screens shown in the README, in English: `RUSTBOT_SHOTS_ONLY=showcase`, then copy
+/// them to `docs/screenshots/`.
+fn showcase_screens(shots: &mut Shots) {
+    if !shots.wants("showcase") {
+        return;
+    }
+    let shot = shots.open(ENGLISH, None);
+    shots.save(&shot, "showcase-start");
+    let shot = shots.open(ENGLISH, None);
+    shots.click(&shot, "open-settings");
+    shots.save(&shot, "showcase-settings");
+    let root = shots.project("moderation");
+    let shot = shots.open(ENGLISH, Some(root.clone()));
+    shots.state(&shot, |state, cx| {
+        let graph = state
+            .project
+            .graphs
+            .iter()
+            .position(|file| file.name == "warn");
+        let found = graph.and_then(|graph| {
+            let nodes = &state.project.graphs[graph].graph.nodes;
+            let (id, _) = nodes.iter().find(|(_, node)| node.kind == "core.reply")?;
+            Some((graph, id.clone()))
+        });
+        // Selected without centring it, so the whole graph stays fitted in view.
+        if let Some((graph, node)) = found {
+            state.open_graph = Some(graph);
+            state.selected_node = Some(node);
+            cx.notify();
+        }
+    });
+    shots.save(&shot, "showcase-editor");
+    let shot = shots.open(ENGLISH, Some(root));
+    shots.window(&shot, |window, cx| {
+        window.press("ctrl-k", cx);
+        window.render_frame(cx);
+        for key in "warn".chars() {
+            window.press(&key.to_string(), cx);
+        }
+    });
+    shots.settle(&shot);
+    shots.save(&shot, "showcase-search");
+}
+
 fn search_screens(shots: &mut Shots) {
     if !shots.wants("search") {
         return;
@@ -643,6 +687,7 @@ fn shots() {
     let _texts = crate::i18n::TEXT_LOCK.lock();
     let mut shots = Shots::new();
     welcome_screens(&mut shots);
+    showcase_screens(&mut shots);
     search_screens(&mut shots);
     editor_screens(&mut shots);
     message_screens(&mut shots);

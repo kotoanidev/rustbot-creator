@@ -2745,6 +2745,14 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-068 — Screenshots in the README
+- **Date:** 2026-12-06
+- **Choice:** At the owner's request, four screenshots in `docs/screenshots/` show the
+  progress in the README: the editor on the moderation template's `/warn` with the
+  Discord preview, the start page, the search and Settings. They are in English, at
+  2560×1600, about 1.3 MB in all. The `showcase` group of the `shots` test renders them,
+  so they can be made again after a change to the look.
+
 ### C-067 — Problem marks are kept between frames (D-038)
 - **Date:** 2026-12-06
 - **Choice:** The editor keeps the open graph's problem marks, and checks the graph again
