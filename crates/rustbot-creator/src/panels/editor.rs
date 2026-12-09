@@ -1390,11 +1390,9 @@ impl Editor {
                     .h(self.scaled(canvas::HEADER))
                     .flex()
                     .items_center()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
                     .text_size(self.scaled(13.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(node_title(node, kind))
+                    .child(div().min_w_0().truncate().child(node_title(node, kind)))
                     .into_any_element(),
             );
         }
