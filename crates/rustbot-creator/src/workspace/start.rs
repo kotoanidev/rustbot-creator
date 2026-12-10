@@ -542,11 +542,10 @@ fn card(ix: usize, icon: IconName, name: String, about: String, cx: &App) -> But
                         .child(div().flex_1().min_w_0().child(name)),
                 )
                 .child(
-                    div()
+                    crate::emoji::text(about)
                         .text_size(SMALL)
                         .line_height(relative(1.4))
-                        .text_color(theme.muted_foreground)
-                        .child(about),
+                        .text_color(theme.muted_foreground),
                 ),
         )
 }

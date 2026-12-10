@@ -8,6 +8,7 @@ mod cloud;
 mod cloudflare;
 mod code;
 mod discord;
+mod emoji;
 mod export;
 mod github;
 mod guide;

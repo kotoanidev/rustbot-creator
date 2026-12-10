@@ -25,7 +25,7 @@ repository is live, and the app's tab is not yet tried live.
 check on a test server is pending.
 **Phase 16 — UI ergonomics: ✅ done** (D-214–D-217).
 **Phase 17 — Canvas controls: ✅ done** (D-218–D-220).
-**Phase 18 — Redesign: in progress** (D-221–D-230); the next step is below.
+**Phase 18 — Redesign: ✅ done in code 2026-12-10** (D-221–D-230, C-057–C-070).
 **Phase 10 — Public Linux release: packaging ready 2026-11-24; publishing waits for the
 owner's live tests and one-time setup (D-150).** The phase order changed after phase 3 to
 follow the incubation timeline (D-123–D-125): 5 → 6 → 7 → a public Linux release →
@@ -130,8 +130,9 @@ copying, level colours and "Clear" came with the console step (D-075, C-014); wr
 is still open.
 
 ## Exact next step
-**Phase 18: emoji as SVG images (D-229), step 3 under "Next, in this order" at the end
-of this section.**
+**Phase 18 is done in code. Next: the owner's live tests under "Still open from earlier
+phases" at the end of this section, and the owner picks the next phase from "Later" in
+`ROADMAP.md`.**
 Step 2 (the `/ban` example of D-014, D-073) is ✅ done in code:
 - 2a, the command options (D-076);
 - 2b, the variable picker: {x} and typed pickers, with "Role with ID…" (D-078, D-080);
@@ -652,7 +653,7 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - a node, a wire or a box dragged within 40 px of the canvas's edge scrolls it by up to
     14 px a frame, from a 16 ms timer task (`scroll_at_edge`);
   - tests see glides end at once (`GLIDE` is zero under `cfg(test)`).
-- **Phase 18, the redesign (D-221), is in progress.** The owner finds the look still not
+- **Phase 18, the redesign (D-221), is ✅ done in code.** The owner finds the look still not
   satisfying. `shots.rs` renders every screen to PNG (C-057), and the component icons are
   drawn now. The owner chose from HTML mock-ups (kept only in the session's scratchpad):
   look A, cool graphite with one blue accent (D-222); 13 px text (D-223); the Discord
@@ -719,9 +720,10 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     2. ✅ A new, vivid palette (D-230) for both themes, and stronger node headers, approved
        by the owner from screenshots before and after (C-069). The README's screenshots
        are rendered again.
-    3. Emoji as SVG images in the app's own texts (D-229): node summaries, the Discord
-       preview, template cards, search. The test crate that proved it is not kept. Render
-       the screens with `shots` after each step.
+    3. ✅ Emoji as SVG images in the app's own texts (D-229, C-070): node summaries, the
+       Discord preview, template cards and search, from `emoji.rs`. Checked on the
+       `editor`, `message`, `search` and `templates` shots. Text inputs stay blank until
+       gpui-kit#4267 is released.
 
 Still open from earlier phases, mostly the owner's live tests:
 

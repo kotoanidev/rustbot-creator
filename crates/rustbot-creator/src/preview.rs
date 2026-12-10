@@ -5,7 +5,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, FontWeight, HighlightStyle, Hsla, IntoElement, ParentElement as _,
+    AnyElement, App, Div, FontWeight, HighlightStyle, Hsla, IntoElement, ParentElement as _,
     Styled as _, StyledText, div, px, rgb, rgba,
 };
 use rustbot_core::registry::{Button, ButtonStyle, CommandOption, DataType, MenuOption};
@@ -191,7 +191,7 @@ fn command(graph: &Graph) -> Option<&Node> {
 
 /// `template` with examples in place of its variables, wrapping as one paragraph.
 // shortcut: Discord's markdown (**bold**, lists) shows as typed; draw it if users ask.
-fn rich(template: &str, examples: &Examples, palette: &Palette, edited: bool) -> StyledText {
+fn rich(template: &str, examples: &Examples, palette: &Palette, edited: bool) -> Div {
     let mut text = String::new();
     let mut highlights = Vec::new();
     let mut push = |text: &mut String, part: &str, style: Option<HighlightStyle>| {
@@ -243,7 +243,10 @@ fn rich(template: &str, examples: &Examples, palette: &Palette, edited: bool) ->
             }),
         );
     }
-    StyledText::new(text).with_highlights(highlights)
+    crate::emoji::styled(
+        StyledText::new(text.clone()).with_highlights(highlights),
+        &text,
+    )
 }
 
 /// The bot's round picture.

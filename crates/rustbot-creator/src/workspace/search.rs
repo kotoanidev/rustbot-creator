@@ -506,13 +506,12 @@ fn item(entry: &Entry, cx: &App) -> CommandItem {
             .child(Icon::new(icon).size(px(16.)).text_color(color))
             .child(div().flex_shrink_0().child(name.clone()))
             .child(
-                div()
+                crate::emoji::text(about.clone())
                     .flex_1()
                     .min_w_0()
                     .truncate()
                     .text_size(SMALL)
-                    .text_color(muted)
-                    .child(about.clone()),
+                    .text_color(muted),
             )
             .child(
                 div()

@@ -2784,6 +2784,19 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-070 — How emoji are drawn as SVG images (D-229)
+- **Date:** 2026-12-10
+- **Choice:** `emoji.rs` finds emoji itself, with no dependency. It looks for characters
+  shown as emoji by default (Unicode's `Emoji_Presentation`), others followed by U+FE0F,
+  keycaps, flags, skin tones and parts joined by U+200D. Characters shown as text by
+  default, such as a bare ⚠, are left to the text renderer. gpui still makes room for an
+  emoji it leaves blank, so each one is painted into that room as an SVG of the emoji, in
+  "Noto Color Emoji" or the other emoji fonts gpui's SVG renderer tries on Linux. Each
+  emoji is drawn once per size and scale, and kept. A wrap point that gpui places at the
+  end of the upper line holds an emoji that starts the lower one. Only on Linux, where the
+  bug is: other systems draw emoji in text. Used in node summaries, the Discord preview,
+  template cards and search results.
+
 ### C-069 — The vivid palette's colours (D-230)
 - **Date:** 2026-12-10
 - **Choice:** The owner approved these from screenshots before and after:

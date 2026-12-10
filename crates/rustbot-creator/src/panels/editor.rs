@@ -1124,12 +1124,17 @@ impl Editor {
                     }
                 });
                 row.children(label)
-                    .children(segments.into_iter().map(|segment| match segment {
-                        Segment::Text(text) if plain => {
-                            div().min_w_0().truncate().child(text).into_any_element()
+                    .children(segments.into_iter().map(|segment| {
+                        match segment {
+                            Segment::Text(text) if plain => crate::emoji::text(text)
+                                .min_w_0()
+                                .truncate()
+                                .into_any_element(),
+                            Segment::Text(text) => {
+                                crate::emoji::text(text).flex_shrink_0().into_any_element()
+                            }
+                            Segment::Var(path) => chip(path.join(".")).into_any_element(),
                         }
-                        Segment::Text(text) => div().flex_shrink_0().child(text).into_any_element(),
-                        Segment::Var(path) => chip(path.join(".")).into_any_element(),
                     }))
                     .into_any_element()
             }
