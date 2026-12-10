@@ -979,9 +979,9 @@ impl Editor {
             .px(self.scaled(10.))
             .gap(self.scaled(7.))
             .rounded_t(self.scaled(8.))
-            .bg(accent.opacity(0.16))
+            .bg(accent.opacity(HEADER_TINT))
             .border_b_1()
-            .border_color(theme.input)
+            .border_color(accent.opacity(HEADER_LINE))
             .child(
                 Icon::new(crate::summary::icon(&node.kind, category))
                     .with_size(self.scaled(14.))
@@ -1788,7 +1788,7 @@ fn paint_far(
     let bottom = if only_header { px(8. * zoom) } else { px(0.) };
     let header = Bounds::new(at(0., 0.), size(w, canvas::HEADER));
     window.paint_quad(
-        gpui_kit::fill(header, node.accent.opacity(0.16)).corner_radii(gpui_kit::Corners {
+        gpui_kit::fill(header, node.accent.opacity(HEADER_TINT)).corner_radii(gpui_kit::Corners {
             top_left: px(8. * zoom),
             top_right: px(8. * zoom),
             bottom_left: bottom,
@@ -1797,7 +1797,7 @@ fn paint_far(
     );
     if !only_header {
         let line = Bounds::new(at(0., canvas::HEADER), gpui_kit::size(px(w * zoom), px(1.)));
-        window.paint_quad(gpui_kit::fill(line, colors.line));
+        window.paint_quad(gpui_kit::fill(line, node.accent.opacity(HEADER_LINE)));
     }
     for (ix, bar) in node.bars.iter().enumerate() {
         let row = f32::from(u16::try_from(ix).unwrap_or(u16::MAX));
@@ -1819,6 +1819,9 @@ fn paint_far(
 }
 
 /// The smallest and largest zoom (D-215).
+/// How strongly a node's header and the line under it take its category's colour (D-230).
+const HEADER_TINT: f32 = 0.3;
+const HEADER_LINE: f32 = 0.6;
 const MIN_ZOOM: f32 = 0.3;
 /// Below this zoom, 12 px text is under 6 px: nodes draw bars instead (D-227).
 const FAR_ZOOM: f32 = 0.5;

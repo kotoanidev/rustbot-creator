@@ -130,8 +130,8 @@ copying, level colours and "Clear" came with the console step (D-075, C-014); wr
 is still open.
 
 ## Exact next step
-**Phase 18: the vivid palette (D-230), then emoji as SVG images (D-229), in the owner's
-order under "Next, in this order" at the end of this section.**
+**Phase 18: emoji as SVG images (D-229), step 3 under "Next, in this order" at the end
+of this section.**
 Step 2 (the `/ban` example of D-014, D-073) is ✅ done in code:
 - 2a, the command options (D-076);
 - 2b, the variable picker: {x} and typed pickers, with "Role with ID…" (D-078, D-080);
@@ -716,11 +716,12 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     1. ✅ The far-out nodes (D-227) were checked for visual defects with the `far`
        shots group (`RUSTBOT_SHOTS_ONLY=far`). Fixed: the line under the header, the
        rounded bottom of a node that is only a header, and "…" at the end of a long title.
-    2. A new, vivid palette (D-230) for both themes, and stronger node headers. Show
-       screenshots before and after.
+    2. ✅ A new, vivid palette (D-230) for both themes, and stronger node headers, approved
+       by the owner from screenshots before and after (C-069). The README's screenshots
+       are rendered again.
     3. Emoji as SVG images in the app's own texts (D-229): node summaries, the Discord
-       preview, template cards, search. The test crate that proved it is not kept. Render the
-    screens with `shots` after each step.
+       preview, template cards, search. The test crate that proved it is not kept. Render
+       the screens with `shots` after each step.
 
 Still open from earlier phases, mostly the owner's live tests:
 

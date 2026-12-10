@@ -208,7 +208,7 @@ layer, before the scope widens.
 - [x] Start page, wizard, Settings, Marketplace, Logs and Problems (C-064, C-065)
 - [x] Search with Ctrl+K (C-066)
 - [x] Simpler nodes at a low zoom (D-227)
-- [ ] A new, vivid palette for both themes, and stronger node headers (D-230)
+- [x] A new, vivid palette for both themes, and stronger node headers (D-230, C-069)
 - [ ] Emoji as SVG images in the app's own texts (D-229); reported upstream
       ([gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267))
 

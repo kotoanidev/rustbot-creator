@@ -2784,6 +2784,22 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-069 — The vivid palette's colours (D-230)
+- **Date:** 2026-12-10
+- **Choice:** The owner approved these from screenshots before and after:
+  - **Dark:** panels `#181b21`, the editor and the active tab `#121419`, raised `#232731`,
+    nodes and popovers `#1f232b`, borders `#2a2f3a`, text `#f1f3f7`, muted text
+    `#a3abb9`, the accent `#3b82f6`;
+  - **Light:** panels `#f5f7fb`, the editor `#eaeef5`, nodes white, borders `#d3d9e3`,
+    text `#0e1116`, muted text `#4b5466`, the accent `#1d6bf3`;
+  - **Category colours,** dark then light: amber `#ffb224`/`#e88c00` (triggers), green
+    `#36d07a`/`#12a150` (actions), cyan `#22c3ee`/`#0aa2c0` (logic), violet
+    `#c77dff`/`#a43ef0` (data), red `#ff5d5d`/`#e5323e`;
+  - **Node headers** take 30% of their category's colour (16% before), with a line under
+    them at 60%, both close up and far out (`HEADER_TINT`, `HEADER_LINE`).
+
+  The syntax colours of the code editor are unchanged.
+
 ### C-068 — Screenshots in the README
 - **Date:** 2026-12-06
 - **Choice:** At the owner's request, four screenshots in `docs/screenshots/` show the
