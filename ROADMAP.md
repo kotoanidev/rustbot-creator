@@ -195,7 +195,7 @@ layer, before the scope widens.
 - [x] A dot grid, and nodes snapping to it (Alt turns it off)
 - [x] Animated zoom and fit; the canvas scrolls while dragging at its edge
 
-## Phase 18 — Redesign (D-221–D-225)
+## Phase 18 — Redesign (D-221–D-230)
 - [x] Every screen rendered to PNG without a window (C-057); component icons drawn
 - [x] Mock-ups, and the owner's choice: look A, 13 px, four new functions (D-222–D-225)
 - [x] Themes: the app's own dark and light themes by default, 13 px (C-058)
@@ -207,8 +207,10 @@ layer, before the scope widens.
 - [x] The Discord preview (C-063)
 - [x] Start page, wizard, Settings, Marketplace, Logs and Problems (C-064, C-065)
 - [x] Search with Ctrl+K (C-066)
-- [x] Emoji: reported upstream ([gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267)); no workaround (D-226)
 - [x] Simpler nodes at a low zoom (D-227)
+- [ ] A new, vivid palette for both themes, and stronger node headers (D-230)
+- [ ] Emoji as SVG images in the app's own texts (D-229); reported upstream
+      ([gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267))
 
 # Later (order still to be decided)
 - Paid marketplace items through RustBot Cloud (D-197); plugin panels and integrations

@@ -21,6 +21,11 @@ not yet tried on a real Cloudflare account.
 not yet tried live.
 **Phase 14 — Marketplace: ✅ done in code 2026-11-29** (D-196–D-204, C-048); the index
 repository is live, and the app's tab is not yet tried live.
+**Phase 15 — New templates: ✅ done in code** (D-209–D-213, C-052–C-054); the owner's
+check on a test server is pending.
+**Phase 16 — UI ergonomics: ✅ done** (D-214–D-217).
+**Phase 17 — Canvas controls: ✅ done** (D-218–D-220).
+**Phase 18 — Redesign: in progress** (D-221–D-230); the next step is below.
 **Phase 10 — Public Linux release: packaging ready 2026-11-24; publishing waits for the
 owner's live tests and one-time setup (D-150).** The phase order changed after phase 3 to
 follow the incubation timeline (D-123–D-125): 5 → 6 → 7 → a public Linux release →
@@ -120,11 +125,13 @@ The fixes:
 After these fixes the owner's live test passed (2026-11-23): Run built the bot, and
 `/ping` answered on the test server. Step 9 and Phase 2 are ✅ done.
 
-The owner finds the console hard to read and wants it improved later. Colour codes are
-gone, but selecting and copying text, levels and wrapping are still open.
+The owner finds the console hard to read. Colour codes are gone, and selecting and
+copying, level colours and "Clear" came with the console step (D-075, C-014); wrapping
+is still open.
 
 ## Exact next step
-**Phase 3: the owner's live test of `/ban` and the events, then the next catalog part.**
+**Phase 18: the vivid palette (D-230), then emoji as SVG images (D-229), in the owner's
+order under "Next, in this order" at the end of this section.**
 Step 2 (the `/ban` example of D-014, D-073) is ✅ done in code:
 - 2a, the command options (D-076);
 - 2b, the variable picker: {x} and typed pickers, with "Role with ID…" (D-078, D-080);
@@ -656,8 +663,8 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - **Emoji** are blank on Fedora because its only emoji font is COLRv1. This is reported
     as [gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267), and the
     sources of gpui-kit 0.12.0 still have it. It is fixed in GPUI Fast's `main`
-    (gpui-fast#205, merged on 2026-12-01), but no release has it. The owner decides
-    between that backend and a bundled font (see "Open questions").
+    (gpui-fast#205, merged on 2026-12-01), but no release has it, so the app works
+    around it in its own texts (D-229).
   - **Step 2 is ✅ done, the shell (C-059):**
     - the toolbar has the project's menu (open, recent, close), undo and redo, the save
       state, the bot's state, Run or Stop, the Hosting menu, the marketplace and
@@ -703,18 +710,19 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
     marks are kept between frames (C-067). With all 500 nodes on screen a frame still takes
     about 20 ms. Below 50% zoom, nodes are now painted by one canvas without their text,
     with bars for the lines (D-227). The same frame takes p50 10.5 ms, p99 15.5–16.7 ms.
-  - **Emoji are skipped (D-226)**, and "Zmień w pamięci" stays (D-228).
+  - **Emoji are drawn as SVG images (D-229, which replaces D-226)**, and "Zmień w
+    pamięci" stays (D-228).
   - **Next, in this order (owner, 2026-12-06):**
     1. ✅ The far-out nodes (D-227) were checked for visual defects with the `far`
        shots group (`RUSTBOT_SHOTS_ONLY=far`). Fixed: the line under the header, the
        rounded bottom of a node that is only a header, and "…" at the end of a long title.
-       **The last commit ("a long title far out ends in …") is local and not pushed: run
-       the gate (fmt → clippy → test), then push.**
     2. A new, vivid palette (D-230) for both themes, and stronger node headers. Show
        screenshots before and after.
     3. Emoji as SVG images in the app's own texts (D-229): node summaries, the Discord
        preview, template cards, search. The test crate that proved it is not kept. Render the
     screens with `shots` after each step.
+
+Still open from earlier phases, mostly the owner's live tests:
 
 1. The owner tries memory (e.g. `/warn` counting warnings with "Change memory" and
    `{memory.warnings.option.target}`), forms, the templates (e.g. "Reports by form" with
@@ -731,11 +739,9 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
    - both exports, and running the ready build from its folder with a `.env`;
    - hosting a bot: "Host…", a log out and in, Run pausing it, Update and Remove.
    Then the owner's one-time setup in `docs/RELEASING.md`, and release 0.1.0 (D-150).
-4. The README still needs a screenshot labelled pre-alpha. Take it only of the app's own
-   window: `spectacle -a` once caught another window when the app was not focused.
-5. GitHub live (phase 8): `a_real_github` with a token and a test repository, then
+4. GitHub live (phase 8): `a_real_github` with a token and a test repository, then
    Connect, Create or Pick, and Send in the app.
-6. Cloudflare live (phase 9), on a Workers Paid account: set up deploys on a linked
+5. Cloudflare live (phase 9), on a Workers Paid account: set up deploys on a linked
    test bot, send, then watch the Actions run and whether the bot stays online for a
    day. Fix the Worker and `wrangler.jsonc` from what it shows (C-045).
 

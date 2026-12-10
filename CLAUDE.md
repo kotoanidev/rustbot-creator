@@ -14,11 +14,11 @@ ship a bot. The full brief is D-010 in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 - License: `MIT OR Apache-2.0`
 - Local directory: `discord-bot-rust-app` (not renamed to match the repository)
 
-**State: pre-alpha. Phases 2–9 and 13 are done in code, and phases 10–12 are partly done
-(see `ROADMAP.md` and `PROGRESS.md`).** The app makes bots from templates or by hand,
+**State: pre-alpha.** Which phases are done is in `ROADMAP.md`, and the current step in
+`PROGRESS.md`. The app makes bots from templates or by hand,
 with a node-graph editor, custom code and WASM plugins. It builds, runs, exports and
 hosts them as `systemd --user` services, and sends them to GitHub and Cloudflare. It has
-a first-run wizard, a Discord Developer Portal guide and themes.
+a first-run wizard, a Discord Developer Portal guide, themes and a marketplace.
 
 ## Commands
 
@@ -53,7 +53,7 @@ The local quality gate before every code commit is `fmt` → `clippy` → `test`
 (`.github/workflows/ci.yml`) runs it on a `fedora:44` container and on `ubuntu-latest`
 (D-045).
 
-## Architecture (decided; mostly still to be built)
+## Architecture
 
 The pipeline below is the vertical slice (D-031). The crates exist from D-036. Cloudflare
 deploys run in GitHub Actions (D-183), so there is no `rustbot-cloudflare` crate.
@@ -68,8 +68,8 @@ rustbot-codegen    graph → Rust on djs-rs, written to generated/ (deterministi
         │
 rustbot-toolchain  private rustup + Rust in the app's XDG data dir (D-017); system gcc
         │          installed only with consent (D-039); runs cargo build
-rustbot-runner     runs the bot as a child process, streams logs; later a systemd --user
-        │          service (D-022)
+rustbot-runner     runs the bot as a child process, streams logs; hosts it as a systemd
+        │          --user service, or a Task Scheduler task on Windows (D-022)
 rustbot-creator    the gpui-kit app: VS Code-like dock (D-044), node-graph canvas (D-042)
 rustbot-secrets    bot/GitHub/Cloudflare tokens in the OS keyring (D-020)
 rustbot-github     GitHub device flow sign-in, and commits through the REST API (D-179)
@@ -85,8 +85,8 @@ Invariants that span crates:
   inside the optional RustBot Cloud (D-125); never add a sign-in anywhere else.
 - The graph and forms are the source of truth. `generated/` is never edited by hand, and
   the user's own code lives in `src/` and is called through a "custom code" node (D-015).
-- Built-in nodes and panels are registered the same way plugins will register theirs
-  (D-034).
+- Built-in nodes and panels are registered the same way plugins register theirs: nodes
+  now, panels later (D-034, D-189).
 - All UI text goes through Fluent, in English and Polish (D-024, D-037). gpui-kit's own
   strings use rust-i18n.
 - gpui-kit pins its own gpui (`gpui-pre`). Any gpui-based crate must use that exact
@@ -123,7 +123,7 @@ settings all need the owner's answer.
 - After each meaningful unit of work, update `PROGRESS.md`, then `git commit` **and**
   `git push`.
 - Write commit messages as Conventional Commits, e.g. `feat(editor): …` or `docs: …`.
-- Never push code that fails the quality gate. Once a gate exists, it will be listed here.
+- Never push code that fails the quality gate (`fmt` → `clippy` → `test`, under Commands).
 
 ### 3. djs-rs is not fixed here (D-008)
 djs-rs is alpha. If you find a bug, a gap or an awkward API in it, **file an issue** in
