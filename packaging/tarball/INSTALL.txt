@@ -1,0 +1,30 @@
+RustBot Creator for x86_64 Linux (pre-alpha)
+
+This archive is for distributions without a package of their own. Fedora, openSUSE,
+Ubuntu, Debian and Arch have packages that update themselves: see
+https://github.com/kotoanidev/rustbot-creator
+
+It needs glibc 2.35 or later, the Vulkan driver of your graphics card, and libxcb and
+libxkbcommon(-x11), which desktops already have.
+
+Install it for your user, from this folder:
+
+    cp -r bin share ~/.local/
+
+Then start "RustBot Creator" from the app menu, or run rustbot-creator. ~/.local/bin
+must be on your PATH, as it is on most distributions.
+
+On its first start, the app offers to install what bots need: a C compiler and a private
+copy of Rust, about 1 GB. Nothing is installed without asking.
+
+This archive does not update itself. For a new version, download its archive from
+https://github.com/kotoanidev/rustbot-creator/releases and copy it in the same way.
+
+Remove it:
+
+    rm ~/.local/bin/rustbot-creator
+    rm ~/.local/share/applications/io.github.kotoanidev.RustBotCreator.desktop
+    rm ~/.local/share/metainfo/io.github.kotoanidev.RustBotCreator.metainfo.xml
+    rm ~/.local/share/icons/hicolor/scalable/apps/io.github.kotoanidev.RustBotCreator.svg
+
+Your bots and the app's data stay in their folders until you delete them.

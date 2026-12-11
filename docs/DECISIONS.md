@@ -1292,6 +1292,8 @@ alternatives that were considered, and why.
   runs on 26.04. Only x86_64, the tested architecture.
 - **Alternatives:** aarch64 too, untested on real hardware; only Fedora 44 and
   Ubuntu 26.04.
+- **Amended by D-231:** openSUSE Tumbleweed and Leap 16.0, Debian 13, Arch through the AUR,
+  and a tarball for glibc 2.35 or later are supported too.
 
 ### D-147 — The app ID is `io.github.kotoanidev.RustBotCreator`, with a temporary icon
 - **Date:** 2026-11-24 · **Decided by:** Owner
@@ -2022,7 +2024,40 @@ alternatives that were considered, and why.
   colours on nodes and a bright accent. Tinted greys of the same washed-out style are not
   what is wanted (variants A–D shown on 2026-12-06 were rejected).
 - **Alternatives:** the current graphite; variants of it (Discord-like, warm, slate).
----
+
+### D-231 — Packages for AUR, openSUSE, a tarball and Debian 13
+- **Date:** 2026-12-11 · **Decided by:** Owner
+- **Decision:** after phase 18, the next work is the other Linux packages of D-025, all
+  four at once:
+  - **AUR:** `rustbot-creator-bin`, which installs the release tarball (D-232);
+  - **openSUSE:** Tumbleweed and Leap 16.0, built by the same Copr project from the same
+    spec (D-144), which Copr has build roots for;
+  - **a tarball:** one x86_64 archive on the GitHub release for every other distribution,
+    built on Ubuntu 22.04 so it needs only glibc 2.35 (Debian 12 and RHEL 10 too). It has
+    no updates of its own;
+  - **Debian 13:** the .deb built on Ubuntu 24.04 and the apt repository serve it as
+    they are. Debian 13 joins the supported releases of D-146, and CI installs the .deb
+    in a `debian:13` container.
+- **Alternatives:** any subset of these; an AUR package built from source; openSUSE's
+  own Open Build Service (no network in builds, so vendored crates).
+
+### D-232 — The release workflow publishes `rustbot-creator-bin` to AUR
+- **Date:** 2026-12-11 · **Decided by:** Owner
+- **Decision:** the AUR package repackages the release tarball, so it installs in
+  moments. A `vX.Y.Z` tag (D-149) updates its PKGBUILD and `.SRCINFO` in AUR with plain
+  `git push` over SSH, with a key kept as a repository secret; no new GitHub Action is
+  added. The owner creates the AUR account and the key once.
+- **Alternatives:** a package built from source on the user's machine (minutes, several
+  GB), or both; the workflow attaching the files and the owner pushing them by hand.
+
+### D-233 — Windows: the installer's first run in CI, and a checklist for the owner
+- **Date:** 2026-12-11 · **Decided by:** Owner
+- **Decision:** the start on Windows finishes what phase 11 left open in CI. The release
+  workflow is run by hand, without a tag, to check the Inno Setup installer and the
+  winget manifests. The bot templates build on `windows-latest` (D-154). The owner gets
+  a step-by-step checklist for the live tests on a real Windows.
+- **Alternatives:** the same with a guide to a Windows 11 virtual machine on Fedora; CI
+  only, without the checklist.
 
 ## Defaults chosen by Claude (reviewable)
 

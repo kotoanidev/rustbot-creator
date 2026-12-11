@@ -26,6 +26,8 @@ check on a test server is pending.
 **Phase 16 — UI ergonomics: ✅ done** (D-214–D-217).
 **Phase 17 — Canvas controls: ✅ done** (D-218–D-220).
 **Phase 18 — Redesign: ✅ done in code 2026-12-10** (D-221–D-230, C-057–C-070).
+**Phase 19 — More Linux packages, and the start on Windows: in progress** (D-231–D-233);
+the next step is below.
 **Phase 10 — Public Linux release: packaging ready 2026-11-24; publishing waits for the
 owner's live tests and one-time setup (D-150).** The phase order changed after phase 3 to
 follow the incubation timeline (D-123–D-125): 5 → 6 → 7 → a public Linux release →
@@ -130,9 +132,24 @@ copying, level colours and "Clear" came with the console step (D-075, C-014); wr
 is still open.
 
 ## Exact next step
-**Phase 18 is done in code. Next: the owner's live tests under "Still open from earlier
-phases" at the end of this section, and the owner picks the next phase from "Later" in
-`ROADMAP.md`.**
+**Phase 19 (D-231–D-233): run the Release workflow by hand on `main` and make every job
+pass.** It is the first run with openSUSE, Debian 13 and 12, the tarball, the AUR package
+and the Windows installer. Then check that CI's Windows job builds the bot templates.
+What is done in phase 19:
+- The spec builds for openSUSE too. Its build requirements use names both distributions
+  provide, so a SRPM made on Fedora (as Copr does) builds on openSUSE. Checked in
+  containers: zypper resolves them on Tumbleweed and Leap 16.0.
+- `packaging/tarball/build-tarball.sh` makes the tarball on Ubuntu 22.04. Its layout is a
+  prefix (`bin/`, `share/`), so `INSTALL.txt` copies it to `~/.local` and the AUR package
+  to `/usr`.
+- `packaging/aur/make-pkgbuild.sh` writes the PKGBUILD. Tried in an Arch container with a
+  local tarball: makepkg builds it, pacman installs its dependencies, and the launcher
+  starts. The release workflow pushes it to AUR over SSH, with AUR's host key pinned.
+- `docs/WINDOWS-TESTS.md` is the owner's checklist for a real Windows PC.
+- The owner's one-time setup grew: Copr's openSUSE chroots, and the AUR account with the
+  `AUR_SSH_KEY` secret (`docs/RELEASING.md`).
+After phase 19: the owner's live tests under "Still open from earlier phases" at the end of
+this section, and the owner picks the next phase from "Later" in `ROADMAP.md`.
 Step 2 (the `/ban` example of D-014, D-073) is ✅ done in code:
 - 2a, the command options (D-076);
 - 2b, the variable picker: {x} and typed pickers, with "Role with ID…" (D-078, D-080);

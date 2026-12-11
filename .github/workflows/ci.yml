@@ -94,3 +94,5 @@ jobs:
       # Scheduler task for hosting (D-022).
       - run: cargo test -p rustbot-secrets -- --ignored
       - run: cargo test -p rustbot-runner -- --ignored
+      # Every bot template builds with MSVC (D-151, D-154).
+      - run: cargo test -p rustbot-creator -- --ignored template_bots_compile

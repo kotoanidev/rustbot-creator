@@ -212,10 +212,20 @@ layer, before the scope widens.
 - [x] Emoji as SVG images in the app's own texts (D-229, C-070); reported upstream
       ([gpui-kit#4267](https://github.com/longbridge/gpui-kit/issues/4267))
 
+## Phase 19 — More Linux packages, and the start on Windows (D-231–D-233)
+- [x] openSUSE Tumbleweed and Leap 16.0 from the same spec and Copr project
+- [x] A tarball built on Ubuntu 22.04 (glibc 2.35), checked on Debian 12
+- [x] `rustbot-creator-bin` in the AUR, from the tarball, pushed by the release workflow
+- [x] Debian 13 from the .deb and the apt repository
+- [x] A checklist for the owner's live tests on Windows (`docs/WINDOWS-TESTS.md`)
+- [ ] The release workflow's first full run by hand: every package, and the Windows
+      installer's first run
+- [ ] The bot templates build on `windows-latest` in CI (D-154)
+- [ ] The owner's one-time setup: Copr's openSUSE chroots, the AUR account and its key
+
 # Later (order still to be decided)
 - Paid marketplace items through RustBot Cloud (D-197); plugin panels and integrations
   with capability grants (D-189)
-- Other Linux distributions and packages: AUR, openSUSE, tarball (D-009, D-025)
 - Cloudflare Workers (D-013), on djs-rs 0.1.0-alpha.2's `http-interactions` and wasm32
   support ([djs-rs#3](https://github.com/kotoanidev/djs-rs/issues/3), fixed)
 - macOS is a prospect only (D-009)

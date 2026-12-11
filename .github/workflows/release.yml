@@ -1,8 +1,9 @@
-# Release (D-149). A vX.Y.Z tag builds and checks the .deb, the RPM and the Windows
-# installer. It creates the GitHub release with the .deb and the installer, updates the
-# signed apt repository on GitHub Pages (D-145), and makes the winget manifests (D-152).
-# Copr builds the published RPM through its own webhook (D-144). Started by hand, the
-# workflow only builds and checks both packages, and publishes nothing.
+# Release (D-149). A vX.Y.Z tag builds and checks the .deb, the RPM, the tarball, the AUR
+# package and the Windows installer. It creates the GitHub release with the .deb, the
+# tarball and the installer, updates the signed apt repository on GitHub Pages (D-145) and
+# the AUR package (D-232), and makes the winget manifests (D-152). Copr builds the
+# published RPMs through its own webhook (D-144). Started by hand, the workflow only
+# builds and checks the packages, and publishes nothing.
 name: Release
 
 on:
@@ -64,30 +65,165 @@ jobs:
           path: target/deb/*.deb
           if-no-files-found: error
 
-  rpm:
-    name: RPM (Fedora ${{ matrix.fedora }})
+  debian:
+    name: .deb on Debian 13
+    # The .deb built on Ubuntu 24.04 serves Debian 13 as it is (D-231).
+    needs: deb
     runs-on: ubuntu-latest
-    container: fedora:${{ matrix.fedora }}
+    container: debian:13
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb
+          path: dist
+      - name: Install it and start the launcher
+        run: |
+          apt-get update
+          apt-get install -y ./dist/*.deb
+          rustbot-creator --host not-a-uuid bot || test $? -eq 78
+
+  rpm:
+    name: RPM (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
     strategy:
       fail-fast: false
       matrix:
-        fedora: [43, 44]
+        include:
+          - { id: fedora-43, name: Fedora 43, image: "fedora:43" }
+          - { id: fedora-44, name: Fedora 44, image: "fedora:44" }
+          # The same spec and Copr project build for openSUSE (D-231).
+          - id: opensuse-tumbleweed
+            name: openSUSE Tumbleweed
+            image: registry.opensuse.org/opensuse/tumbleweed
+          - id: opensuse-leap-16.0
+            name: openSUSE Leap 16.0
+            image: registry.opensuse.org/opensuse/leap:16.0
     steps:
-      - run: dnf install -y git make tar rpm-build dnf-plugins-core
+      - name: Tools
+        run: |
+          if command -v dnf > /dev/null; then
+            dnf install -y git make tar rpm-build dnf-plugins-core
+          else
+            zypper --non-interactive install git make tar gzip rpm-build
+          fi
       - uses: actions/checkout@v7
       # The same steps as Copr: the SRPM from .copr/Makefile, then a build with network.
       - run: make -f .copr/Makefile srpm outdir="$PWD/srpm"
-      - run: dnf builddep -y srpm/*.src.rpm
+      - name: Build requirements
+        run: |
+          if command -v dnf > /dev/null; then
+            dnf builddep -y srpm/*.src.rpm
+          else
+            # zypper has no builddep for a local SRPM: its requirements, one per argument.
+            rpm -qpR srpm/*.src.rpm | grep -v '^rpmlib(' | sed 's/ //g' \
+              | xargs -d '\n' zypper --non-interactive install
+          fi
       - run: rpmbuild --rebuild --define "_rpmdir $PWD/rpm" srpm/*.src.rpm
       - name: Install it and start the launcher
         run: |
-          dnf install -y rpm/x86_64/*.rpm
+          if command -v dnf > /dev/null; then
+            dnf install -y rpm/x86_64/*.rpm
+          else
+            zypper --non-interactive install --allow-unsigned-rpm rpm/x86_64/*.rpm
+          fi
           rpm -q --requires rustbot-creator
           rustbot-creator --host not-a-uuid bot || test $? -eq 78
       - uses: actions/upload-artifact@v7
         with:
-          name: rpm-fedora-${{ matrix.fedora }}
+          name: rpm-${{ matrix.id }}
           path: rpm/x86_64/*.rpm
+          if-no-files-found: error
+
+  tarball:
+    name: Tarball (Ubuntu 22.04)
+    # Built on the oldest glibc it supports, 2.35 (D-231).
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - run: apt-get update && apt-get install -y git curl ca-certificates python3 binutils
+      - uses: actions/checkout@v7
+      - name: Check the version
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: packaging/check-version.sh "$TAG"
+      # rustup's own installer, not a third-party action: this job builds what is published.
+      - name: Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: scripts/install-build-deps.sh
+      - run: cargo build --release --locked -p rustbot-creator
+      - name: Third-party licenses
+        run: |
+          cargo metadata --format-version 1 --locked \
+            --filter-platform x86_64-unknown-linux-gnu \
+            | python3 -I packaging/third-party-licenses.py > THIRD-PARTY-LICENSES.txt
+      - run: packaging/tarball/build-tarball.sh
+      - name: The newest glibc it needs
+        run: |
+          objdump -T target/tarball/*/bin/rustbot-creator \
+            | grep -o 'GLIBC_[0-9.]*' | sort -u -V | tail -n 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tarball
+          path: target/tarball/*.tar.gz
+          if-no-files-found: error
+
+  tarball-debian:
+    name: Tarball on Debian 12
+    # The oldest Debian it supports.
+    needs: tarball
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: tarball
+          path: dist
+      - name: Unpack it and start the launcher
+        run: |
+          apt-get update
+          apt-get install -y libxcb1 libxkbcommon0 libxkbcommon-x11-0
+          tar -xzf dist/*.tar.gz -C /opt
+          /opt/rustbot-creator-*/bin/rustbot-creator --host not-a-uuid bot || test $? -eq 78
+
+  aur:
+    name: AUR package (Arch)
+    needs: tarball
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel git
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: tarball
+          path: dist
+      - name: Build the package, install it and start the launcher
+        run: |
+          tarball=$(ls dist/*.tar.gz)
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          sha256=$(sha256sum "$tarball" | cut -d ' ' -f 1)
+          mkdir aur
+          packaging/aur/make-pkgbuild.sh "$version" "$sha256" > aur/PKGBUILD
+          # makepkg finds the source next to the PKGBUILD, so it downloads nothing.
+          cp "$tarball" aur/
+          useradd -m builder
+          chown -R builder aur
+          # makepkg will not run as root. The package needs nothing to build, and pacman
+          # installs what it depends on.
+          su builder -c 'cd aur && makepkg --nodeps --noconfirm && makepkg --printsrcinfo > .SRCINFO'
+          pacman -U --noconfirm aur/rustbot-creator-bin-*.pkg.tar.zst
+          rustbot-creator --host not-a-uuid bot || test $? -eq 78
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aur
+          path: |
+            aur/PKGBUILD
+            aur/.SRCINFO
+          include-hidden-files: true
           if-no-files-found: error
 
   windows:
@@ -144,7 +280,7 @@ jobs:
   publish:
     name: Publish
     if: github.ref_type == 'tag'
-    needs: [deb, rpm, windows]
+    needs: [deb, debian, rpm, tarball, tarball-debian, aur, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -163,10 +299,18 @@ jobs:
         with:
           name: windows
           path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: tarball
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: aur
+          path: aur
       - run: sudo apt-get update && sudo apt-get install -y apt-utils
       - name: Create the GitHub release
         run: |
-          gh release create "$TAG" dist/*.deb dist/*.exe --prerelease \
+          gh release create "$TAG" dist/*.deb dist/*.tar.gz dist/*.exe --prerelease \
             --title "RustBot Creator ${TAG#v} (pre-alpha)" \
             --notes-file packaging/release-notes.md
       - name: Import the apt signing key
@@ -205,3 +349,24 @@ jobs:
           name: winget-manifests
           path: winget
           if-no-files-found: error
+      # Last, so the AUR package never points to a release that does not exist yet.
+      - name: Update the AUR package
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          # The key AUR publishes on its front page: SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4.
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' \
+            > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes"
+          # The first clone of a new package is empty, and the push creates it.
+          git clone ssh://aur@aur.archlinux.org/rustbot-creator-bin.git aur-repo
+          cp aur/PKGBUILD aur/.SRCINFO aur-repo/
+          cd aur-repo
+          git config user.name "kotoanidev"
+          git config user.email "kotoanidev@users.noreply.github.com"
+          git add PKGBUILD .SRCINFO
+          git commit -m "rustbot-creator-bin ${TAG#v}"
+          git push origin HEAD:master

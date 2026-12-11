@@ -5,7 +5,8 @@
 SPEC := packaging/rpm/rustbot-creator.spec
 
 srpm:
-	dnf -y install git rpm-build
+	# Copr makes the SRPM on Fedora; CI's openSUSE jobs bring git and rpm-build themselves.
+	if command -v dnf >/dev/null; then dnf -y install git rpm-build; fi
 	git config --global --add safe.directory '*'
 	mkdir -p "$(outdir)"
 	version=$$(sed -n 's/^Version: *//p' $(SPEC)); \

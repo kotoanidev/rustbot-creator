@@ -1,7 +1,10 @@
 # The RPM for Copr (D-144). Copr builds it with internet access: cargo fetches the crates
-# from crates.io at the versions in Cargo.lock.
+# from crates.io at the versions in Cargo.lock. The same spec builds for Fedora and for
+# openSUSE Tumbleweed and Leap 16.0 (D-231).
 
 %global app_id io.github.kotoanidev.RustBotCreator
+# openSUSE does not define it.
+%{!?_metainfodir:%global _metainfodir %{_datadir}/metainfo}
 # The release build has no debug info to split out.
 %global debug_package %{nil}
 
@@ -20,18 +23,21 @@ BuildRequires:  cargo
 BuildRequires:  gcc
 BuildRequires:  gcc-c++
 BuildRequires:  pkgconf-pkg-config
-BuildRequires:  fontconfig-devel
-BuildRequires:  wayland-devel
-BuildRequires:  libxkbcommon-devel
-BuildRequires:  libxkbcommon-x11-devel
-BuildRequires:  libxcb-devel
-BuildRequires:  libX11-devel
-BuildRequires:  openssl-devel
-BuildRequires:  libzstd-devel
-BuildRequires:  alsa-lib-devel
+# By what they provide, so Fedora's and openSUSE's package names both match.
+BuildRequires:  pkgconfig(fontconfig)
+BuildRequires:  pkgconfig(wayland-client)
+BuildRequires:  pkgconfig(xkbcommon)
+BuildRequires:  pkgconfig(xkbcommon-x11)
+BuildRequires:  pkgconfig(xcb)
+BuildRequires:  pkgconfig(x11)
+BuildRequires:  pkgconfig(openssl)
+BuildRequires:  pkgconfig(libzstd)
+BuildRequires:  pkgconfig(alsa)
 BuildRequires:  python3
 BuildRequires:  desktop-file-utils
-BuildRequires:  appstream
+# appstreamcli, from appstream on Fedora and AppStream on openSUSE. Copr makes the SRPM on
+# Fedora, so its build requirements must not depend on the distribution.
+BuildRequires:  metainfo(org.freedesktop.appstream.cli.metainfo.xml)
 
 # Opened at run time by the graphics stack, so rpm cannot find them by itself.
 Requires:       libvulkan.so.1()(64bit)
@@ -39,7 +45,12 @@ Requires:       libEGL.so.1()(64bit)
 Requires:       libwayland-client.so.0()(64bit)
 Requires:       libwayland-egl.so.1()(64bit)
 Requires:       libfontconfig.so.1()(64bit)
+%if 0%{?suse_version}
+Recommends:     libvulkan_intel
+Recommends:     libvulkan_radeon
+%else
 Recommends:     mesa-vulkan-drivers
+%endif
 # Bots are built with the system's C compiler (D-039, D-148).
 Recommends:     gcc
 
