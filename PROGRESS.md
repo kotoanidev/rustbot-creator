@@ -26,8 +26,8 @@ check on a test server is pending.
 **Phase 16 — UI ergonomics: ✅ done** (D-214–D-217).
 **Phase 17 — Canvas controls: ✅ done** (D-218–D-220).
 **Phase 18 — Redesign: ✅ done in code 2026-12-10** (D-221–D-230, C-057–C-070).
-**Phase 19 — More Linux packages, and the start on Windows: in progress** (D-231–D-233);
-the next step is below.
+**Phase 19 — More Linux packages, and the start on Windows: ✅ done in code 2026-12-11**
+(D-231–D-233); the owner's one-time setup and Windows tests are pending.
 **Phase 10 — Public Linux release: packaging ready 2026-11-24; publishing waits for the
 owner's live tests and one-time setup (D-150).** The phase order changed after phase 3 to
 follow the incubation timeline (D-123–D-125): 5 → 6 → 7 → a public Linux release →
@@ -132,10 +132,17 @@ copying, level colours and "Clear" came with the console step (D-075, C-014); wr
 is still open.
 
 ## Exact next step
-**Phase 19 (D-231–D-233): run the Release workflow by hand on `main` and make every job
-pass.** It is the first run with openSUSE, Debian 13 and 12, the tarball, the AUR package
-and the Windows installer. Then check that CI's Windows job builds the bot templates.
+**Phase 19 is done in code. Next, for the owner: the one-time setup in
+`docs/RELEASING.md` (now with Copr's openSUSE chroots and the AUR key), the Windows
+checklist in `docs/WINDOWS-TESTS.md`, and the live tests under "Still open from earlier
+phases" at the end of this section. Then the owner picks the next phase from "Later" in
+`ROADMAP.md`.**
 What is done in phase 19:
+- The Release workflow, run by hand on 2026-12-11 (run 48721429664), passed every job on
+  its first try: the .deb on Ubuntu 24.04 and Debian 13; the RPM on Fedora 43 and 44 and
+  openSUSE Tumbleweed and Leap 16.0; the tarball (it needs `GLIBC_2.35`) on Debian 12;
+  the AUR package on Arch; and the Windows installer's first run, which installs, starts
+  the launcher and uninstalls. CI's Windows job builds every bot template with MSVC.
 - The spec builds for openSUSE too. Its build requirements use names both distributions
   provide, so a SRPM made on Fedora (as Copr does) builds on openSUSE. Checked in
   containers: zypper resolves them on Tumbleweed and Leap 16.0.
@@ -148,8 +155,6 @@ What is done in phase 19:
 - `docs/WINDOWS-TESTS.md` is the owner's checklist for a real Windows PC.
 - The owner's one-time setup grew: Copr's openSUSE chroots, and the AUR account with the
   `AUR_SSH_KEY` secret (`docs/RELEASING.md`).
-After phase 19: the owner's live tests under "Still open from earlier phases" at the end of
-this section, and the owner picks the next phase from "Later" in `ROADMAP.md`.
 Step 2 (the `/ban` example of D-014, D-073) is ✅ done in code:
 - 2a, the command options (D-076);
 - 2b, the variable picker: {x} and typed pickers, with "Role with ID…" (D-078, D-080);

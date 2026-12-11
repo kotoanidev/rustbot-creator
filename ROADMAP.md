@@ -218,9 +218,9 @@ layer, before the scope widens.
 - [x] `rustbot-creator-bin` in the AUR, from the tarball, pushed by the release workflow
 - [x] Debian 13 from the .deb and the apt repository
 - [x] A checklist for the owner's live tests on Windows (`docs/WINDOWS-TESTS.md`)
-- [ ] The release workflow's first full run by hand: every package, and the Windows
-      installer's first run
-- [ ] The bot templates build on `windows-latest` in CI (D-154)
+- [x] The release workflow's first full run by hand: every package, and the Windows
+      installer's first run (2026-12-11)
+- [x] The bot templates build on `windows-latest` in CI (D-154)
 - [ ] The owner's one-time setup: Copr's openSUSE chroots, the AUR account and its key
 
 # Later (order still to be decided)
