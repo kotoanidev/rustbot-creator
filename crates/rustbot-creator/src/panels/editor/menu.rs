@@ -1,5 +1,5 @@
-//! The menu of a right click on a node (C-082): what the keyboard does with the selected
-//! nodes, for those who do not know its shortcuts.
+//! The menu of a right click on a node (C-082) or a wire (C-083): what the keyboard does
+//! with what is selected, for those who do not know its shortcuts.
 
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, h_flex};
@@ -12,6 +12,7 @@ use crate::canvas::{self, Hit};
 use crate::i18n::t;
 use crate::ui::SMALL;
 
+use super::wire::Spot;
 use super::{Copied, Editor};
 
 /// The open menu, at `at` in the window.
@@ -22,8 +23,9 @@ pub(super) struct NodeMenu {
 }
 
 impl Editor {
-    /// A right click opens a node's menu, and elsewhere the list of nodes to add. A node
-    /// that is not selected is selected first, so the menu is always about the selection.
+    /// A right click opens a node's or a wire's menu, and elsewhere the list of nodes to
+    /// add. What is not selected is selected first, so the menu is always about the
+    /// selection.
     pub(super) fn right_click(
         &mut self,
         event: &MouseUpEvent,
@@ -31,9 +33,16 @@ impl Editor {
         cx: &mut Context<'_, Self>,
     ) {
         let at = self.graph_point(event.position);
-        let node = match self.hit(at, cx) {
-            Some((Hit::Node(id), _)) => id,
-            Some((Hit::Pin(pin, _), _)) => pin.node,
+        let node = match (self.hit(at, cx), self.spot(at, cx)) {
+            (Some(Hit::Node(id)), _) => id,
+            (_, Some(Spot::Pin(pin, _))) => pin.node,
+            (_, Some(Spot::End(wire, _) | Spot::Wire(wire))) => {
+                self.select_wire(wire.clone(), cx);
+                let remove = item("canvas-remove-wire", "Delete", true, cx, move |this, cx| {
+                    this.remove_wire(&wire, cx);
+                });
+                return self.show_menu(event.position, [Some(remove)], window, cx);
+            }
             _ => return self.open_picker(at, None, window, cx),
         };
         if !self.selected(cx).contains(&node) {
@@ -88,6 +97,17 @@ impl Editor {
             Some(item("canvas-unwire", "", wired, cx, Self::unwire)),
             Some(item("delete", "Delete", true, cx, Self::remove_selected)),
         ];
+        self.show_menu(at, items, window, cx);
+    }
+
+    /// Shows a menu of `items` at `at`; `None` is a line between them.
+    fn show_menu(
+        &mut self,
+        at: Point<Pixels>,
+        items: impl IntoIterator<Item = Option<PopupMenuItem>>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let focus = self.focus.clone();
         let menu = PopupMenu::build(window, cx, |menu, _, _| {
             let menu = menu.action_context(focus);
@@ -102,6 +122,7 @@ impl Editor {
         });
         menu.focus_handle(cx).focus(window, cx);
         self.picker = None;
+        self.hover = None;
         self.menu = Some(NodeMenu {
             menu,
             at,

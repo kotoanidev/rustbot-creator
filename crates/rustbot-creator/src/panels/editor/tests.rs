@@ -881,6 +881,157 @@ fn a_wire_s_end_is_moved_or_dropped(cx: &mut TestAppContext) {
     assert_eq!(wires(cx), pair("n1", "n2"));
 }
 
+/// The wires of the open graph, as `n1 n2`.
+fn wires(state: &Entity<AppState>, cx: &mut VisualTestContext) -> Vec<String> {
+    cx.read(|cx| {
+        let edges = &state.read(cx).open_file().unwrap().graph.edges;
+        edges
+            .iter()
+            .map(|edge| format!("{} {}", edge.from.node.0, edge.to.node.0))
+            .collect()
+    })
+}
+
+/// [`editor_view`] with a second reply, `n3` at [380, 320], that nothing leads to.
+fn two_replies(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Editor>,
+    Entity<AppState>,
+    &mut VisualTestContext,
+    tempfile::TempDir,
+) {
+    let (editor, state, cx, dir) = editor_view(cx);
+    state.update(cx, |state, cx| {
+        state.edit(true, cx, |file, registry| {
+            crate::canvas::add_node(file, registry, "core.reply", [380., 320.]);
+        });
+    });
+    (editor, state, cx, dir)
+}
+
+/// Where the command's and the first reply's outputs are, and the bodies of the replies.
+const N1_THEN: [f32; 2] = [270., 135.];
+const N2_THEN: [f32; 2] = [570., 135.];
+const N2_BODY: [f32; 2] = [480., 160.];
+const N3_BODY: [f32; 2] = [480., 340.];
+
+fn drag(cx: &mut VisualTestContext, from: [f32; 2], to: [f32; 2]) {
+    let at = |[x, y]: [f32; 2]| point(px(x), px(y));
+    cx.update(|window, cx| {
+        window.drag(at(from), at(to), cx);
+        window.render_frame(cx);
+    });
+}
+
+/// A wire pulled out of a wired output goes to the node it is dropped on, anywhere on it;
+/// with Shift the old one stays too. Several nodes may lead to one (C-083).
+#[gpui_kit::test]
+fn a_wire_is_switched_to_another_node(cx: &mut TestAppContext) {
+    let (_, state, cx, _dir) = two_replies(cx);
+    drag(cx, N1_THEN, N3_BODY);
+    assert_eq!(wires(&state, cx), ["n1 n3"]);
+    cx.update(|window, cx| window.press("ctrl-z", cx));
+    assert_eq!(wires(&state, cx), ["n1 n2"]);
+    // Dropped where it is, on its own node or by its pin, nothing changes.
+    for to in [N2_BODY, [150., 135.], [285., 140.]] {
+        drag(cx, N1_THEN, to);
+        assert_eq!(wires(&state, cx), ["n1 n2"]);
+    }
+
+    let shift = |on: bool, cx: &mut VisualTestContext| {
+        let modifiers = gpui_kit::Modifiers {
+            shift: on,
+            ..gpui_kit::Modifiers::default()
+        };
+        cx.update(|window, cx| window.change_modifiers(modifiers, cx));
+    };
+    shift(true, cx);
+    drag(cx, N1_THEN, N3_BODY);
+    shift(false, cx);
+    assert_eq!(wires(&state, cx), ["n1 n2", "n1 n3"]);
+    drag(cx, N2_THEN, N3_BODY);
+    assert_eq!(wires(&state, cx), ["n1 n2", "n1 n3", "n2 n3"]);
+}
+
+/// On empty canvas, a wire pulled out of a wired output asks for a node, which takes the
+/// old one's place; Escape leaves the wire as it was.
+#[gpui_kit::test]
+fn a_wire_is_switched_to_a_new_node(cx: &mut TestAppContext) {
+    let (editor, state, cx, _dir) = editor_view(cx);
+    drag(cx, N1_THEN, [300., 400.]);
+    editor.read_with(cx, |editor, _| assert!(editor.picker.is_some()));
+    cx.update(|window, cx| window.press("escape", cx));
+    editor.read_with(cx, |editor, _| assert!(editor.picker.is_none()));
+    assert_eq!(wires(&state, cx), ["n1 n2"]);
+    drag(cx, N1_THEN, [300., 400.]);
+    let reply = super::node_name("core.reply");
+    cx.update(|window, cx| window.input(&reply, cx));
+    cx.update(|window, cx| window.press("enter", cx));
+    assert_eq!(wires(&state, cx), ["n1 n3"]);
+}
+
+/// A click selects a wire and Delete removes it, a right click offers that, and either end
+/// is taken near its pin (C-083).
+#[gpui_kit::test]
+fn a_wire_is_taken_by_itself(cx: &mut TestAppContext) {
+    let (editor, state, cx, _dir) = two_replies(cx);
+    let middle = point(px(325.), px(137.));
+    cx.update(|window, cx| {
+        window.pointer_move(middle, None, cx);
+        window.pointer_down(middle, MouseButton::Left, cx);
+        window.pointer_up(middle, MouseButton::Left, cx);
+    });
+    editor.read_with(cx, |editor, _| {
+        assert!(editor.wire.is_some() && editor.hover.is_some());
+    });
+    cx.update(|window, cx| window.press("delete", cx));
+    assert_eq!(wires(&state, cx), [""; 0]);
+    cx.update(|window, cx| window.press("ctrl-z", cx));
+    assert_eq!(wires(&state, cx), ["n1 n2"]);
+
+    cx.update(|window, cx| {
+        window.pointer_down(middle, MouseButton::Right, cx);
+        window.pointer_up(middle, MouseButton::Right, cx);
+    });
+    cx.run_until_parked();
+    cx.update(gpui_kit::test::TestWindowExt::render_frame);
+    editor.read_with(cx, |editor, _| assert!(editor.menu.is_some()));
+    cx.update(|window, cx| window.press("down", cx));
+    cx.update(|window, cx| window.press("enter", cx));
+    assert_eq!(wires(&state, cx), [""; 0]);
+    cx.update(|window, cx| window.press("ctrl-z", cx));
+
+    // The end at n2, then the one at n1, which goes to the output of the node it is on.
+    drag(cx, [355., 135.], N3_BODY);
+    assert_eq!(wires(&state, cx), ["n1 n3"]);
+    let (a, b) = cx.read(|cx| {
+        let app = state.read(cx);
+        let file = app.open_file().unwrap();
+        let edge = &file.graph.edges[0];
+        let at = |pin| crate::canvas::pin_position(file, &app.registry, pin).unwrap();
+        (at(&edge.from), at(&edge.to))
+    });
+    assert!(b[1] > a[1]);
+    drag(cx, [a[0] + 18., a[1] + 2.], N2_BODY);
+    assert_eq!(wires(&state, cx), ["n2 n3"]);
+}
+
+/// Drawn small, a pin is taken from as far on screen.
+#[gpui_kit::test]
+fn a_pin_is_easy_to_take_when_small(cx: &mut TestAppContext) {
+    let (editor, state, cx, _dir) = two_replies(cx);
+    editor.update(cx, |editor, cx| {
+        editor.zoom = 0.4;
+        editor.pan = gpui_kit::Point::default();
+        cx.notify();
+    });
+    let small = |[x, y]: [f32; 2]| [x * 0.4, y * 0.4];
+    let [x, y] = small(N1_THEN);
+    drag(cx, [x + 9., y + 3.], small(N3_BODY));
+    assert_eq!(wires(&state, cx), ["n1 n3"]);
+}
+
 /// The node list of a wire closes when another graph opens, and a selection does not pass
 /// to the graph that takes a deleted one's place.
 #[gpui_kit::test]

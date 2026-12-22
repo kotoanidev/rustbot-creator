@@ -133,6 +133,9 @@ pub(crate) enum Hit {
 pub(crate) fn hit(file: &GraphFile, registry: &Registry, point: [f32; 2]) -> Hit {
     for (id, node) in file.graph.nodes.iter().rev() {
         let at = position(file, id);
+        if !beside(at, point, PIN_REACH) {
+            continue;
+        }
         let (all, lines) = shape(node, registry);
         for direction in [Direction::In, Direction::Out] {
             for (pin, offset) in pins(&all, direction, lines) {
@@ -153,6 +156,126 @@ pub(crate) fn hit(file: &GraphFile, registry: &Registry, point: [f32; 2]) -> Hit
         }
     }
     Hit::Empty
+}
+
+/// Whether a node at `at` may be within `reach` of `point`, by what is known before its
+/// height: the pointer asks at every move, and a graph may have hundreds of nodes.
+fn beside(at: [f32; 2], point: [f32; 2], reach: f32) -> bool {
+    (at[0] - reach..=at[0] + WIDTH + reach).contains(&point[0]) && point[1] >= at[1] - reach
+}
+
+/// The pin nearest to `point`, within `reach`, of those that `wanted` takes.
+pub(crate) fn near_pin(
+    file: &GraphFile,
+    registry: &Registry,
+    point: [f32; 2],
+    reach: f32,
+    wanted: impl Fn(&NodeId, &Pin) -> bool,
+) -> Option<(PinRef, Pin)> {
+    let mut best: Option<(f32, PinRef, Pin)> = None;
+    for (id, node) in &file.graph.nodes {
+        let at = position(file, id);
+        if !beside(at, point, reach) {
+            continue;
+        }
+        let (all, lines) = shape(node, registry);
+        for direction in [Direction::In, Direction::Out] {
+            for (pin, [x, y]) in pins(&all, direction, lines) {
+                let far = (point[0] - at[0] - x).hypot(point[1] - at[1] - y);
+                let nearer = best.as_ref().is_none_or(|(best, ..)| far < *best);
+                if far <= reach && nearer && wanted(id, pin) {
+                    let place = PinRef {
+                        node: id.clone(),
+                        pin: pin.name.clone(),
+                    };
+                    best = Some((far, place, pin.clone()));
+                }
+            }
+        }
+    }
+    best.map(|(_, place, pin)| (place, pin))
+}
+
+/// How far to the side of its ends the wire from `a` to `b` has its control points.
+pub(crate) fn bend(a: [f32; 2], b: [f32; 2]) -> f32 {
+    ((b[0] - a[0]).abs() * 0.5).max(40.)
+}
+
+/// How far `point` is from the wire from `a` to `b`.
+fn from_wire(point: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
+    const PARTS: u16 = 32;
+    let bend = bend(a, b);
+    let along = |part: u16| {
+        let t = f32::from(part) / f32::from(PARTS);
+        let s = 1. - t;
+        let (near, far) = (3. * s * s * t, 3. * s * t * t);
+        let (start, end) = (s * s * s + near, far + t * t * t);
+        [
+            start * a[0] + near * bend + end * b[0] - far * bend,
+            start * a[1] + end * b[1],
+        ]
+    };
+    let mut last = a;
+    let mut nearest = f32::INFINITY;
+    for part in 1..=PARTS {
+        let next = along(part);
+        let (dx, dy) = (next[0] - last[0], next[1] - last[1]);
+        let length = (dx * dx + dy * dy).max(f32::EPSILON);
+        let t = ((point[0] - last[0]) * dx + (point[1] - last[1]) * dy) / length;
+        let t = t.clamp(0., 1.);
+        let far = (point[0] - last[0] - t * dx).hypot(point[1] - last[1] - t * dy);
+        nearest = nearest.min(far);
+        last = next;
+    }
+    nearest
+}
+
+/// The wire nearest to `point`, within `reach`, and the end it is taken by there: `In` for
+/// the one at an input. An end is what is within `grip` of its pin, but not over a third of
+/// the wire, so a short one has a middle too.
+pub(crate) fn near_wire(
+    file: &GraphFile,
+    registry: &Registry,
+    point: [f32; 2],
+    reach: f32,
+    grip: f32,
+) -> Option<(Edge, Option<Direction>)> {
+    let mut best: Option<(f32, &Edge, [f32; 2], [f32; 2])> = None;
+    // The last is drawn on top, so of two that are as near it wins.
+    for edge in file.graph.edges.iter().rev() {
+        // By the nodes first, which is quicker than by the pins.
+        let (from, to) = (
+            position(file, &edge.from.node),
+            position(file, &edge.to.node),
+        );
+        let (left, right) = (from[0] + WIDTH, to[0]);
+        let around = bend([left, 0.], [right, 0.]) + reach;
+        if point[0] < left.min(right) - around
+            || point[0] > left.max(right) + around
+            || point[1] < from[1].min(to[1]) - reach
+        {
+            continue;
+        }
+        let (Some(a), Some(b)) = (
+            pin_position(file, registry, &edge.from),
+            pin_position(file, registry, &edge.to),
+        ) else {
+            continue;
+        };
+        let far = from_wire(point, a, b);
+        if far <= reach && best.as_ref().is_none_or(|(best, ..)| far < *best) {
+            best = Some((far, edge, a, b));
+        }
+    }
+    let (_, edge, a, b) = best?;
+    let to = |pin: [f32; 2]| (point[0] - pin[0]).hypot(point[1] - pin[1]);
+    let grip = grip.min((b[0] - a[0]).hypot(b[1] - a[1]) / 3.);
+    let end = if to(b) <= grip {
+        Some(Direction::In)
+    } else {
+        (to(a) <= grip).then_some(Direction::Out)
+    };
+    Some((edge.clone(), end))
 }
 
 /// Whether the box from `min` to `max` touches `view`, `[left, top, right, bottom]`.
@@ -322,18 +445,19 @@ pub(crate) fn remove_node(file: &mut GraphFile, id: &NodeId) {
         .retain(|edge| &edge.from.node != id && &edge.to.node != id);
 }
 
-/// The wire into the input `to`, with the output pin it comes from.
-pub(crate) fn wire_into(file: &GraphFile, registry: &Registry, to: &PinRef) -> Option<(Edge, Pin)> {
-    let edge = file.graph.edges.iter().find(|edge| edge.to == *to)?;
-    let pins = registry.pins(file.graph.nodes.get(&edge.from.node)?);
-    let pin = pins.into_iter().find(|pin| pin.name == edge.from.pin)?;
-    Some((edge.clone(), pin))
+/// The wires to or from `pin`, the newest last.
+pub(crate) fn wires_at<'a>(
+    file: &'a GraphFile,
+    pin: &'a PinRef,
+) -> impl DoubleEndedIterator<Item = &'a Edge> {
+    let edges = file.graph.edges.iter();
+    edges.filter(move |edge| edge.from == *pin || edge.to == *pin)
 }
 
-/// Whether `point` is still at the pin `pin`: a wire's end let go there goes back.
-pub(crate) fn at_pin(file: &GraphFile, registry: &Registry, pin: &PinRef, point: [f32; 2]) -> bool {
-    pin_position(file, registry, pin)
-        .is_some_and(|[x, y]| (point[0] - x).hypot(point[1] - y) <= 2. * PIN_REACH)
+/// The pin that `at` names.
+pub(crate) fn pin(file: &GraphFile, registry: &Registry, at: &PinRef) -> Option<Pin> {
+    let pins = registry.pins(file.graph.nodes.get(&at.node)?);
+    pins.into_iter().find(|pin| pin.name == at.pin)
 }
 
 /// Takes out the wire `edge`.
@@ -355,8 +479,22 @@ pub(crate) fn unwire(file: &mut GraphFile, ids: &BTreeSet<NodeId>) {
     file.graph.edges.retain(|edge| !touches(edge, ids));
 }
 
-/// Wires two pins, whichever way round they were dragged. An input keeps one wire, so
-/// the new one replaces the old. A node that is gone by now gets none.
+/// The wire between two pins, whichever way round they were dragged.
+pub(crate) fn wire((a, a_pin): (&PinRef, &Pin), b: &PinRef) -> Edge {
+    let (from, to) = if a_pin.direction == Direction::Out {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    Edge {
+        from: from.clone(),
+        to: to.clone(),
+    }
+}
+
+/// Wires two pins, whichever way round they were dragged. Several nodes may lead to one,
+/// but an input takes one value, so there the new wire replaces the old one (C-083). A node
+/// that is gone by now gets none.
 pub(crate) fn connect(file: &mut GraphFile, (a, a_pin): (&PinRef, &Pin), b: &PinRef) {
     if ![a, b]
         .iter()
@@ -364,13 +502,12 @@ pub(crate) fn connect(file: &mut GraphFile, (a, a_pin): (&PinRef, &Pin), b: &Pin
     {
         return;
     }
-    let (from, to) = if a_pin.direction == Direction::Out {
-        (a.clone(), b.clone())
-    } else {
-        (b.clone(), a.clone())
-    };
-    file.graph.edges.retain(|edge| edge.to != to);
-    file.graph.edges.push(Edge { from, to });
+    let wire = wire((a, a_pin), b);
+    let value = matches!(a_pin.kind, PinKind::Data(_));
+    file.graph
+        .edges
+        .retain(|edge| *edge != wire && !(value && edge.to == wire.to));
+    file.graph.edges.push(wire);
 }
 
 #[cfg(test)]
@@ -426,24 +563,68 @@ mod tests {
         assert_eq!(file.layout.nodes[&id], [400., 300.]);
         assert_eq!(file.graph.nodes[&id].props["content"], "");
 
-        // Dragged from the input end; an input keeps one wire.
+        // Dragged from the input end. Two nodes may lead to one, each once (C-083).
         let reply = registry.get("core.reply").unwrap();
         let run = fitting_pin(reply, &registry.get("core.slash_command").unwrap().pins[0]).unwrap();
         assert_eq!(run.name, "run");
-        connect(&mut file, (&pin("n3", "run"), run), &pin("n2", "then"));
-        connect(&mut file, (&pin("n3", "run"), run), &pin("n1", "then"));
-        let into_n3: Vec<_> = file
-            .graph
-            .edges
-            .iter()
-            .filter(|e| e.to.node == id)
-            .collect();
-        assert_eq!(into_n3.len(), 1);
-        assert_eq!(into_n3[0].from, pin("n1", "then"));
+        for from in ["n2", "n1", "n2"] {
+            connect(&mut file, (&pin("n3", "run"), run), &pin(from, "then"));
+        }
+        let into_n3 = |file: &GraphFile, name: &str| -> Vec<PinRef> {
+            wires_at(file, &pin("n3", name))
+                .map(|edge| edge.from.clone())
+                .collect()
+        };
+        assert_eq!(
+            into_n3(&file, "run"),
+            [pin("n1", "then"), pin("n2", "then")]
+        );
+        // An input for a value takes one.
+        let value = Pin {
+            name: "value".to_owned(),
+            direction: Direction::In,
+            kind: PinKind::Data(rustbot_core::registry::DataType::Text),
+        };
+        for from in ["n1", "n2"] {
+            connect(&mut file, (&pin("n3", "value"), &value), &pin(from, "text"));
+        }
+        assert_eq!(into_n3(&file, "value"), [pin("n2", "text")]);
 
         remove_node(&mut file, &NodeId("n1".to_owned()));
-        assert_eq!(file.graph.edges, Vec::new());
+        assert!(!is_wired(&file, &BTreeSet::from([NodeId("n1".to_owned())])));
         assert!(!file.layout.nodes.contains_key(&NodeId("n1".to_owned())));
+    }
+
+    /// A wire is found along its curve, and near a pin by that end (C-083).
+    #[test]
+    fn a_wire_and_its_ends_are_found() {
+        let mut file = ping();
+        let registry = Registry::with_core();
+        file.layout
+            .nodes
+            .insert(NodeId("n2".to_owned()), [680., 420.]);
+        let a = pin_position(&file, &registry, &pin("n1", "then")).unwrap();
+        let b = pin_position(&file, &registry, &pin("n2", "run")).unwrap();
+        let end = |x: f32, y: f32| {
+            let (edge, end) = near_wire(&file, &registry, [x, y], 6., 40.)?;
+            assert_eq!(edge, file.graph.edges[0]);
+            Some(end)
+        };
+        assert_eq!(
+            end(f32::midpoint(a[0], b[0]), f32::midpoint(a[1], b[1])),
+            Some(None)
+        );
+        assert_eq!(end(a[0] + 20., a[1] + 2.), Some(Some(Direction::Out)));
+        assert_eq!(end(b[0] - 20., b[1] - 2.), Some(Some(Direction::In)));
+        // The curve leaves its pin sideways, not straight to the other one.
+        assert_eq!(end(a[0] + 100., a[1] + 75.), None);
+        assert_eq!(end(a[0] + 100., a[1] + 30.), Some(None));
+
+        let near = |x: f32, y: f32| near_pin(&file, &registry, [x, y], 20., |_, _| true);
+        assert_eq!(near(b[0] - 15., b[1]).unwrap().0, pin("n2", "run"));
+        assert!(near(b[0] - 25., b[1]).is_none());
+        let outputs = |_: &NodeId, pin: &Pin| pin.direction == Direction::Out;
+        assert!(near_pin(&file, &registry, [b[0] - 15., b[1]], 20., outputs).is_none());
     }
 
     /// Copying leaves the trigger out and keeps only the wires inside the copy; pasting

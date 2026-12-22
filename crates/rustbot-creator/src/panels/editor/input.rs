@@ -8,12 +8,12 @@ use gpui_kit::{
     Context, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, ScrollDelta, ScrollEvent, ScrollSource, Window, point, px,
 };
-use rustbot_core::registry::Pin;
-use rustbot_core::{Edge, NodeId, PinRef};
+use rustbot_core::{NodeId, PinRef};
 
 use crate::canvas::{self, Hit};
 
 use super::view::{BUTTON_ZOOM, GRID, WHEEL_ZOOM, snap};
+use super::wire::Pull;
 use super::{Copied, Editor, opened};
 
 pub(super) enum Drag {
@@ -36,30 +36,25 @@ pub(super) enum Drag {
     Pan {
         last: Point<Pixels>,
     },
-    /// A wire being pulled out of `from`; `to` is the pointer in graph coordinates. `held`
-    /// is the wire whose end was taken off an input: it stays until it is dropped.
+    /// A wire being pulled from `start`; `to` is the pointer in graph coordinates, and
+    /// `target` the pin it would join there (C-083).
     Wire {
-        from: PinRef,
-        pin: Pin,
+        pull: Pull,
+        start: [f32; 2],
         to: [f32; 2],
-        held: Option<Edge>,
+        moved: bool,
+        target: Option<PinRef>,
     },
 }
 
-/// How far the pointer goes, in pixels, before a pressed node moves: a hand is never
-/// quite still in a click.
+/// How far the pointer goes, in pixels, before a pressed node or wire moves: a hand is
+/// never quite still in a click.
 const DRAG_START: f32 = 4.;
 
 impl Editor {
-    pub(super) fn hit(&self, at: [f32; 2], cx: &Context<'_, Self>) -> Option<(Hit, [f32; 2])> {
+    pub(super) fn hit(&self, at: [f32; 2], cx: &Context<'_, Self>) -> Option<Hit> {
         let state = self.state.read(cx);
-        let file = state.open_file()?;
-        let hit = canvas::hit(file, &state.registry, at);
-        let corner = match &hit {
-            Hit::Node(id) => canvas::position(file, id),
-            _ => [0., 0.],
-        };
-        Some((hit, corner))
+        Some(canvas::hit(state.open_file()?, &state.registry, at))
     }
 
     /// Selects `nodes`; `primary` is the one Properties shows (D-220).
@@ -70,6 +65,7 @@ impl Editor {
         cx: &mut Context<'_, Self>,
     ) {
         self.selection = nodes;
+        self.wire = None;
         let seen = &mut self.seen;
         self.state.update(cx, |state, cx| {
             state.selected_node = primary;
@@ -122,29 +118,6 @@ impl Editor {
             grabbed: id,
             moved: false,
             shift,
-        };
-    }
-
-    /// A press on a pin pulls a new wire out of it, or takes the end of the wire an input
-    /// has, to join it elsewhere or to drop it.
-    fn press_pin(&mut self, from: PinRef, pin: Pin, at: [f32; 2], cx: &mut Context<'_, Self>) {
-        let state = self.state.read(cx);
-        let wire = state
-            .open_file()
-            .and_then(|file| canvas::wire_into(file, &state.registry, &from));
-        self.drag = match wire {
-            Some((edge, pin)) => Drag::Wire {
-                from: edge.from.clone(),
-                pin,
-                to: at,
-                held: Some(edge),
-            },
-            None => Drag::Wire {
-                from,
-                pin,
-                to: at,
-                held: None,
-            },
         };
     }
 
@@ -256,9 +229,14 @@ impl Editor {
             return cx.notify();
         }
         let at = self.graph_point(event.position);
+        self.shift = event.modifiers.shift;
+        let spot = self.spot(at, cx);
         match self.hit(at, cx) {
-            Some((Hit::Pin(from, pin), _)) => self.press_pin(from, pin, at, cx),
-            Some((Hit::Node(id), _)) => self.press_node(id, at, event.modifiers.shift, cx),
+            Some(Hit::Node(id)) => self.press_node(id, at, self.shift, cx),
+            // With Shift, a box may start on a wire.
+            _ if let Some(spot) = spot.filter(|spot| !self.shift || spot.pin().is_some()) => {
+                self.press_wire(spot, at, event.position, cx);
+            }
             // Shift+drag on empty canvas draws a box that adds to the selection (D-219).
             _ if event.modifiers.shift => {
                 self.drag = Drag::Box {
@@ -289,6 +267,10 @@ impl Editor {
         }
         self.pointer = Some(event.position);
         self.alt = event.modifiers.alt;
+        self.shift = event.modifiers.shift;
+        if matches!(self.drag, Drag::None) {
+            return self.hover_at(event.position, cx);
+        }
         self.drag_to(event.position, cx);
         self.scroll_at_edge(cx);
     }
@@ -339,7 +321,21 @@ impl Editor {
                 self.pan += position - *last;
                 *last = position;
             }
-            Drag::Wire { to, .. } => *to = at,
+            Drag::Wire {
+                pull,
+                start,
+                to,
+                moved,
+                ..
+            } => {
+                *to = at;
+                *moved |= (at[0] - start[0]).hypot(at[1] - start[1]) * self.zoom >= DRAG_START;
+                let pull = moved.then(|| pull.clone());
+                let found = pull.and_then(|pull| self.target(&pull, at, cx));
+                if let Drag::Wire { target, .. } = &mut self.drag {
+                    *target = found;
+                }
+            }
         }
         cx.notify();
     }
@@ -407,6 +403,7 @@ impl Editor {
         cx: &mut Context<'_, Self>,
     ) {
         let on_empty = matches!(self.drag, Drag::Pan { .. }) && !self.space;
+        self.shift = event.modifiers.shift;
         self.finish_drag(event.position, window, cx);
         // A double click on empty canvas adds a node there (D-215). On release, as the
         // press moves the focus to the canvas.
@@ -416,48 +413,20 @@ impl Editor {
         }
     }
 
-    /// Ends a drag. A wire dropped on a fitting pin joins it. Dropped on empty canvas, a new
-    /// one opens the node list for nodes that fit, and one taken off an input is removed.
+    /// Ends a drag.
     fn finish_drag(
         &mut self,
         position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if matches!(self.drag, Drag::Wire { .. }) {
+            self.drag_to(position, cx);
+        }
         match std::mem::replace(&mut self.drag, Drag::None) {
             Drag::Wire {
-                from, pin, held, ..
-            } => {
-                let at = self.graph_point(position);
-                let state = self.state.read(cx);
-                let back = held.as_ref().is_some_and(|edge| {
-                    state
-                        .open_file()
-                        .is_some_and(|file| canvas::at_pin(file, &state.registry, &edge.to, at))
-                });
-                match self.hit(at, cx) {
-                    _ if back => {}
-                    Some((Hit::Pin(to, other), _))
-                        if canvas::fits(&pin, &other) && to.node != from.node =>
-                    {
-                        self.state.update(cx, |state, cx| {
-                            state.edit(true, cx, |file, _| {
-                                if let Some(edge) = &held {
-                                    canvas::disconnect(file, edge);
-                                }
-                                canvas::connect(file, (&from, &pin), &to);
-                            });
-                        });
-                    }
-                    Some((Hit::Empty, _)) => match held {
-                        Some(edge) => self.state.update(cx, |state, cx| {
-                            state.edit(true, cx, |file, _| canvas::disconnect(file, &edge));
-                        }),
-                        None => self.open_picker(at, Some((from, pin)), window, cx),
-                    },
-                    _ => {}
-                }
-            }
+                pull, moved: true, ..
+            } => self.drop_wire(pull, self.graph_point(position), window, cx),
             Drag::Box { .. } => {
                 let nodes = std::mem::take(&mut self.selection);
                 let primary = single(&nodes);
@@ -486,6 +455,7 @@ impl Editor {
         if key == "escape" {
             self.picker = None;
             self.drag = Drag::None;
+            self.wire = None;
             return cx.notify();
         }
         // Typing in the node list is not a shortcut for the canvas.
@@ -498,7 +468,10 @@ impl Editor {
                 self.space = true;
                 cx.notify();
             }
-            "delete" | "backspace" => self.remove_selected(cx),
+            "delete" | "backspace" => match self.wire.take() {
+                Some(wire) => self.remove_wire(&wire, cx),
+                None => self.remove_selected(cx),
+            },
             "a" if modifiers.control => {
                 let nodes: BTreeSet<NodeId> = state
                     .read(cx)

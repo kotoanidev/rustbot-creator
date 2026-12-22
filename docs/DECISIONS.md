@@ -2829,6 +2829,27 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-083 — Switching a wire to another node
+- **Date:** 2026-12-22
+- **Why:** the owner found switching a connected node to another inconvenient and
+  unintuitive. A wire pulled out of a wired output added a second one, and it joined only
+  within 9 px of a pin.
+- **Choice:**
+  - **A wire pulled out of an output that has one switches it.** The old wire goes when the
+    new one is dropped on a node, or when a node is picked from the list. Shift keeps the
+    old one too, and an output with several wires gets one more.
+  - **A wire is dropped anywhere on a node,** and joins its nearest pin that fits. The node
+    and the pin light up before.
+  - **Several nodes may lead to one,** as the model and the "Roles" template always had it.
+    The editor took the old wire off without a word. Only an input for a value keeps one
+    wire. This replaces the rule of C-009.
+  - **A wire is taken by either end,** within 40 px of its pin. An end dropped on empty
+    canvas still removes the wire (C-076).
+  - **A click selects a wire,** and Delete removes it, as does its menu under the right
+    button.
+  - **Pins and wires are taken from as far on screen at every zoom.**
+  - **A line in the canvas's corner** says what dropping the wire will do.
+
 ### C-082 — A menu on nodes (D-234)
 - **Date:** 2026-12-22
 - **Choice:** a right click on a node opens a menu: Copy, Cut, Paste, Duplicate, Remove its

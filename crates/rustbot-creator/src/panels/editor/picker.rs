@@ -15,6 +15,7 @@ use rustbot_core::registry::{Category, Direction, NodeType, Pin};
 use rustbot_core::{GraphKind, PinRef};
 
 use super::view::snap;
+use super::wire::Pull;
 use super::{Editor, category_color, node_name};
 use crate::canvas;
 use crate::i18n::{t, t_with};
@@ -28,7 +29,7 @@ const AROUND: f32 = 100.;
 /// to it.
 pub(super) struct Picker {
     at: [f32; 2],
-    wire: Option<(PinRef, Pin)>,
+    wire: Option<Pull>,
     list: Entity<CommandState>,
     entries: Vec<Entry>,
     /// The entries the search finds, in groups, as the list shows them.
@@ -110,13 +111,13 @@ impl Editor {
     pub(super) fn open_picker(
         &mut self,
         at: [f32; 2],
-        wire: Option<(PinRef, Pin)>,
+        wire: Option<Pull>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let list = cx.new(|cx| CommandState::new(window, cx));
         list.update(cx, |list, cx| list.focus(window, cx));
-        let entries = self.offered(wire.as_ref().map(|(_, pin)| pin), cx);
+        let entries = self.offered(wire.as_ref().map(|pull| &pull.pin), cx);
         self.menu = None;
         self.picker = Some(Picker {
             at,
@@ -200,7 +201,7 @@ impl Editor {
                 // The new node's title, where its run and a lone output are, sits under the
                 // pointer, on the wire's side.
                 let left = match &picker.wire {
-                    Some((_, pin)) if pin.direction == Direction::In => canvas::WIDTH,
+                    Some(pull) if pull.pin.direction == Direction::In => canvas::WIDTH,
                     _ => 0.,
                 };
                 let at = [
@@ -208,16 +209,20 @@ impl Editor {
                     snap(picker.at[1] - canvas::HEADER / 2.),
                 ];
                 let id = canvas::add_node(file, registry, kind, at);
-                if let Some((from, pin)) = &picker.wire {
+                if let Some(pull) = &picker.wire {
                     let target = registry
                         .get(kind)
-                        .and_then(|node| canvas::fitting_pin(node, pin));
+                        .and_then(|node| canvas::fitting_pin(node, &pull.pin));
                     if let Some(target) = target {
                         let to = PinRef {
                             node: id.clone(),
                             pin: target.name.clone(),
                         };
-                        canvas::connect(file, (from, pin), &to);
+                        // The list was opened without Shift, or with nothing to replace.
+                        if let Some(held) = pull.replaced(false) {
+                            canvas::disconnect(file, held);
+                        }
+                        canvas::connect(file, (&pull.from, &pull.pin), &to);
                     }
                 }
                 added = Some(id);

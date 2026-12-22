@@ -25,6 +25,7 @@ use crate::summary::Line;
 
 use super::input::Drag;
 use super::view::{BUTTON_ZOOM, GRID};
+use super::wire::Spot;
 use super::{Editor, category_color, node_title};
 
 /// What [`marks`] found, and what it depends on: the graph, and the registry, which comes
@@ -45,9 +46,20 @@ struct FarNode {
     selected: bool,
     /// The width of each line's bar.
     bars: Vec<f32>,
-    /// Where each pin is in the node, its colour, and whether it is wired.
-    pins: Vec<([f32; 2], Hsla, bool)>,
+    pins: Vec<FarPin>,
 }
+
+/// A pin of a [`FarNode`]: where it is in the node.
+struct FarPin {
+    at: [f32; 2],
+    color: Hsla,
+    wired: bool,
+    lit: bool,
+}
+
+/// How wide a pin is, and one that stands out (C-083).
+const PIN: f32 = 10.;
+const LIT_PIN: f32 = 16.;
 
 struct FarColors {
     fill: Hsla,
@@ -85,8 +97,7 @@ impl Editor {
         let lines = kind.map_or_else(Vec::new, |kind| crate::summary::summary(node, kind));
         let [x, y] = canvas::position(file, id);
         let [w, h] = canvas::size(&all, lines.len());
-        let selected =
-            self.selection.contains(id) || self.state.read(cx).selected_node.as_ref() == Some(id);
+        let selected = self.has_ring(id, cx);
         let category = kind.map(|kind| kind.category);
         let accent = category_color(category, cx);
         let title = node_title(node, kind);
@@ -154,6 +165,19 @@ impl Editor {
             .children(pins)
     }
 
+    /// Whether node `id` is selected, or is the one a pulled wire would join (C-083).
+    fn has_ring(&self, id: &NodeId, cx: &Context<'_, Self>) -> bool {
+        let target = self.pulled().and_then(|(_, _, target)| target);
+        self.selection.contains(id)
+            || self.state.read(cx).selected_node.as_ref() == Some(id)
+            || target.is_some_and(|pin| pin.node == *id)
+    }
+
+    fn is_lit(&self, id: &NodeId, pin: &Pin) -> bool {
+        self.lit()
+            .is_some_and(|lit| lit.node == *id && lit.pin == pin.name)
+    }
+
     /// A node's pins, filled when wired, and the names of those in rows (D-224).
     fn render_pins(
         &self,
@@ -169,13 +193,18 @@ impl Editor {
         let mut pins: Vec<AnyElement> = Vec::new();
         for direction in [Direction::In, Direction::Out] {
             for (pin, [pin_x, pin_y]) in canvas::pins(all, direction, lines) {
-                let color = pin_color(pin.kind, cx);
-                let on = wired.contains(&(id, pin.name.as_str()));
+                let lit = self.is_lit(id, pin);
+                let (color, size) = if lit {
+                    (theme.ring, LIT_PIN)
+                } else {
+                    (pin_color(pin.kind, cx), PIN)
+                };
+                let on = lit || wired.contains(&(id, pin.name.as_str()));
                 let dot = div()
                     .absolute()
-                    .left(self.scaled(pin_x - 5.))
-                    .top(self.scaled(pin_y - 5.))
-                    .size(self.scaled(10.))
+                    .left(self.scaled(pin_x - size / 2.))
+                    .top(self.scaled(pin_y - size / 2.))
+                    .size(self.scaled(size))
                     .rounded_full()
                     .border_2()
                     .border_color(color)
@@ -274,11 +303,13 @@ impl Editor {
         cx: &Context<'_, Self>,
     ) -> impl IntoElement + use<> {
         // A wire whose end is held is drawn to the pointer.
-        let held = match &self.drag {
-            Drag::Wire { held, .. } => held.as_ref(),
+        let pulled = self.pulled();
+        let held = pulled.and_then(|(pull, ..)| pull.replaced(self.shift));
+        let hovered = match self.drag {
+            Drag::None => self.hover.as_ref().and_then(Spot::wire),
             _ => None,
         };
-        let mut wires: Vec<([f32; 2], [f32; 2], Hsla)> = file
+        let mut wires: Vec<([f32; 2], [f32; 2], Hsla, f32)> = file
             .graph
             .edges
             .iter()
@@ -296,30 +327,35 @@ impl Editor {
                     self.selection.contains(node)
                         || self.state.read(cx).selected_node.as_ref() == Some(node)
                 });
-                let color = if hot {
+                let chosen = self.wire.as_ref() == Some(edge);
+                let color = if hot || chosen || hovered == Some(edge) {
                     cx.theme().ring
                 } else {
                     pin_color(kind, cx).opacity(0.6)
                 };
-                Some((from, to, color))
+                Some((from, to, color, if chosen { 4. } else { 2. }))
             })
             .collect();
-        if let Drag::Wire { from, pin, to, .. } = &self.drag
-            && let Some(start) = canvas::pin_position(file, registry, from)
+        if let Some((pull, to, target)) = pulled
+            && let Some(start) = canvas::pin_position(file, registry, &pull.from)
         {
-            let (a, b) = if pin.direction == Direction::Out {
-                (start, *to)
+            // It snaps to the pin it would join.
+            let to = target
+                .and_then(|pin| canvas::pin_position(file, registry, pin))
+                .unwrap_or(to);
+            let (a, b) = if pull.pin.direction == Direction::Out {
+                (start, to)
             } else {
-                (*to, start)
+                (to, start)
             };
-            wires.push((a, b, cx.theme().ring));
+            wires.push((a, b, cx.theme().ring, 2.));
         }
         let visible = self.visible();
-        wires.retain(|(a, b, _)| {
+        wires.retain(|(a, b, ..)| {
             let Some(visible) = visible else {
                 return false;
             };
-            let bend = ((b[0] - a[0]).abs() * 0.5).max(40.);
+            let bend = canvas::bend(*a, *b);
             let min = [a[0].min(b[0]) - bend, a[1].min(b[1])];
             let max = [a[0].max(b[0]) + bend, a[1].max(b[1])];
             canvas::in_view(visible, min, max)
@@ -331,25 +367,26 @@ impl Editor {
             move |bounds, _, _| view.set(bounds),
             move |bounds, (), window, _| {
                 paint_grid(window, bounds, pan, zoom, dot);
-                // One path per colour: the GPU rasterizes each path on its own, so dozens of
+                // One path per look: the GPU rasterizes each path on its own, so dozens of
                 // single-wire paths cost more than the rest of the frame.
-                let mut paths: Vec<(Hsla, PathBuilder)> = Vec::new();
-                for (a, b, color) in wires {
+                let mut paths: Vec<((Hsla, Pixels), PathBuilder)> = Vec::new();
+                for (a, b, color, width) in wires {
+                    let bend = px(canvas::bend(a, b) * zoom);
                     let a = bounds.origin + pan + point(px(a[0] * zoom), px(a[1] * zoom));
                     let b = bounds.origin + pan + point(px(b[0] * zoom), px(b[1] * zoom));
-                    let bend = ((b.x - a.x).abs() * 0.5).max(px(40. * zoom));
+                    let look = (color, px((width * zoom).max(width / 2.)));
                     let ix = paths
                         .iter()
-                        .position(|(c, _)| *c == color)
+                        .position(|(other, _)| *other == look)
                         .unwrap_or_else(|| {
-                            paths.push((color, PathBuilder::stroke(px((2. * zoom).max(1.)))));
+                            paths.push((look, PathBuilder::stroke(look.1)));
                             paths.len() - 1
                         });
                     let path = &mut paths[ix].1;
                     path.move_to(a);
                     path.cubic_bezier_to(b, point(a.x + bend, a.y), point(b.x - bend, b.y));
                 }
-                for (color, path) in paths {
+                for ((color, _), path) in paths {
                     if let Ok(path) = path.build() {
                         window.paint_path(path, color);
                     }
@@ -482,7 +519,6 @@ impl Editor {
         cx: &Context<'_, Self>,
     ) -> Vec<AnyElement> {
         let theme = cx.theme();
-        let selected = self.state.read(cx).selected_node.as_ref();
         let mut titles: Vec<AnyElement> = Vec::new();
         let mut nodes: Vec<FarNode> = Vec::new();
         for (id, node) in shown {
@@ -495,8 +531,12 @@ impl Editor {
             let mut pins = Vec::new();
             for direction in [Direction::In, Direction::Out] {
                 for (pin, place) in canvas::pins(&all, direction, lines.len()) {
-                    let on = wired.contains(&(id, pin.name.as_str()));
-                    pins.push((place, pin_color(pin.kind, cx), on));
+                    pins.push(FarPin {
+                        at: place,
+                        color: pin_color(pin.kind, cx),
+                        wired: wired.contains(&(id, pin.name.as_str())),
+                        lit: self.is_lit(id, pin),
+                    });
                 }
             }
             nodes.push(FarNode {
@@ -504,7 +544,7 @@ impl Editor {
                 size,
                 accent,
                 mark: marks.get(id).copied(),
-                selected: self.selection.contains(id) || selected == Some(id),
+                selected: self.has_ring(id, cx),
                 bars: lines.iter().map(|line| bar_width(line, size[0])).collect(),
                 pins,
             });
@@ -683,13 +723,22 @@ fn paint_far(
                 .corner_radii(px(3. * zoom)),
         );
     }
-    for ([x, y], color, on) in &node.pins {
-        let dot = Bounds::new(at(x - 5., y - 5.), size(10., 10.));
+    for pin in &node.pins {
+        let (color, wide) = if pin.lit {
+            (colors.ring, LIT_PIN)
+        } else {
+            (pin.color, PIN)
+        };
+        let corner = at(pin.at[0] - wide / 2., pin.at[1] - wide / 2.);
+        let filled = pin.wired || pin.lit;
         window.paint_quad(
-            gpui_kit::fill(dot, if *on { *color } else { colors.fill })
-                .corner_radii(px(5. * zoom))
-                .border_widths(px((2. * zoom).max(1.)))
-                .border_color(*color),
+            gpui_kit::fill(
+                Bounds::new(corner, size(wide, wide)),
+                if filled { color } else { colors.fill },
+            )
+            .corner_radii(px(wide / 2. * zoom))
+            .border_widths(px((2. * zoom).max(1.)))
+            .border_color(color),
         );
     }
 }

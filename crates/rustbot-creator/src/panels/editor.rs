@@ -1,7 +1,7 @@
-//! The centre: the open graph on a canvas (D-042). Nodes are dragged, wired pin to pin,
-//! and added from a searchable list (D-067, `editor/picker.rs`); Delete removes the
-//! selected node, Ctrl+Z and Ctrl+Shift+Z undo and redo, and every change is autosaved
-//! (D-068).
+//! The centre: the open graph on a canvas (D-042). Nodes are dragged, wired by dragging
+//! from a pin to a node (`editor/wire.rs`), and added from a searchable list (D-067,
+//! `editor/picker.rs`); Delete removes what is selected, Ctrl+Z and Ctrl+Shift+Z undo and
+//! redo, and every change is autosaved (D-068).
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -12,7 +12,8 @@ use gpui_kit::component::menu::ShowContextMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Bounds, Context, CursorStyle, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, PinchEvent, Pixels, Point, Render, Styled, Window, div, point,
+    ModifiersChangedEvent, MouseButton, ParentElement as _, PinchEvent, Pixels, Point, Render,
+    StatefulInteractiveElement as _, Styled, Window, div, point,
 };
 use rustbot_core::NodeId;
 use rustbot_core::registry::{Category, NodeType};
@@ -26,12 +27,14 @@ mod input;
 mod menu;
 mod picker;
 mod view;
+mod wire;
 
 use draw::Marked;
 use input::Drag;
 use menu::NodeMenu;
 use picker::Picker;
 use view::Glide;
+use wire::Spot;
 
 pub(crate) struct Editor {
     focus: FocusHandle,
@@ -53,6 +56,10 @@ pub(crate) struct Editor {
     space: bool,
     /// The selected nodes (D-220). `AppState::selected_node` is the one Properties shows.
     selection: BTreeSet<NodeId>,
+    /// The selected wire, when no node is (C-083).
+    wire: Option<rustbot_core::Edge>,
+    /// The pin or the wire under the pointer (C-083).
+    hover: Option<Spot>,
     /// The open graph and selected node last seen in the state, to follow changes made
     /// elsewhere.
     seen: (Opened, Option<NodeId>),
@@ -60,12 +67,14 @@ pub(crate) struct Editor {
     pointer: Option<Point<Pixels>>,
     /// Alt was held at the last pointer move, so dragged nodes do not snap (D-220).
     alt: bool,
+    /// Shift is held, so a wire being pulled leaves the old one too (C-083).
+    shift: bool,
     /// A zoom or fit in progress (D-220).
     glide: Option<Glide>,
     /// The canvas scrolls by itself while a drag holds near its edge (D-220).
     edge_scroll: Option<gpui_kit::Task<()>>,
     picker: Option<Picker>,
-    /// The menu of the selected nodes, after a right click on one (C-082).
+    /// The menu of the selected nodes or wire, after a right click on one (C-082).
     menu: Option<NodeMenu>,
     /// The open graph's problem marks, made again only when they can change.
     marked: std::cell::RefCell<Option<Marked>>,
@@ -125,6 +134,8 @@ impl Editor {
         Self {
             focus: cx.focus_handle(),
             selection: seen.1.iter().cloned().collect(),
+            wire: None,
+            hover: None,
             seen,
             state,
             pan: Point::default(),
@@ -138,6 +149,7 @@ impl Editor {
             space: false,
             pointer: None,
             alt: false,
+            shift: false,
             glide: None,
             edge_scroll: None,
             picker: None,
@@ -157,11 +169,14 @@ impl Editor {
         }
         if now != self.seen {
             self.selection = now.1.iter().cloned().collect();
+            self.wire = None;
+            self.hover = None;
             self.seen = now;
         }
         if let Some(file) = state.open_file() {
             self.selection
                 .retain(|id| file.graph.nodes.contains_key(id));
+            self.wire.take_if(|wire| !file.graph.edges.contains(wire));
         }
     }
 }
@@ -244,6 +259,8 @@ impl Render for Editor {
         let cursor = match self.drag {
             Drag::Pan { .. } => Some(CursorStyle::ClosedHand),
             _ if self.space => Some(CursorStyle::OpenHand),
+            Drag::Wire { .. } => Some(CursorStyle::PointingHand),
+            Drag::None if self.hover.is_some() => Some(CursorStyle::PointingHand),
             _ => None,
         };
         let theme = cx.theme();
@@ -264,6 +281,15 @@ impl Render for Editor {
                 this.open_menu_by_key(window, cx);
             }))
             .on_mouse_move(cx.listener(Self::mouse_move))
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if !over {
+                    this.hover(None, cx);
+                }
+            }))
+            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
+                this.shift = event.modifiers.shift;
+                cx.notify();
+            }))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_scroll(cx.listener(Self::scroll))
             .on_pinch(cx.listener(|this, event: &PinchEvent, _, cx| {
@@ -277,6 +303,7 @@ impl Render for Editor {
             .children(selecting)
             .child(add)
             .child(zoom)
+            .children(self.render_wire_hint(cx))
             .children(picker)
             .children(self.menu.as_ref().map(NodeMenu::render))
             .into_any_element()
