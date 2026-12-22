@@ -117,6 +117,7 @@ impl Editor {
         let list = cx.new(|cx| CommandState::new(window, cx));
         list.update(cx, |list, cx| list.focus(window, cx));
         let entries = self.offered(wire.as_ref().map(|(_, pin)| pin), cx);
+        self.menu = None;
         self.picker = Some(Picker {
             at,
             wire,

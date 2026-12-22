@@ -769,8 +769,9 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
    screens were looked at in the running app on Windows, in both themes and languages.
    Also there: the keyboard in the tree, a language switch, a plugin's nodes, and code help
    with a real rust-analyzer, which starts again after a crash (C-080), and buttons on
-   clickable rows (C-081). System dialogs ("Install", "Remove") are the one thing the
-   driver cannot answer, so they need a person.
+   clickable rows (C-081). Nodes have a menu under the right button (C-082). System
+   dialogs ("Install", "Remove") are the one thing the driver cannot answer, so they need
+   a person.
 
 Left for the owner, because it cannot be undone or needs their accounts: releases and
 tags, the one-time setup in `docs/RELEASING.md`, and the live tests below.

@@ -682,6 +682,71 @@ fn delete_then_undo_and_redo(cx: &mut TestAppContext) {
     assert_eq!(count(cx), (1, 0));
 }
 
+/// A right click on a node selects it and opens its menu, which does what the shortcuts
+/// do; Shift+F10 opens it too, and the keyboard goes back to the canvas (C-082).
+#[gpui_kit::test]
+fn a_node_s_menu_copies_unwires_and_deletes(cx: &mut TestAppContext) {
+    let (editor, state, cx, _dir) = editor_view(cx);
+    let right_click = |at, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            window.pointer_down(at, MouseButton::Right, cx);
+            window.pointer_up(at, MouseButton::Right, cx);
+        });
+        cx.run_until_parked();
+        cx.update(gpui_kit::test::TestWindowExt::render_frame);
+    };
+    // The `nth` item that can be chosen now.
+    let choose = |nth: usize, cx: &mut VisualTestContext| {
+        for _ in 0..nth {
+            cx.update(|window, cx| window.press("down", cx));
+        }
+        cx.update(|window, cx| window.press("enter", cx));
+        cx.run_until_parked();
+        cx.update(gpui_kit::test::TestWindowExt::render_frame);
+        cx.read(|cx| assert!(editor.read(cx).menu.is_none()));
+    };
+    let count = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let file = state.read(cx).open_file().unwrap();
+            (file.graph.nodes.len(), file.graph.edges.len())
+        })
+    };
+    let reply = point(px(450.), px(135.));
+    right_click(reply, cx);
+    cx.read(|cx| assert_eq!(state.read(cx).selected_node, Some(id("n2"))));
+    // Copy, Cut, Duplicate, Remove its wires, Delete: nothing was copied to paste yet.
+    choose(3, cx);
+    assert_eq!(count(cx), (3, 1));
+    cx.update(|window, cx| window.press("ctrl-z", cx));
+    assert_eq!(count(cx), (2, 1));
+
+    right_click(reply, cx);
+    choose(1, cx);
+    right_click(reply, cx);
+    choose(3, cx);
+    assert_eq!(count(cx), (3, 1));
+    cx.update(|window, cx| window.press("ctrl-z", cx));
+    right_click(reply, cx);
+    choose(5, cx);
+    assert_eq!(count(cx), (2, 0));
+    cx.update(|window, cx| window.press("ctrl-z", cx));
+
+    cx.update(|window, cx| window.press("shift-f10", cx));
+    cx.run_until_parked();
+    cx.update(gpui_kit::test::TestWindowExt::render_frame);
+    choose(6, cx);
+    assert_eq!(count(cx), (1, 0));
+    // With nothing selected there is no menu, and Escape closes one that is open.
+    cx.update(|window, cx| window.press("shift-f10", cx));
+    cx.read(|cx| assert!(editor.read(cx).menu.is_none()));
+    cx.update(|window, cx| window.press("ctrl-z", cx));
+    right_click(reply, cx);
+    cx.read(|cx| assert!(editor.read(cx).menu.is_some()));
+    cx.update(|window, cx| window.press("escape", cx));
+    cx.run_until_parked();
+    cx.read(|cx| assert!(editor.read(cx).menu.is_none()));
+}
+
 /// A right-click opens the full list; typing filters it.
 #[gpui_kit::test]
 fn a_right_click_lists_and_searches_nodes(cx: &mut TestAppContext) {

@@ -2829,6 +2829,13 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-082 — A menu on nodes (D-234)
+- **Date:** 2026-12-22
+- **Choice:** a right click on a node opens a menu: Copy, Cut, Paste, Duplicate, Remove its
+  wires and Delete, with their shortcuts, which only the keyboard had. It is about the
+  selected nodes; a node that is not selected is selected first. Shift+F10 opens it too. A
+  right click on the empty canvas still lists the nodes to add.
+
 ### C-081 — A button on a clickable row (D-234)
 - **Date:** 2026-12-22
 - **Choice:**

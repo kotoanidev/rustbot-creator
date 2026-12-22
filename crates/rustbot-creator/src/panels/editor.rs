@@ -8,11 +8,11 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::menu::ShowContextMenu;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Bounds, Context, CursorStyle, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
-    MouseButton, MouseUpEvent, ParentElement as _, PinchEvent, Pixels, Point, Render, Styled,
-    Window, div, point,
+    MouseButton, ParentElement as _, PinchEvent, Pixels, Point, Render, Styled, Window, div, point,
 };
 use rustbot_core::NodeId;
 use rustbot_core::registry::{Category, NodeType};
@@ -23,11 +23,13 @@ use crate::state::AppState;
 
 mod draw;
 mod input;
+mod menu;
 mod picker;
 mod view;
 
 use draw::Marked;
 use input::Drag;
+use menu::NodeMenu;
 use picker::Picker;
 use view::Glide;
 
@@ -63,6 +65,8 @@ pub(crate) struct Editor {
     /// The canvas scrolls by itself while a drag holds near its edge (D-220).
     edge_scroll: Option<gpui_kit::Task<()>>,
     picker: Option<Picker>,
+    /// The menu of the selected nodes, after a right click on one (C-082).
+    menu: Option<NodeMenu>,
     /// The open graph's problem marks, made again only when they can change.
     marked: std::cell::RefCell<Option<Marked>>,
 }
@@ -137,6 +141,7 @@ impl Editor {
             glide: None,
             edge_scroll: None,
             picker: None,
+            menu: None,
         }
     }
 
@@ -147,6 +152,7 @@ impl Editor {
         let now = (opened(state), state.selected_node.clone());
         if now.0 != self.seen.0 {
             self.picker = None;
+            self.menu = None;
             self.drag = Drag::None;
         }
         if now != self.seen {
@@ -253,13 +259,10 @@ impl Render for Editor {
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::mouse_up))
             // On release: a press moves the focus to the canvas, away from the list's search.
-            .on_mouse_up(
-                MouseButton::Right,
-                cx.listener(|this, event: &MouseUpEvent, window, cx| {
-                    let at = this.graph_point(event.position);
-                    this.open_picker(at, None, window, cx);
-                }),
-            )
+            .on_mouse_up(MouseButton::Right, cx.listener(Self::right_click))
+            .on_action(cx.listener(|this, _: &ShowContextMenu, window, cx| {
+                this.open_menu_by_key(window, cx);
+            }))
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_scroll(cx.listener(Self::scroll))
@@ -275,6 +278,7 @@ impl Render for Editor {
             .child(add)
             .child(zoom)
             .children(picker)
+            .children(self.menu.as_ref().map(NodeMenu::render))
             .into_any_element()
     }
 }

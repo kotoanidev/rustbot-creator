@@ -137,6 +137,11 @@ problem-not-a-number = Pole „{ $prop }” musi być liczbą albo zmienną.
 
 ## Płótno grafu.
 canvas-add = Dodaj węzeł
+canvas-copy = Kopiuj
+canvas-cut = Wytnij
+canvas-paste = Wklej
+canvas-duplicate = Duplikuj
+canvas-unwire = Odłącz kable
 canvas-fit-hint = Pokaż cały graf (F)
 canvas-zoom-in = Przybliż (Ctrl+=)
 canvas-zoom-out = Oddal (Ctrl+−)

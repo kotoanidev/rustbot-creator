@@ -138,6 +138,11 @@ problem-not-a-number = The field “{ $prop }” must be a number, or a variable
 
 ## The graph canvas.
 canvas-add = Add a node
+canvas-copy = Copy
+canvas-cut = Cut
+canvas-paste = Paste
+canvas-duplicate = Duplicate
+canvas-unwire = Remove its wires
 canvas-fit-hint = Show the whole graph (F)
 canvas-zoom-in = Zoom in (Ctrl+=)
 canvas-zoom-out = Zoom out (Ctrl+−)

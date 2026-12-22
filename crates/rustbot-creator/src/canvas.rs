@@ -341,6 +341,20 @@ pub(crate) fn disconnect(file: &mut GraphFile, edge: &Edge) {
     file.graph.edges.retain(|other| other != edge);
 }
 
+fn touches(edge: &Edge, ids: &BTreeSet<NodeId>) -> bool {
+    ids.contains(&edge.from.node) || ids.contains(&edge.to.node)
+}
+
+/// Whether a wire goes to or from one of the nodes `ids`.
+pub(crate) fn is_wired(file: &GraphFile, ids: &BTreeSet<NodeId>) -> bool {
+    file.graph.edges.iter().any(|edge| touches(edge, ids))
+}
+
+/// Takes out every wire to or from the nodes `ids`.
+pub(crate) fn unwire(file: &mut GraphFile, ids: &BTreeSet<NodeId>) {
+    file.graph.edges.retain(|edge| !touches(edge, ids));
+}
+
 /// Wires two pins, whichever way round they were dragged. An input keeps one wire, so
 /// the new one replaces the old. A node that is gone by now gets none.
 pub(crate) fn connect(file: &mut GraphFile, (a, a_pin): (&PinRef, &Pin), b: &PinRef) {

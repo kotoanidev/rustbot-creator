@@ -51,7 +51,7 @@ pub(super) enum Drag {
 const DRAG_START: f32 = 4.;
 
 impl Editor {
-    fn hit(&self, at: [f32; 2], cx: &Context<'_, Self>) -> Option<(Hit, [f32; 2])> {
+    pub(super) fn hit(&self, at: [f32; 2], cx: &Context<'_, Self>) -> Option<(Hit, [f32; 2])> {
         let state = self.state.read(cx);
         let file = state.open_file()?;
         let hit = canvas::hit(file, &state.registry, at);
@@ -148,16 +148,53 @@ impl Editor {
         };
     }
 
-    /// Copies the selected nodes for Ctrl+V (D-220).
-    fn copy(&self, cx: &mut Context<'_, Self>) {
+    /// The selected nodes as they are copied: without triggers (D-220).
+    fn fragment(&self, cx: &Context<'_, Self>) -> Option<canvas::Fragment> {
         let state = self.state.read(cx);
-        let Some(file) = state.open_file() else {
-            return;
-        };
-        let fragment = canvas::copy(file, &state.registry, &self.selected(cx));
-        if !fragment.is_empty() {
+        let fragment = canvas::copy(state.open_file()?, &state.registry, &self.selected(cx));
+        (!fragment.is_empty()).then_some(fragment)
+    }
+
+    /// Copies the selected nodes for Ctrl+V (D-220).
+    pub(super) fn copy(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(fragment) = self.fragment(cx) {
             cx.set_global(Copied(fragment));
         }
+    }
+
+    /// Copies the selected nodes and removes what was copied, so not a trigger.
+    pub(super) fn cut(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(fragment) = self.fragment(cx) {
+            let copied = fragment.ids();
+            cx.set_global(Copied(fragment));
+            self.remove(&copied, cx);
+        }
+    }
+
+    /// Adds what was copied at `at`, or by the place it was copied from.
+    pub(super) fn paste_copied(&mut self, at: Option<[f32; 2]>, cx: &mut Context<'_, Self>) {
+        if let Some(Copied(fragment)) = cx.try_global::<Copied>() {
+            let fragment = fragment.clone();
+            self.paste(&fragment, at, cx);
+        }
+    }
+
+    pub(super) fn duplicate(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(fragment) = self.fragment(cx) {
+            self.paste(&fragment, None, cx);
+        }
+    }
+
+    pub(super) fn remove_selected(&mut self, cx: &mut Context<'_, Self>) {
+        self.remove(&self.selected(cx), cx);
+    }
+
+    /// Takes out the wires of the selected nodes, as one step of undo.
+    pub(super) fn unwire(&mut self, cx: &mut Context<'_, Self>) {
+        let nodes = self.selected(cx);
+        self.state.update(cx, |state, cx| {
+            state.edit(true, cx, |file, _| canvas::unwire(file, &nodes));
+        });
     }
 
     /// Removes `nodes` with their wires, as one step of undo.
@@ -208,6 +245,7 @@ impl Editor {
     ) {
         self.focus.focus(window, cx);
         self.picker = None;
+        self.menu = None;
         self.glide = None;
         self.button = event.button;
         // The middle button, or the left with Space held, pans (D-219).
@@ -460,7 +498,7 @@ impl Editor {
                 self.space = true;
                 cx.notify();
             }
-            "delete" | "backspace" => self.remove(&self.selected(cx), cx),
+            "delete" | "backspace" => self.remove_selected(cx),
             "a" if modifiers.control => {
                 let nodes: BTreeSet<NodeId> = state
                     .read(cx)
@@ -472,35 +510,16 @@ impl Editor {
                 self.select(nodes, primary, cx);
             }
             "c" if modifiers.control => self.copy(cx),
-            "x" if modifiers.control => {
-                self.copy(cx);
-                // Triggers are not copied (D-220), so cutting leaves them too.
-                let app = state.read(cx);
-                let copied = app.open_file().map_or_else(BTreeSet::new, |file| {
-                    canvas::copy(file, &app.registry, &self.selected(cx)).ids()
-                });
-                self.remove(&copied, cx);
-            }
+            "x" if modifiers.control => self.cut(cx),
             "v" if modifiers.control => {
-                let Some(Copied(fragment)) = cx.try_global::<Copied>() else {
-                    return;
-                };
-                let fragment = fragment.clone();
                 // At the pointer when it is over the canvas.
                 let at = self
                     .pointer
                     .filter(|pointer| self.view.get().contains(pointer))
                     .map(|pointer| self.graph_point(pointer));
-                self.paste(&fragment, at, cx);
+                self.paste_copied(at, cx);
             }
-            "d" if modifiers.control => {
-                let app = state.read(cx);
-                let Some(file) = app.open_file() else {
-                    return;
-                };
-                let fragment = canvas::copy(file, &app.registry, &self.selected(cx));
-                self.paste(&fragment, None, cx);
-            }
+            "d" if modifiers.control => self.duplicate(cx),
             "z" if modifiers.control => {
                 state.update(cx, |state, cx| state.undo(modifiers.shift, cx));
             }
