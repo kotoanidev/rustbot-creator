@@ -2180,7 +2180,7 @@ alternatives that were considered, and why.
   `gpui-fast` backend, which pins `wgpu = "=30.0.1"`, while gpui's own backend had locked
   30.0.2. `cargo update -p wgpu --precise 30.0.1` satisfies both. `gpui-fast` is in the
   lockfile but is never built (`cargo tree -e normal,dev` does not list it). Undo this
-  when gpui-kit's two backends agree on wgpu again.
+  when gpui-kit's two backends agree on wgpu again. (Undone with gpui-kit 1.1.0, C-072.)
 
 ### C-011 — The properties form and the bot settings
 - **Date:** 2026-11-22
@@ -2828,6 +2828,23 @@ alternatives that were considered, and why.
   - **A deploy without a `Cargo.lock`** gets one from the fetch step, which resolves it
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
+
+### C-072 — gpui-kit 1.1.0 on the official GPUI (D-234)
+- **Date:** 2026-12-22
+- **Choice:**
+  - **The version:** 1.1.0 of 2026-12-21, the newest. From 1.0 on, the Kit's own API
+    follows semantic versioning, and it moves to a new GPUI only in a minor release.
+  - **The backend:** the Kit's default, which is now Zed's official `gpui` 0.3.0 instead
+    of the `gpui-pre` snapshots. Any gpui-based crate must use that version (D-042). The
+    other backend, GPUI Fast, is an open question for the owner.
+  - **What changed in the app:** the window opens asynchronously. If it cannot open, the
+    app says so and exits with 1. The two backends agree on `wgpu` 31.0.1, so the pin of
+    C-010 is gone.
+  - **Looking at the app on Windows:** `shots` (C-057) needs a headless renderer, which
+    GPUI has only on Linux and macOS. The Kit's new `driver` feature clicks, types and
+    takes screenshots in the real app instead. It is turned on only on the command line,
+    never in a release. `RUSTBOT_FOLDERS`, read by debug builds only, keeps the app's
+    settings and data in another folder meanwhile. The commands are in `CLAUDE.md`.
 
 ### C-071 — Hosted bots on Windows really stop (D-206)
 - **Date:** 2026-12-22
@@ -3495,6 +3512,12 @@ alternatives that were considered, and why.
 
 ## Open questions (to ask the owner when relevant)
 
+- **GPUI Fast as the backend (C-072):** gpui-kit's other backend is one Cargo feature
+  away. It is the Kit authors' GPUI with fixes and performance work. On Linux it draws
+  emoji everywhere, also in text fields, where official GPUI leaves them blank with
+  Fedora's font (D-229, gpui-kit#4267), and menus may reach past the window. Official
+  GPUI is closer to the wider ecosystem and is the Kit's default. Switch, or wait for the
+  fix in official GPUI?
 - **Polish for gpui-kit's own strings (D-037):** gpui-component compiles its rust-i18n
   YAML into itself, so the app cannot add a Polish one at runtime. A few component
   strings, such as an input's context menu or "Search...", stay English. Contribute a

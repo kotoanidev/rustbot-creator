@@ -384,6 +384,18 @@ mod tests {
 
     use super::TEMPLATES;
 
+    /// Projects to try the app on, in Polish.
+    #[test]
+    #[ignore = "writes a project of every template to the folder in RUSTBOT_PROJECTS"]
+    fn write_template_projects() {
+        let _texts = crate::i18n::TEXT_LOCK.lock();
+        let folder = std::env::var_os("RUSTBOT_PROJECTS").expect("set RUSTBOT_PROJECTS");
+        crate::i18n::set_language("pl");
+        for template in &TEMPLATES {
+            super::create(&std::path::Path::new(&folder).join(template.id), template).unwrap();
+        }
+    }
+
     /// Every template makes a project whose only problems are the channels and roles to
     /// fill in (D-117); filled in, it generates. Its texts exist in both languages.
     #[test]

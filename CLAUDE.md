@@ -43,6 +43,8 @@ RUSTBOT_TEMPLATES="$PWD/../rustbot-marketplace/items/templates" cargo test -p ru
 RUSTBOT_GITHUB_TEST_TOKEN=<token> RUSTBOT_GITHUB_TEST_REPO=<owner/name> cargo test -p rustbot-github -- --ignored a_real_github --nocapture   # sends to a real repository and replaces its files
 RUSTBOT_CLOUD_URL=<url> RUSTBOT_CLOUD_TEST_SESSION=<session> cargo test -p rustbot-creator -- --ignored a_real_cloud --nocapture   # publish round on a real Cloud
 DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null RUSTBOT_SHOTS=<folder> cargo test -p rustbot-creator -- --ignored shots   # renders every screen to PNG, without a window (C-057)
+RUSTBOT_PROJECTS=<folder> cargo test -p rustbot-creator -- --ignored write_template_projects   # a project of every template, to try the app on
+RUSTBOT_FOLDERS=<folder> GPUI_KIT_DRIVER=stdin cargo run -p rustbot-creator --features gpui-kit/driver -- <project> < <commands>   # drives the real app with its settings and data in <folder>, on Windows too: `click id:toolbar-settings`, `key ctrl-k`, `type ban`, `wait 500`, `screenshot a.png`, `find role:button`, `quit` (C-072)
 RUSTBOT_MEASURE=1 target/release/rustbot-creator <project>       # prints startup to the first frame (D-038)
 RUSTBOT_MEASURE=frames target/release/rustbot-creator <project>  # prints frame times (p50/p99/max) while the editor redraws
 ```
@@ -89,8 +91,8 @@ Invariants that span crates:
   now, panels later (D-034, D-189).
 - All UI text goes through Fluent, in English and Polish (D-024, D-037). gpui-kit's own
   strings use rust-i18n.
-- gpui-kit pins its own gpui (`gpui-pre`). Any gpui-based crate must use that exact
-  version, or it cannot share the window (D-042).
+- gpui-kit pins its own gpui (the official `gpui` 0.3.0 since gpui-kit 1.0, C-072). Any
+  gpui-based crate must use that exact version, or it cannot share the window (D-042).
 - Library crates use `thiserror`, and the app uses `anyhow` (D-041). No dependency outside
   D-041 is added without asking.
 

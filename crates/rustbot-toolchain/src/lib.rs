@@ -69,6 +69,17 @@ fn io_error(path: &Path, source: io::Error) -> Error {
     }
 }
 
+/// The folder in `RUSTBOT_FOLDERS`, which holds everything the app keeps in place of the
+/// user's own folders, to try the app without touching them. Only for debug builds.
+#[must_use]
+pub fn debug_folders() -> Option<PathBuf> {
+    if cfg!(debug_assertions) {
+        std::env::var_os("RUSTBOT_FOLDERS").map(PathBuf::from)
+    } else {
+        None
+    }
+}
+
 /// The app's folders (D-061): data in `~/.local/share/rustbot-creator`, caches in
 /// `~/.cache/rustbot-creator`. On Windows both are in `%LOCALAPPDATA%\rustbot-creator`,
 /// never in the roaming profile, with the caches in its `cache` folder.
@@ -79,11 +90,18 @@ pub struct Toolchain {
 }
 
 impl Toolchain {
-    /// The toolchain in the user's XDG folders.
+    /// The toolchain in the user's XDG folders. In a debug build, `RUSTBOT_FOLDERS` names
+    /// a folder to use instead ([`debug_folders`]).
     ///
     /// # Errors
     /// [`Error::NoHome`] when the home folder is unknown.
     pub fn locate() -> Result<Self, Error> {
+        if let Some(folders) = debug_folders() {
+            return Ok(Self::in_folders(
+                folders.join("data"),
+                folders.join("cache"),
+            ));
+        }
         let dirs = directories::BaseDirs::new().ok_or(Error::NoHome)?;
         let data = dirs.data_local_dir().join("rustbot-creator");
         let mut cache = dirs.cache_dir().join("rustbot-creator");

@@ -80,10 +80,17 @@ fn main() -> std::process::ExitCode {
             ))),
             ..Default::default()
         };
-        gpui_kit::open_window(options, cx, |window, cx| {
+        let window = gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| workspace::Workspace::new(path, window, cx))
+        });
+        cx.spawn(async move |_| {
+            // Without its only window the app would run on unseen.
+            if let Err(e) = window.await {
+                eprintln!("failed to open the main window: {e:#}");
+                std::process::exit(1);
+            }
         })
-        .expect("failed to open the main window");
+        .detach();
     });
     std::process::ExitCode::SUCCESS
 }

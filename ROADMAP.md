@@ -223,6 +223,12 @@ layer, before the scope widens.
 - [x] The bot templates build on `windows-latest` in CI (D-154)
 - [ ] The owner's one-time setup: Copr's openSUSE chroots, the AUR account and its key
 
+## Phase 20 — The autonomous round (D-234) ⏳
+- [x] Hosted bots on Windows really stop (D-206, C-071)
+- [x] gpui-kit 1.1.0 on the official GPUI 0.3.0 (C-072)
+- [ ] A full review of the code, with the rebuilding it shows is needed
+- [ ] The interface, the features and the rest
+
 # Later (order still to be decided)
 - Paid marketplace items through RustBot Cloud (D-197); plugin panels and integrations
   with capability grants (D-189)

@@ -29,8 +29,8 @@ check on a test server is pending.
 **Phase 19 — More Linux packages, and the start on Windows: ✅ done in code 2026-12-11**
 (D-231–D-233); the owner's one-time setup and Windows tests are pending.
 **Phase 20 — The autonomous round (D-234): in progress, on Windows 11.** Its order:
-hosting on Windows (✅ done 2026-12-22, C-071), the newest stable gpui-kit, the full review
-and rebuild, then the interface and features. Details are at the end of this file.
+hosting on Windows, the newest stable gpui-kit, the full review and rebuild, then the
+interface and features. Its state is in "Phase 20" below.
 **Phase 10 — Public Linux release: packaging ready 2026-11-24; publishing waits for the
 owner's live tests and one-time setup (D-150).** The phase order changed after phase 3 to
 follow the incubation timeline (D-123–D-125): 5 → 6 → 7 → a public Linux release →
@@ -750,6 +750,16 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
        Discord preview, template cards and search, from `emoji.rs`. Checked on the
        `editor`, `message`, `search` and `templates` shots. Text inputs stay blank until
        gpui-kit#4267 is released.
+
+### Phase 20 — The autonomous round (D-234), in progress
+1. ✅ Hosting on Windows: Stop, a pause, Update and Remove end the bot (C-071).
+2. ✅ gpui-kit 1.1.0 on the official GPUI 0.3.0 (C-072). The real app can be driven and
+   looked at on Windows (the commands are in `CLAUDE.md`).
+3. ⏳ The full review, with the rebuilding it shows is needed.
+4. Then the interface, the features and the rest.
+
+Left for the owner, because it cannot be undone or needs their accounts: releases and
+tags, the one-time setup in `docs/RELEASING.md`, and the live tests below.
 
 Still open from earlier phases, mostly the owner's live tests:
 
