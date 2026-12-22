@@ -6,7 +6,9 @@ use std::path::Path;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Icon, IndexPath, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, h_flex, v_flex,
+};
 use gpui_kit::{
     AppContext as _, Context, Div, Entity, FocusHandle, IntoElement, ParentElement as _,
     PathPromptOptions, PromptLevel, Render, SharedString, Styled as _, Subscription, Window, div,
@@ -31,8 +33,12 @@ pub(crate) struct SettingsPanel {
     font_size: Choice,
     /// The themes the theme list shows after "Follow the system", to notice new ones.
     themes: Vec<SharedString>,
-    /// The toolchain's state, once it is measured.
+    /// The toolchain's state and the build cache's bytes, once they are measured.
     toolchain: Option<String>,
+    cache: Option<u64>,
+    /// The build cache is being cleared, and why it was not the last time.
+    clearing: bool,
+    cache_error: Option<String>,
     measuring: gpui_kit::Task<()>,
     /// What went wrong when a plugin was last installed or removed.
     plugin_error: Option<String>,
@@ -133,6 +139,9 @@ impl SettingsPanel {
             font_size,
             themes,
             toolchain: None,
+            cache: None,
+            clearing: false,
+            cache_error: None,
             measuring: gpui_kit::Task::ready(()),
             plugin_error: None,
             _changes: changes,
@@ -147,6 +156,11 @@ impl SettingsPanel {
             let state = cx.background_spawn(async move { toolchain_state() }).await;
             let _ = this.update(cx, |this, cx| {
                 this.toolchain = Some(state);
+                cx.notify();
+            });
+            let cache = cx.background_spawn(async move { cache_size() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.cache = Some(cache);
                 cx.notify();
             });
         });
@@ -204,6 +218,67 @@ impl SettingsPanel {
             });
         })
         .detach();
+    }
+
+    /// "Clear" by the build cache: asks first, since the next builds take longer.
+    fn clear_cache(window: &mut Window, cx: &mut Context<'_, Self>) {
+        let (yes, cancel) = (t("settings-cache-clear"), t("cancel"));
+        let answer = window.prompt(
+            PromptLevel::Info,
+            &t("settings-cache-title"),
+            Some(&t("settings-cache-detail")),
+            &[yes.as_str(), cancel.as_str()],
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.clearing = true;
+                this.cache_error = None;
+                cx.notify();
+            });
+            let cleared = cx
+                .background_spawn(
+                    async move { rustbot_toolchain::Toolchain::locate()?.clear_cache() },
+                )
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.clearing = false;
+                this.cache = None;
+                this.cache_error = cleared.err().map(|e| match e {
+                    rustbot_toolchain::Error::CacheInUse => t("settings-cache-in-use"),
+                    e => t_with("settings-cache-failed", &[("error", &e.to_string())]),
+                });
+                this.measure(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// The row of the build cache: its size, and "Clear".
+    fn cache_row(&self, cx: &mut Context<'_, Self>) -> Div {
+        let about = match (self.clearing, self.cache) {
+            (true, _) => t("settings-cache-clearing"),
+            (false, None) => t("settings-toolchain-measuring"),
+            (false, Some(bytes)) => t_with("settings-cache-size", &[("size", &gigabytes(bytes))]),
+        };
+        let danger = cx.theme().danger;
+        let error = self.cache_error.clone();
+        let error = error.map(|error| hint(error, cx).text_color(danger));
+        row(
+            div().child(t("settings-cache")),
+            Some(v_flex().child(hint(about, cx)).children(error)),
+        )
+        .child(
+            Button::new("settings-cache-clear")
+                .outline()
+                .small()
+                .label(t("settings-cache-clear"))
+                .disabled(self.clearing || self.cache.is_none_or(|bytes| bytes == 0))
+                .on_click(cx.listener(|_, _, window, cx| Self::clear_cache(window, cx))),
+        )
     }
 
     /// "Remove" by a plugin: asks first, since bots with its nodes stop building.
@@ -401,9 +476,7 @@ fn toolchain_state() -> String {
         return t("settings-toolchain-missing");
     }
     let data = toolchain.data_dir();
-    let bytes = dir_size(&data.join("rustup")) + dir_size(&data.join("cargo"));
-    #[allow(clippy::cast_precision_loss)] // a size shown to one decimal
-    let size = format!("{:.1} GB", bytes as f64 / 1e9);
+    let size = gigabytes(dir_size(&data.join("rustup")) + dir_size(&data.join("cargo")));
     t_with(
         "settings-toolchain-installed",
         &[
@@ -412,6 +485,18 @@ fn toolchain_state() -> String {
             ("size", &size),
         ],
     )
+}
+
+/// The bytes the build cache takes.
+fn cache_size() -> u64 {
+    rustbot_toolchain::Toolchain::locate().map_or(0, |toolchain| {
+        toolchain.cache_dirs().iter().map(|dir| dir_size(dir)).sum()
+    })
+}
+
+#[allow(clippy::cast_precision_loss)] // a size shown to one decimal
+fn gigabytes(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / 1e9)
 }
 
 /// The bytes of the files under `path`, not following symbolic links.
@@ -468,11 +553,12 @@ impl Render for SettingsPanel {
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenWizard))),
         );
         let plugins = self.plugins_part(cx);
+        let cache = self.cache_row(cx);
         let part = |name: String, body: Div| v_flex().gap(px(8.)).child(heading(name)).child(body);
         let content = v_flex()
             .child(part(t("settings-appearance"), appearance))
             .child(plugins)
-            .child(part(t("settings-toolchain"), list([toolchain], cx)));
+            .child(part(t("settings-toolchain"), list([toolchain, cache], cx)));
         page("settings", content, cx).into_any_element()
     }
 }

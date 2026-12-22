@@ -479,6 +479,14 @@ settings-toolchain = Rust dla botów
 settings-toolchain-installed = Rust { $version } jest zainstalowany w { $path } i zajmuje { $size }.
 settings-toolchain-missing = Rust nie jest jeszcze zainstalowany. Zainstaluje go kreator pierwszego uruchomienia albo pierwsze „Uruchom”.
 settings-toolchain-measuring = Sprawdzam…
+settings-cache = Pamięć podręczna budowania
+settings-cache-size = { $size }. Przyspiesza kolejne budowanie bota i pomoc w kodzie.
+settings-cache-clear = Wyczyść
+settings-cache-clearing = Czyszczę…
+settings-cache-title = Wyczyścić pamięć podręczną budowania?
+settings-cache-detail = Zwolni to miejsce na dysku. Następne budowanie każdego bota potrwa kilka minut, tak jak pierwsze. Zbudowane i hostowane boty dalej działają.
+settings-cache-in-use = Trwa budowanie bota albo pracuje pomoc w kodzie. Spróbuj za chwilę.
+settings-cache-failed = Nie udało się wyczyścić pamięci podręcznej: { $error }
 
 # The first-run wizard (D-128)
 wizard-appearance = Język i wygląd

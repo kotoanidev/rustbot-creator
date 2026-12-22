@@ -756,11 +756,16 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
 2. ✅ gpui-kit 1.1.0 on the official GPUI 0.3.0 (C-072). The real app can be driven and
    looked at on Windows (the commands are in `CLAUDE.md`).
 3. ⏳ The full review: every crate is read, and what it found is fixed (C-073, C-074).
-   Next, the rebuilding it showed is needed: splitting the largest files
-   (`rustbot-core/src/registry.rs`, `panels/properties.rs`, `panels/editor.rs`,
-   `rustbot-codegen/src/command.rs`), each in a commit of its own.
-4. Then the interface, the features and the rest: Discord's bold and italics in the
-   preview, "Clear build cache" in Settings, and a look at every screen.
+   ✅ The largest files are split into modules, code moves only: the registry, Properties,
+   the graph editor and the command generator. After it, the generated bots and every
+   template built against djs-rs on Windows.
+   A second, independent review by area was started on commit `2be0fae` and is not
+   finished: run it again, check each finding, and fix what is confirmed.
+4. ⏳ The interface, the features and the rest. Done: Discord's markdown in the preview and
+   "Clear" for the build cache (C-075), both tested but not yet looked at in the running
+   app. Next: a look at every screen in both themes and languages with the driver (the
+   command is in `CLAUDE.md`), also Logs and Settings from C-074, and Windows
+   measurements in `docs/PERFORMANCE.md`.
 
 Left for the owner, because it cannot be undone or needs their accounts: releases and
 tags, the one-time setup in `docs/RELEASING.md`, and the live tests below.

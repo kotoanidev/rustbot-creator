@@ -58,9 +58,24 @@ pub enum Error {
     /// The toolchain is not installed yet.
     #[error("the Rust toolchain is not installed")]
     NotInstalled,
+    /// A build or code help is using the build cache.
+    #[error("the build cache is in use")]
+    CacheInUse,
     /// The project could not be written or read.
     #[error(transparent)]
     Project(#[from] rustbot_core::Error),
+}
+
+/// The files cargo locks in a profile's folder while it builds.
+const CARGO_LOCKS: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
+
+/// Whether another process holds the lock file `path`. One that does not exist, or a disk
+/// without locks, is free.
+fn locked(path: &Path) -> bool {
+    let Ok(file) = fs::File::options().read(true).write(true).open(path) else {
+        return false;
+    };
+    matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock))
 }
 
 fn io_error(path: &Path, source: io::Error) -> Error {
@@ -182,6 +197,54 @@ impl Toolchain {
     #[must_use]
     pub fn analyzer_target_dir(&self) -> PathBuf {
         self.cache.join("analyzer-target")
+    }
+
+    /// The folders that only save time, which [`Toolchain::clear_cache`] empties: what
+    /// building every bot and rust-analyzer's checks leave for the next time. The built
+    /// bots are elsewhere, in [`Toolchain::bot_dir`].
+    #[must_use]
+    pub fn cache_dirs(&self) -> [PathBuf; 2] {
+        [self.target_dir(), self.analyzer_target_dir()]
+    }
+
+    /// Empties [`Toolchain::cache_dirs`]. The next build of each bot starts from the
+    /// beginning.
+    ///
+    /// # Errors
+    /// [`Error::CacheInUse`] while a build or a check runs, with nothing removed, or a file
+    /// that cannot be removed.
+    pub fn clear_cache(&self) -> Result<(), Error> {
+        let dirs = self.cache_dirs();
+        for dir in &dirs {
+            for profile in ["debug", "release"] {
+                if CARGO_LOCKS
+                    .iter()
+                    .any(|lock| locked(&dir.join(profile).join(lock)))
+                {
+                    return Err(Error::CacheInUse);
+                }
+            }
+        }
+        for dir in &dirs {
+            // What is in the folder and not the folder, which may be a link to another disk.
+            let entries = match fs::read_dir(dir) {
+                Ok(entries) => entries,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(io_error(dir, e)),
+            };
+            for entry in entries {
+                let entry = entry.map_err(|e| io_error(dir, e))?;
+                let path = entry.path();
+                let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+                let removed = if is_dir {
+                    fs::remove_dir_all(&path)
+                } else {
+                    fs::remove_file(&path)
+                };
+                removed.map_err(|e| io_error(&path, e))?;
+            }
+        }
+        Ok(())
     }
 
     /// Whether the private Rust has rust-analyzer (D-030, D-178).

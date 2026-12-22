@@ -480,6 +480,14 @@ settings-toolchain = Rust for your bots
 settings-toolchain-installed = Rust { $version } is installed in { $path } and takes { $size }.
 settings-toolchain-missing = Rust is not installed yet. The first-run wizard or the first Run installs it.
 settings-toolchain-measuring = Checking…
+settings-cache = Build cache
+settings-cache-size = { $size }. It makes the next build of a bot and code help faster.
+settings-cache-clear = Clear
+settings-cache-clearing = Clearing…
+settings-cache-title = Clear the build cache?
+settings-cache-detail = This frees the disk space. The next build of each bot takes a few minutes, as the first one did. Built and hosted bots keep working.
+settings-cache-in-use = A bot is being built or code help is working. Try again in a moment.
+settings-cache-failed = The cache could not be cleared: { $error }
 
 # The first-run wizard (D-128)
 wizard-appearance = Language and look

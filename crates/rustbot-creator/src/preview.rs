@@ -5,8 +5,9 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Div, FontWeight, HighlightStyle, Hsla, IntoElement, ParentElement as _,
-    Styled as _, StyledText, div, px, rgb, rgba,
+    AnyElement, App, Div, FontStyle, FontWeight, HighlightStyle, Hsla, IntoElement,
+    ParentElement as _, StrikethroughStyle, Styled as _, StyledText, UnderlineStyle, div, px, rgb,
+    rgba,
 };
 use rustbot_core::registry::{Button, ButtonStyle, CommandOption, DataType, MenuOption};
 use rustbot_core::template::{Segment, parse};
@@ -15,6 +16,10 @@ use serde_json::Value;
 
 use crate::i18n::{t, t_with};
 use crate::ui::SMALL;
+
+mod markdown;
+
+use markdown::{Look, Rules};
 
 /// The node types that send or change a message.
 const MESSAGES: [&str; 4] = [
@@ -189,64 +194,120 @@ fn command(graph: &Graph) -> Option<&Node> {
         .find(|node| node.kind == "core.slash_command")
 }
 
-/// `template` with examples in place of its variables, wrapping as one paragraph.
-// shortcut: Discord's markdown (**bold**, lists) shows as typed; draw it if users ask.
-fn rich(template: &str, examples: &Examples, palette: &Palette, edited: bool) -> Div {
+/// The first of the characters that stand for a text's variables while its markdown is
+/// read, so that `**{user.name}**` is bold and a `_` in a variable's name is no mark. They
+/// are private ones, which nobody types.
+const VARIABLES: u32 = 0x000f_0000;
+
+/// `template` with examples in place of its variables and Discord's markdown drawn,
+/// wrapping as one paragraph.
+fn rich(template: &str, rules: Rules, examples: &Examples, palette: &Palette, edited: bool) -> Div {
+    let (source, variables) = with_placeholders(template);
     let mut text = String::new();
     let mut highlights = Vec::new();
-    let mut push = |text: &mut String, part: &str, style: Option<HighlightStyle>| {
+    let mut push = |text: &mut String, part: &str, style: HighlightStyle| {
         let start = text.len();
         text.push_str(part);
-        if let Some(style) = style {
+        if style != HighlightStyle::default() {
             highlights.push((start..text.len(), style));
         }
     };
-    match parse(template) {
-        Ok(segments) => {
-            for segment in segments {
-                match segment {
-                    Segment::Text(part) => push(&mut text, &part, None),
-                    Segment::Var(path) => match examples.example(&path) {
-                        Example::Mention(mention) => push(
-                            &mut text,
-                            &mention,
-                            Some(HighlightStyle {
-                                color: Some(palette.mention_text),
-                                background_color: Some(palette.mention),
-                                font_weight: Some(FontWeight::MEDIUM),
-                                ..HighlightStyle::default()
-                            }),
-                        ),
-                        Example::Text(name) => push(&mut text, &name, None),
-                        Example::Unknown(path) => push(
-                            &mut text,
-                            &format!("{{{path}}}"),
-                            Some(HighlightStyle {
-                                color: Some(palette.muted),
-                                ..HighlightStyle::default()
-                            }),
-                        ),
+    for (piece, look) in markdown::pieces(&source, rules) {
+        let style = highlight(look, palette);
+        let variable = |c: char| {
+            let ix = u32::from(c).checked_sub(VARIABLES)?;
+            variables.get(usize::try_from(ix).ok()?)
+        };
+        let mut rest = piece.as_str();
+        while let Some((at, c, path)) = rest
+            .char_indices()
+            .find_map(|(at, c)| Some((at, c, variable(c)?)))
+        {
+            push(&mut text, &rest[..at], style);
+            rest = &rest[at + c.len_utf8()..];
+            match examples.example(path) {
+                Example::Mention(mention) => push(
+                    &mut text,
+                    &mention,
+                    HighlightStyle {
+                        color: Some(palette.mention_text),
+                        background_color: Some(palette.mention),
+                        font_weight: style.font_weight.or(Some(FontWeight::MEDIUM)),
+                        ..style
                     },
-                }
+                ),
+                Example::Text(name) => push(&mut text, &name, style),
+                Example::Unknown(path) => push(
+                    &mut text,
+                    &format!("{{{path}}}"),
+                    HighlightStyle {
+                        color: Some(palette.muted),
+                        ..style
+                    },
+                ),
             }
         }
-        // A broken template, which Problems explains, shows as typed.
-        Err(_) => push(&mut text, template, None),
+        push(&mut text, rest, style);
     }
     if edited {
         push(
             &mut text,
             &format!(" {}", t("preview-edited")),
-            Some(HighlightStyle {
+            HighlightStyle {
                 color: Some(palette.muted),
                 ..HighlightStyle::default()
-            }),
+            },
         );
     }
     crate::emoji::styled(
         StyledText::new(text.clone()).with_highlights(highlights),
         &text,
     )
+}
+
+/// `template` with a character of [`VARIABLES`] for each variable, and their paths. A
+/// broken template, which Problems explains, stays as typed.
+fn with_placeholders(template: &str) -> (String, Vec<Vec<String>>) {
+    let Ok(segments) = parse(template) else {
+        return (template.to_owned(), Vec::new());
+    };
+    let (mut source, mut variables) = (String::new(), Vec::new());
+    for segment in segments {
+        match segment {
+            Segment::Text(part) => source.push_str(&part),
+            Segment::Var(path) => {
+                let sign = u32::try_from(variables.len())
+                    .ok()
+                    .and_then(|ix| char::from_u32(VARIABLES + ix));
+                source.extend(sign);
+                variables.push(path);
+            }
+        }
+    }
+    (source, variables)
+}
+
+/// How Discord draws `look`.
+fn highlight(look: Look, palette: &Palette) -> HighlightStyle {
+    HighlightStyle {
+        color: look.muted.then_some(palette.muted),
+        font_weight: look.bold.then_some(FontWeight::BOLD),
+        font_style: look.italic.then_some(FontStyle::Italic),
+        background_color: if look.code {
+            Some(palette.field)
+        } else {
+            look.spoiler.then_some(palette.grey.opacity(0.4))
+        },
+        underline: look.underline.then(|| UnderlineStyle {
+            thickness: px(1.),
+            ..UnderlineStyle::default()
+        }),
+        strikethrough: look.strike.then(|| StrikethroughStyle {
+            thickness: px(1.),
+            ..StrikethroughStyle::default()
+        }),
+        fade_out: None,
+    }
 }
 
 /// The bot's round picture.
@@ -339,7 +400,9 @@ pub(crate) fn message(node: &Node, graph: &Graph, bot: &str, cx: &App) -> AnyEle
                         .child(t("preview-app")),
                 ),
         )
-        .children((!content.is_empty()).then(|| rich(&content, &examples, &palette, edited)))
+        .children(
+            (!content.is_empty()).then(|| rich(&content, Rules::Full, &examples, &palette, edited)),
+        )
         .children(embed(node, &examples, &palette))
         .children(components(node, &palette))
         .children(
@@ -403,7 +466,9 @@ fn embed(node: &Node, examples: &Examples, palette: &Palette) -> Option<impl Int
         .strip_prefix('#')
         .and_then(|hex| u32::from_str_radix(hex, 16).ok())
         .map_or(palette.edge, |hex| rgb(hex).into());
-    let part = |text: &str| (!text.is_empty()).then(|| rich(text, examples, palette, false));
+    let part = |text: &str, rules: Rules| {
+        (!text.is_empty()).then(|| rich(text, rules, examples, palette, false))
+    };
     Some(
         h_flex().mt(px(4.)).child(
             v_flex()
@@ -415,13 +480,13 @@ fn embed(node: &Node, examples: &Examples, palette: &Palette) -> Option<impl Int
                 .border_l_4()
                 .border_color(edge)
                 .bg(palette.embed)
-                .children(part(&title).map(|title| {
+                .children(part(&title, Rules::Inline).map(|title| {
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(palette.name)
                         .child(title)
                 }))
-                .children(part(&description))
+                .children(part(&description, Rules::Full))
                 // The app does not fetch pictures (D-060), so an image is a frame.
                 .children((!image.is_empty()).then(|| {
                     h_flex()
@@ -435,7 +500,7 @@ fn embed(node: &Node, examples: &Examples, palette: &Palette) -> Option<impl Int
                         .child(Icon::new(IconName::Image).with_size(px(16.)))
                         .child(t("preview-image"))
                 }))
-                .children(part(&footer).map(|footer| {
+                .children(part(&footer, Rules::Plain).map(|footer| {
                     div()
                         .text_size(SMALL)
                         .text_color(palette.muted)
@@ -566,6 +631,29 @@ mod tests {
             "edges": []
         }))
         .unwrap()
+    }
+
+    /// A variable is one sign while the markdown is read, whatever its name has in it.
+    #[test]
+    fn variables_do_not_disturb_the_markdown() {
+        let (source, variables) = super::with_placeholders("**{user.name}** _{option.a_b}_ {{x}}");
+        assert_eq!(variables, [vec!["user", "name"], vec!["option", "a_b"]]);
+        let pieces = super::markdown::pieces(&source, super::Rules::Full);
+        let drawn: Vec<_> = pieces
+            .iter()
+            .map(|(text, look)| (text.chars().count(), look.bold, look.italic))
+            .collect();
+        assert_eq!(
+            drawn,
+            [
+                (1, true, false),
+                (1, false, false),
+                (1, false, true),
+                (4, false, false)
+            ]
+        );
+        let broken = "**{user.name";
+        assert_eq!(super::with_placeholders(broken).0, broken);
     }
 
     /// A user option is a person, a second one another; a mention is drawn as one, a

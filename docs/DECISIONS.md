@@ -2829,6 +2829,18 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-075 — Discord's markdown in the preview, and clearing the build cache (D-234)
+- **Date:** 2026-12-22
+- **Choice:**
+  - **"Preview in Discord" (D-224) draws the markdown Discord does:** bold, italic,
+    underline, strikethrough, spoilers, code, headings, lists, quotes and small lines. An
+    embed's title has only the marks within a line, and its footer none. A heading keeps
+    the text's size, and links show as typed.
+  - **Settings shows the size of the build cache and clears it,** after asking. It empties
+    the bots' shared target folder (D-063) and rust-analyzer's (D-178), which grew without
+    end. Built and hosted bots are elsewhere and stay. While cargo holds its lock, nothing
+    is removed.
+
 ### C-074 — The node list, and what else the full review changed (D-234)
 - **Date:** 2026-12-22
 - **Choice:**

@@ -53,6 +53,32 @@ fn nothing_is_installed_at_first() {
     ));
 }
 
+/// Clearing the cache empties what builds left and keeps the built bots, and while cargo
+/// holds its lock it removes nothing.
+#[test]
+fn the_cache_is_cleared_unless_a_build_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let toolchain = empty_toolchain(dir.path());
+    // Nothing was built yet.
+    toolchain.clear_cache().unwrap();
+    let project = ping_project(&dir.path().join("bot"), "Pong!");
+    let bot = toolchain.bot_dir(&project).join("ping-bot");
+    let built = toolchain.target_dir().join("debug/deps/ping.o");
+    let checked = toolchain.analyzer_target_dir().join("debug/ping.rmeta");
+    for file in [&bot, &built, &checked] {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "x").unwrap();
+    }
+    let lock = std::fs::File::create(toolchain.target_dir().join("debug/.cargo-lock")).unwrap();
+    lock.lock().unwrap();
+    assert!(matches!(toolchain.clear_cache(), Err(Error::CacheInUse)));
+    assert!(built.exists() && checked.exists());
+    drop(lock);
+    toolchain.clear_cache().unwrap();
+    assert!(!built.exists() && !checked.exists());
+    assert!(bot.exists());
+}
+
 /// Installs the real toolchain into a temporary folder, builds `/ping`, then measures a
 /// rebuild after a small change (D-038: at most 10 s). Downloads about 300 MB:
 /// `cargo test -p rustbot-toolchain -- --ignored install --nocapture`.
