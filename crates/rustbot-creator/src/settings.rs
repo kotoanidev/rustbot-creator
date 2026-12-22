@@ -189,6 +189,15 @@ pub(crate) fn get(cx: &App) -> &Settings {
         .map_or(&DEFAULT, |store| &store.settings)
 }
 
+/// Settings that are kept nowhere, for a test.
+#[cfg(test)]
+pub(crate) fn keep_nowhere(settings: Settings, cx: &mut App) {
+    cx.set_global(Store {
+        path: None,
+        settings,
+    });
+}
+
 /// Changes the settings, saves them and applies them.
 pub(crate) fn change(cx: &mut App, edit: impl FnOnce(&mut Settings)) {
     let store = cx.global_mut::<Store>();

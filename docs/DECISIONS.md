@@ -2829,6 +2829,14 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-081 — A button on a clickable row (D-234)
+- **Date:** 2026-12-22
+- **Choice:**
+  - **A click on a button is not a click on its row** (`ui::on_row`). "×" by a recent project
+    opened the project instead of taking it off the list, and "+" by Commands, Events and
+    Code folded the section.
+  - **The Discord guide is centred**, as the wizard is, since it has the whole window.
+
 ### C-080 — What driving the app on Windows found (D-234)
 - **Date:** 2026-12-22
 - **Choice:**

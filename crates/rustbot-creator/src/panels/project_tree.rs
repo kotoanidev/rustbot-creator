@@ -22,7 +22,7 @@ use rustbot_core::{GraphKind, MemoryType, NodeId};
 use crate::i18n::{t, t_with};
 use crate::panels::editor::node_name;
 use crate::state::AppState;
-use crate::ui::SMALL;
+use crate::ui::{SMALL, on_row};
 
 pub(crate) struct ProjectTree {
     focus: FocusHandle,
@@ -585,28 +585,34 @@ fn tree_row(
         let this = this.clone();
         row = row.suffix(move |_, cx| {
             let this = this.clone();
-            add_button("add-file", "tree-add-file", cx).on_click(move |_, window, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    this.start_adding(Adding::File, window, cx);
-                });
-            })
+            on_row(
+                add_button("add-file", "tree-add-file", cx).on_click(move |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.start_adding(Adding::File, window, cx);
+                    });
+                }),
+            )
         });
     } else if item.id.as_ref() == GraphKind::Command.dir() {
         let this = this.clone();
         row = row.suffix(move |_, cx| {
             let this = this.clone();
-            add_button("add-command", "tree-add-command", cx).on_click(move |_, window, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    this.start_adding(Adding::Command, window, cx);
-                });
-            })
+            on_row(add_button("add-command", "tree-add-command", cx).on_click(
+                move |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.start_adding(Adding::Command, window, cx);
+                    });
+                },
+            ))
         });
     } else if item.id.as_ref() == GraphKind::Event.dir() {
         let state = state.clone();
         row = row.suffix(move |_, cx| {
             let state = state.clone();
-            add_button("add-event", "tree-add-event", cx)
-                .dropdown_menu(move |menu, _, cx| event_menu(&state, menu, cx))
+            on_row(
+                add_button("add-event", "tree-add-event", cx)
+                    .dropdown_menu(move |menu, _, cx| event_menu(&state, menu, cx)),
+            )
         });
     }
     row
@@ -709,6 +715,13 @@ mod tests {
             );
         });
         assert!(root.join("graphs/commands/ban.json").exists());
+        // "+" is not a click on its row, which would fold it.
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.click("add-event", cx);
+        });
+        cx.run_until_parked();
+        cx.read(|cx| assert!(tree.read(cx).expanded.is_empty()));
     }
 
     /// Events are named after themselves; deleting a graph keeps the others' undo (D-092).

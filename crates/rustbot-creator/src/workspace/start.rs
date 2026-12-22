@@ -505,7 +505,7 @@ fn recent_row(ix: usize, project: &Recent, cx: &mut Context<'_, Workspace>) -> g
             .top(px(16.))
             .invisible()
             .group_hover(group, gpui_kit::Styled::visible)
-            .child(remove),
+            .child(crate::ui::on_row(remove)),
     )
 }
 
@@ -586,6 +586,40 @@ mod tests {
         let other = Recent::read(dir.path().to_owned());
         assert_eq!((other.commands, other.events), (0, 0));
         assert_eq!(other.counts(), "");
+    }
+
+    /// "×" takes a project off the list, and does not open it.
+    #[gpui_kit::test]
+    fn a_recent_project_is_removed_from_the_list(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("bot");
+        crate::workspace::new_project(&root).unwrap();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            let settings = crate::settings::Settings {
+                recent: vec![root.to_str().unwrap().to_owned()],
+                first_run_done: true,
+                ..Default::default()
+            };
+            crate::settings::keep_nowhere(settings, cx);
+        });
+        let (workspace, cx) =
+            cx.add_window_view(|window, cx| super::Workspace::new(None, window, cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            // The button shows while the pointer is on the row.
+            window.hover(("recent", 0usize), cx);
+            window.render_frame(cx);
+            window.click(("recent-remove", 0usize), cx);
+        });
+        cx.run_until_parked();
+        cx.read(|cx| {
+            assert_eq!(crate::settings::get(cx).recent, [""; 0]);
+            assert!(workspace.read(cx).open.is_none());
+        });
     }
 
     #[test]

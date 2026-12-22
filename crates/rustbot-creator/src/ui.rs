@@ -103,6 +103,15 @@ pub(crate) fn page(id: &'static str, content: Div, cx: &App) -> impl IntoElement
         )
 }
 
+/// `button` on a row that is clickable itself: a click on it is not a click on the row.
+pub(crate) fn on_row(button: impl IntoElement) -> impl IntoElement {
+    // The button hears of the click first, and what is under it never does.
+    div()
+        .id("on-row")
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(button)
+}
+
 /// The name of a page or a part of it.
 pub(crate) fn heading(text: String) -> Div {
     div()

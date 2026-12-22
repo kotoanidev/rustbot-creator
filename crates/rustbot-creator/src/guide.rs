@@ -464,7 +464,9 @@ impl Render for Guide {
                     .label(t("wizard-finish"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Close))),
             );
+        // The guide has the whole window, as the wizard does.
         let content = v_flex()
+            .mx_auto()
             .child(header)
             .child(list(steps.into_iter().flatten(), cx));
         page("guide", content, cx)
