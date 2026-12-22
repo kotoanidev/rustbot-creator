@@ -2829,6 +2829,28 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-077 — What the second review changed in running, hosting and releasing (D-234)
+- **Date:** 2026-12-22
+- **Choice:**
+  - **The bot of Run ends with the app,** also in a crash. On Windows it is in a job object
+    (D-206). On Linux the next Run stops the copy that was left, which it finds by its
+    program in `/proc`.
+  - **A hosted bot stops only once its new build is beside it,** and starts again when the
+    update fails. Code edited during the build shows as out of date.
+  - **Between this PC and Cloud** (D-173), the bot leaves the old place last, once the new
+    one has it built. Both questions come before anything is built or deleted.
+  - **Run asks Cloud whether the bot runs** before it pauses it. While it is paused, the
+    user cannot sign out, since nothing could start it again.
+  - **A keyring that is missing and one that is locked** have texts of their own, which say
+    what to do. On Linux the hosted launcher does not ask again after a refusal.
+  - **The hosted log on Windows** is started anew at 1 MB while the bot runs (C-037).
+  - **The systemd unit** does not try again when the app is gone (exit status 203). A folder
+    name systemd cannot run a program from is refused with that reason.
+  - **The Windows installer** starts the hosted bots again also when the update failed or
+    was cancelled.
+  - **The Publish job can run again** after a step failed, and never runs when the workflow
+    is started by hand (D-149).
+
 ### C-076 — What the second review changed in the interface (D-234)
 - **Date:** 2026-12-22
 - **Choice:**

@@ -9,6 +9,9 @@ use std::sync::mpsc::Sender;
 use super::{CANNOT_START, Journal, Service, State, is_package};
 use crate::{Error, LogLine, Stream, forward, io_error};
 
+/// systemd's exit status for a program it cannot run, e.g. since the app was removed.
+const NO_PROGRAM: u8 = 203;
+
 impl Service {
     /// The unit's name, e.g. `rustbot-<id>.service`.
     #[must_use]
@@ -29,8 +32,8 @@ impl Service {
     /// The unit file: the launcher with this project's id and the bot's `package`.
     ///
     /// # Errors
-    /// [`Error::Service`] if the launcher's path is not UTF-8 or `package` is not a
-    /// package name.
+    /// [`Error::Service`] if systemd cannot run a program at the launcher's path, or
+    /// `package` is not a package name.
     pub fn unit(&self, launcher: &Path, package: &str, bot_name: &str) -> Result<String, Error> {
         let launcher = launcher
             .to_str()
@@ -38,24 +41,27 @@ impl Service {
         if !is_package(package) {
             return Err(Error::Service(format!("{package:?} is not a package name")));
         }
-        // `%` starts a specifier and `$` a variable in unit files; control characters
-        // could start a new line, and so a new setting.
+        // systemd takes no program with these in its path, whatever quotes them.
+        if launcher.contains(|c: char| c.is_control() || matches!(c, '\'' | '"' | '\\')) {
+            return Err(Error::Service(format!(
+                "systemd cannot run a program from a folder with an apostrophe, a quotation \
+                 mark or a backslash in its name: {launcher}"
+            )));
+        }
+        // `%` starts a specifier in unit files, and `$` a variable, but not in the path of
+        // the program. Control characters could start a new line, and so a new setting.
         let name: String = bot_name.chars().filter(|c| !c.is_control()).collect();
-        let quoted = launcher
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('%', "%%")
-            .replace('$', "$$");
+        let path = launcher.replace('%', "%%");
         Ok(format!(
             "# Made by RustBot Creator, and rewritten by its \"Update\". Do not edit.\n\
              [Unit]\n\
              Description=Discord bot {name} (RustBot Creator)\n\
              \n\
              [Service]\n\
-             ExecStart=\"{quoted}\" --host {id} {package}\n\
+             ExecStart=\"{path}\" --host {id} {package}\n\
              Restart=on-failure\n\
              RestartSec=10\n\
-             RestartPreventExitStatus={CANNOT_START}\n\
+             RestartPreventExitStatus={CANNOT_START} {NO_PROGRAM}\n\
              \n\
              [Install]\n\
              WantedBy=default.target\n",
@@ -202,20 +208,23 @@ mod tests {
         let service = Service::new(ID).unwrap();
         let unit = service
             .unit(
-                Path::new("/opt/my apps/\"x\"/50%$HOME/rustbot-creator"),
+                Path::new("/opt/my apps/50%$HOME/rustbot-creator"),
                 "my-bot",
                 "Bot\nExecStartPre=/bin/evil %h",
             )
             .unwrap();
-        assert!(
-            unit.contains("ExecStart=\"/opt/my apps/\\\"x\\\"/50%%$$HOME/rustbot-creator\" --host")
-        );
+        assert!(unit.contains("ExecStart=\"/opt/my apps/50%%$HOME/rustbot-creator\" --host"));
         assert!(unit.contains(&format!("--host {ID} my-bot\n")));
         assert!(unit.contains("Description=Discord bot BotExecStartPre=/bin/evil %%h"));
         assert_eq!(unit.matches("ExecStart").count(), 2, "{unit}");
         assert!(unit.lines().all(|line| !line.starts_with("ExecStartPre")));
-        assert!(unit.contains("RestartPreventExitStatus=78"));
+        assert!(unit.contains("RestartPreventExitStatus=78 203\n"));
         assert!(service.unit(Path::new("/x"), "../evil", "Bot").is_err());
+        for folder in ["Ann's apps", "\"x\"", "a\\b", "a\nExecStartPre=/bin/evil"] {
+            let launcher = Path::new("/opt").join(folder).join("rustbot-creator");
+            let error = service.unit(&launcher, "my-bot", "Bot").unwrap_err();
+            assert!(error.to_string().contains(folder), "{error}");
+        }
     }
 
     /// A real round trip through `systemctl --user`: a service whose launcher stops at
@@ -235,6 +244,19 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
         let service = Service::new("00000000-0000-4000-8000-000000000001").unwrap();
+        // systemd itself takes a unit with `$` and `%` in the path.
+        let odd = dir.path().join("50% $HOME");
+        std::fs::create_dir(&odd).unwrap();
+        std::fs::copy(&launcher, odd.join("launcher")).unwrap();
+        let unit = dir.path().join(service.name());
+        let text = service.unit(&odd.join("launcher"), "my-bot", "Test bot");
+        std::fs::write(&unit, text.unwrap()).unwrap();
+        let checked = std::process::Command::new("systemd-analyze")
+            .args(["--user", "verify"])
+            .arg(&unit)
+            .output()
+            .unwrap();
+        assert!(checked.status.success(), "{checked:?}");
         service.install(&launcher, "my-bot", "Test bot").unwrap();
         let mut state = super::State::Starting;
         for _ in 0..50 {

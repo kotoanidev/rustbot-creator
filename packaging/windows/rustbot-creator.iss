@@ -62,7 +62,11 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -NonInteractive -Command ""G
 [Code]
 { A hosted bot's launcher is this app's program without a window, which Windows does not
   replace while it runs and Setup cannot ask to close. So an update stops the hosted bots
-  that run, and starts the same ones again afterwards. }
+  that run, and starts the same ones again afterwards, also when it failed or the user
+  cancelled it. }
+
+var
+  BotsStopped: Boolean;
 
 procedure RunPowerShell(Command: String);
 var
@@ -74,23 +78,42 @@ end;
 
 function StoppedBots: String;
 begin
-  Result := ExpandConstant('''{tmp}\stopped-bots.txt''');
+  Result := ExpandConstant('{tmp}\stopped-bots.txt');
+  { For PowerShell, in its quotes: an apostrophe in the user's folder is doubled. }
+  StringChangeEx(Result, '''', '''''', True);
+  Result := '''' + Result + '''';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if FileExists(ExpandConstant('{app}\rustbot-creator.exe')) then
+  if FileExists(ExpandConstant('{app}\rustbot-creator.exe')) and not BotsStopped then
+  begin
+    BotsStopped := True;
     RunPowerShell('$t = @(Get-ScheduledTask -TaskPath ''\RustBot Creator\'' ' +
       '-ErrorAction SilentlyContinue | Where-Object State -eq Running); ' +
       '$t | Stop-ScheduledTask; $t.TaskName | Set-Content -LiteralPath ' + StoppedBots +
       '; Start-Sleep 2');
+  end;
+end;
+
+procedure StartStoppedBots;
+begin
+  if BotsStopped then
+    RunPowerShell('Get-Content -LiteralPath ' + StoppedBots +
+      ' -ErrorAction SilentlyContinue | ForEach-Object { Start-ScheduledTask ' +
+      '-TaskPath ''\RustBot Creator\'' -TaskName $_ }');
+  BotsStopped := False;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
-    RunPowerShell('Get-Content -LiteralPath ' + StoppedBots +
-      ' -ErrorAction SilentlyContinue | ForEach-Object { Start-ScheduledTask ' +
-      '-TaskPath ''\RustBot Creator\'' -TaskName $_ }');
+    StartStoppedBots;
+end;
+
+{ Every end of Setup, before its temporary folder goes. }
+procedure DeinitializeSetup;
+begin
+  StartStoppedBots;
 end;

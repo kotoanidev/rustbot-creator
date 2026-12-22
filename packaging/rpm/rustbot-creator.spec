@@ -18,7 +18,8 @@ Source0:        %{name}-%{version}.tar.gz
 # Release 1 supports only the tested architecture (D-146).
 ExclusiveArch:  x86_64
 
-BuildRequires:  rust >= 1.92
+# The highest rust-version among the locked crates, wasmtime's.
+BuildRequires:  rust >= 1.97
 BuildRequires:  cargo
 BuildRequires:  gcc
 BuildRequires:  gcc-c++

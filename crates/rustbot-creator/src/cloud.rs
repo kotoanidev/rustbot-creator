@@ -345,7 +345,7 @@ fn path_part(text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::{BufRead as _, BufReader, Read as _, Write as _};
     use std::net::TcpListener;
 
@@ -353,7 +353,9 @@ mod tests {
 
     /// A one-request-per-connection stand-in for Cloud: each request gets the next
     /// canned answer, and the request lines come back for checking.
-    fn cloud(answers: Vec<(u16, &'static str)>) -> (String, std::sync::mpsc::Receiver<String>) {
+    pub(crate) fn cloud(
+        answers: Vec<(u16, &'static str)>,
+    ) -> (String, std::sync::mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let (sender, requests) = std::sync::mpsc::channel();

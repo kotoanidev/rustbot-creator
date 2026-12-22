@@ -177,9 +177,14 @@ impl gpui_kit::EventEmitter<CodeHelp> for AppState {}
 
 impl AppState {
     pub(crate) fn new(project: Project, cx: &mut Context<'_, Self>) -> Self {
-        // Whatever is still waiting for autosave is written when the app quits.
+        // Whatever is still waiting for autosave is written when the app quits. The bot that
+        // Run started stops here: its task holds this state, and Windows ends the app for an
+        // update without dropping either.
         cx.on_app_quit(|this, _| {
             this.save_now();
+            if matches!(this.run, crate::run::Run::Running(_)) {
+                this.run = crate::run::Run::Stopped;
+            }
             crate::host::resume_on_quit(this);
             crate::publish::resume_on_quit(this);
             async {}
@@ -607,6 +612,44 @@ mod tests {
                 assert!(!std::sync::Arc::ptr_eq(&first, &state.generated().unwrap()));
             });
         });
+    }
+
+    /// The bot stops when the app quits, although Run's own task still holds the state.
+    #[gpui_kit::test]
+    fn the_bot_stops_when_the_app_quits(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+        let dir = tempfile::tempdir().unwrap();
+        let project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
+        // It says that it runs, and would go on for a minute.
+        let bot = dir.path().join("bot.cmd");
+        let lines = if cfg!(windows) {
+            "@echo ready\r\n@ping -n 60 127.0.0.1 > nul\r\n"
+        } else {
+            "#!/bin/sh\necho ready\nexec sleep 60\n"
+        };
+        std::fs::write(&bot, lines).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&bot, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let (logs, printed) = std::sync::mpsc::channel();
+        let bot = rustbot_runner::Bot::start(&bot, "t0k3n", None, &logs).unwrap();
+        drop(logs);
+        assert_eq!(printed.recv().unwrap().text, "ready");
+        let state = cx.new(|cx| {
+            let mut state = super::AppState::new(project, cx);
+            state.run = crate::run::Run::Running(bot);
+            state
+        });
+        cx.quit();
+        // Its output ends with it.
+        let minute = std::time::Duration::from_secs(20);
+        assert!(matches!(
+            printed.recv_timeout(minute),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        ));
+        drop(state);
     }
 
     fn level(source: Source, text: &str, stderr: bool) -> Level {

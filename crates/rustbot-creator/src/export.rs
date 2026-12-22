@@ -158,21 +158,23 @@ async fn export(
 }
 
 /// Run's steps up to the build, but in release mode: for the ready build and for hosting
-/// (D-135, D-140). Returns the project, its generated code and the program.
+/// (D-135, D-140). Returns the project, the fingerprint of its code and the program.
 pub(crate) async fn release(
     state: &Entity<AppState>,
     cx: &mut AsyncWindowContext,
-) -> Result<(Project, rustbot_codegen::Output, PathBuf), String> {
+) -> Result<(Project, String, PathBuf), String> {
     let (project, toolchain) = run::check(state, cx).await?;
     let report = run::report(state);
     install(cx, &toolchain, &report).await?;
     let output = run::generate(state, cx)?;
+    // Taken before the build, which lasts minutes: code changed meanwhile is not in it.
+    let version = crate::host::fingerprint(&project, &output);
     run::busy(state, cx, &t("export-building"));
     let built = project.clone();
     let binary = logged(cx, &report, move |log| toolchain.build_release(&built, log))
         .await
         .map_err(|e| t_with("error-build", &[("error", &e.to_string())]))?;
-    Ok((project, output, binary))
+    Ok((project, version, binary))
 }
 
 /// What is already at an export's folder.

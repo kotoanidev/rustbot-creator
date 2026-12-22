@@ -140,13 +140,19 @@ async fn run(state: &Entity<AppState>, cx: &mut AsyncWindowContext) -> Result<()
     let token = cx
         .background_spawn(async move { rustbot_secrets::bot_token(id) })
         .await
-        .map_err(|e| t_with("error-keyring", &[("error", &e.to_string())]))?
+        .map_err(|e| crate::ui::keyring_error(&e))?
         .ok_or_else(|| t("run-no-token"))?;
     let server = rustbot_runner::test_server(&toolchain.bot_dir(&project))
         .ok()
         .flatten();
     let (lines_tx, lines) = mpsc::channel();
-    // One token answers once: the hosted copy waits while this one runs (D-141).
+    // One token answers once: not beside a bot that outlived a crash of the app, and the
+    // hosted copy waits while this one runs (D-141).
+    let program = binary.clone();
+    let leftover = cx.background_spawn(async move { rustbot_runner::stop_leftover(&program) });
+    if leftover.await {
+        state.update(cx, |state, _| state.log(t("run-leftover")));
+    }
     crate::host::pause(state, cx).await;
     crate::publish::pause(state, cx).await;
     let bot = match Bot::start(&binary, &token, server.as_deref(), &lines_tx) {

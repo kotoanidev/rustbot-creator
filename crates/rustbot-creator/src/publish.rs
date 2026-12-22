@@ -20,6 +20,8 @@ const TICKS_PER_CHECK: u32 = 3;
 const CHECKS_PER_BACKUPS: u32 = 10;
 /// A sign-in waits this long for the browser.
 const LOGIN_TIME: Duration = Duration::from_secs(600);
+/// So many looks at a build in a row may find no network.
+const UNANSWERED: u32 = 15;
 
 /// RustBot Cloud as last seen.
 #[derive(Default)]
@@ -52,9 +54,7 @@ impl Published {
     }
 
     pub(crate) fn running(&self) -> bool {
-        self.bot
-            .as_ref()
-            .is_some_and(|bot| matches!(bot.state.as_str(), "running" | "starting"))
+        self.bot.as_ref().is_some_and(runs)
     }
 
     /// The status bar's text, e.g. "Cloud: running · out of date".
@@ -95,6 +95,10 @@ impl Published {
         self.backups.clear();
         self.cursor = None;
     }
+}
+
+fn runs(bot: &cloud::Bot) -> bool {
+    matches!(bot.state.as_str(), "running" | "starting")
 }
 
 /// What an error says to the user.
@@ -212,6 +216,9 @@ fn saw(state: &mut AppState, (name, bot, backups, logs): Answer, cx: &mut Contex
         state.published.forget_session();
         let _ = rustbot_secrets::delete_cloud_session();
         state.log_error(t("cloud-signed-out"));
+        if std::mem::take(&mut state.published.paused) {
+            state.log_error(t("cloud-paused-left"));
+        }
         cx.notify();
         return;
     }
@@ -304,7 +311,7 @@ async fn wait_for_login(
                 let kept = session.clone();
                 cx.background_spawn(async move { rustbot_secrets::set_cloud_session(&kept) })
                     .await
-                    .map_err(|e| t_with("error-keyring", &[("error", &e.to_string())]))?;
+                    .map_err(|e| crate::ui::keyring_error(&e))?;
                 return Ok((session, name));
             }
             Err(e) => return Err(describe(&e)),
@@ -317,6 +324,14 @@ pub(crate) fn sign_out(state: &Entity<AppState>, cx: &mut App) {
     let Some(client) = signed_client(state.read(cx)) else {
         return;
     };
+    // Signed out, nothing could start the bot that Run paused.
+    if state.read(cx).published.paused {
+        state.update(cx, |state, cx| {
+            state.log_error(t("cloud-paused-sign-out"));
+            cx.notify();
+        });
+        return;
+    }
     let state = state.clone();
     cx.spawn(async move |cx| {
         cx.background_spawn(async move {
@@ -335,7 +350,8 @@ pub(crate) fn sign_out(state: &Entity<AppState>, cx: &mut App) {
 }
 
 /// "Publish" and "Update": the sources go to Cloud, which builds and runs them (D-159).
-/// The first time asks to send the token (D-161), and local hosting goes first (D-173).
+/// The first time asks to send the token (D-161). Local hosting ends once Cloud has the
+/// bot built (D-173).
 pub(crate) fn publish(state: Entity<AppState>, window: &mut Window, cx: &mut App) {
     if !matches!(state.read(cx).run, Run::Stopped) {
         return;
@@ -380,9 +396,6 @@ async fn deploy(
     hosted: bool,
     cx: &mut AsyncWindowContext,
 ) -> Result<(), String> {
-    if hosted {
-        crate::host::unhost(state, cx).await?;
-    }
     let project = run::checked(state, cx)?;
     let output = run::generate(state, cx)?;
     let codegen = crate::host::fingerprint(&project, &output);
@@ -392,7 +405,7 @@ async fn deploy(
         let token = cx
             .background_spawn(async move { rustbot_secrets::bot_token(id) })
             .await
-            .map_err(|e| t_with("error-keyring", &[("error", &e.to_string())]))?
+            .map_err(|e| crate::ui::keyring_error(&e))?
             .ok_or_else(|| t("run-no-token"))?;
         call(cx, client, move |c| c.set_token(id, &token))
             .await
@@ -405,14 +418,16 @@ async fn deploy(
     .await
     .map_err(|e| describe(&e))?;
     run::busy(state, cx, &t("cloud-building"));
+    let mut unanswered = 0;
     let (state_now, log) = loop {
         cx.background_executor().timer(TICK).await;
         let deploy = deploy.clone();
-        let (now, log) = call(cx, client, move |c| c.deploy_state(id, &deploy))
-            .await
-            .map_err(|e| describe(&e))?;
-        if now == "done" || now == "failed" {
-            break (now, log);
+        match call(cx, client, move |c| c.deploy_state(id, &deploy)).await {
+            Ok((now, log)) if now == "done" || now == "failed" => break (now, log),
+            Ok(_) => unanswered = 0,
+            // Cloud builds on without the app, so a moment without a network is waited out.
+            Err(cloud::Error::Network(_)) if unanswered < UNANSWERED => unanswered += 1,
+            Err(e) => return Err(describe(&e)),
         }
     };
     if state_now == "failed" {
@@ -424,14 +439,15 @@ async fn deploy(
         });
         return Err(t("cloud-build-failed"));
     }
+    // Only now, when nothing about the bot can fail any more, does it leave this PC.
+    if hosted {
+        crate::host::unhost(state, cx).await?;
+    }
     // A running bot already moved onto the new build; a stopped one starts now.
     let bot = call(cx, client, move |c| c.bot(id))
         .await
         .map_err(|e| describe(&e))?;
-    if bot
-        .as_ref()
-        .is_some_and(|bot| !matches!(bot.state.as_str(), "running" | "starting"))
-    {
+    if bot.as_ref().is_some_and(|bot| !runs(bot)) {
         call(cx, client, move |c| c.switch(id, true))
             .await
             .map_err(|e| describe(&e))?;
@@ -532,21 +548,43 @@ pub(crate) async fn delete_now(
     })
 }
 
-/// Hosting locally first deletes the Cloud copy, after asking (D-173). Whether hosting may
-/// go on.
-pub(crate) async fn leave_cloud(state: &Entity<AppState>, cx: &mut AsyncWindowContext) -> bool {
-    let Some((client, id)) = state.read_with(cx, |state, _| {
-        let client = signed_client(state)?;
-        state.published.bot.as_ref()?;
-        Some((client, state.project.manifest.id))
-    }) else {
-        return true;
-    };
-    let (title, detail) = (t("cloud-leave-title"), t("cloud-leave-detail"));
-    if !ask(cx, &title, &detail, &t("cloud-leave")).await {
-        return false;
+/// The bot's copy in Cloud, which hosting on this PC takes the place of (D-173).
+pub(crate) struct CloudCopy {
+    client: Client,
+    id: uuid::Uuid,
+    running: bool,
+}
+
+impl CloudCopy {
+    /// The project's copy, if it is published.
+    pub(crate) fn of(state: &AppState) -> Option<Self> {
+        Some(Self {
+            client: signed_client(state)?,
+            id: state.project.manifest.id,
+            running: state.published.bot.as_ref().map(runs)?,
+        })
     }
-    delete_now(state, &client, id, false, cx).await
+
+    /// Whether the user agrees that it goes.
+    pub(crate) async fn ask(cx: &mut AsyncWindowContext) -> bool {
+        let (title, detail) = (t("cloud-leave-title"), t("cloud-leave-detail"));
+        ask(cx, &title, &detail, &t("cloud-leave")).await
+    }
+
+    /// Stops it, or starts it again if it ran.
+    pub(crate) async fn switch(&self, on: bool, cx: &mut AsyncWindowContext) -> Result<(), String> {
+        if on && !self.running {
+            return Ok(());
+        }
+        let id = self.id;
+        call(cx, &self.client, move |c| c.switch(id, on))
+            .await
+            .map_err(|e| describe(&e))
+    }
+
+    pub(crate) async fn delete(self, state: &Entity<AppState>, cx: &mut AsyncWindowContext) {
+        delete_now(state, &self.client, self.id, false, cx).await;
+    }
 }
 
 /// "Restore…" a backup (D-174): Cloud backs up the current memory first.
@@ -608,22 +646,23 @@ pub(crate) fn download(state: Entity<AppState>, backup: String, window: &mut Win
 
 /// Stops the Cloud bot while Run tests this one (D-173).
 pub(crate) async fn pause(state: &Entity<AppState>, cx: &mut AsyncWindowContext) {
-    let Some((client, id)) = state.read_with(cx, |state, _| {
-        state
-            .published
-            .running()
-            .then(|| signed_client(state).map(|c| (c, state.project.manifest.id)))
-            .flatten()
-    }) else {
+    let Some(copy) = state.read_with(cx, |state, _| CloudCopy::of(state)) else {
         return;
     };
-    let stopped = call(cx, &client, move |c| c.switch(id, false)).await;
+    // Asked now, not from the last look: a Stop just before may have started it again.
+    let id = copy.id;
+    let stopped = call(cx, &copy.client, move |c| match c.bot(id)? {
+        Some(bot) if runs(&bot) => c.switch(id, false).map(|()| true),
+        _ => Ok(false),
+    });
+    let stopped = stopped.await;
     state.update(cx, |state, cx| {
         match stopped {
-            Ok(()) => {
+            Ok(true) => {
                 state.published.paused = true;
                 state.log(t("cloud-paused-log"));
             }
+            Ok(false) => {}
             Err(e) => state.log_error(describe(&e)),
         }
         cx.notify();
@@ -663,20 +702,105 @@ pub(crate) fn resume_on_quit(state: &mut AppState) {
     state.published.paused = false;
 }
 
+/// A published bot, for tests.
+#[cfg(test)]
+pub(crate) fn bot_for_test(state: &str) -> cloud::Bot {
+    cloud::Bot {
+        state: state.to_owned(),
+        deployed_at: None,
+        codegen: String::new(),
+        memory_kb: None,
+        has_token: true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Published, describe};
-    use crate::cloud::{Bot, Error};
-    use crate::i18n::t;
+    use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
-    fn bot(state: &str) -> Bot {
-        Bot {
-            state: state.to_owned(),
-            deployed_at: None,
-            codegen: String::new(),
-            memory_kb: None,
-            has_token: true,
-        }
+    use super::{Published, bot_for_test as bot, describe};
+    use crate::cloud::Error;
+    use crate::cloud::tests::cloud;
+    use crate::i18n::t;
+    use crate::state::AppState;
+
+    /// A project whose bot is published at `address`, last seen `seen`.
+    fn published(address: &str, seen: &str, cx: &mut TestAppContext) -> Entity<AppState> {
+        let dir = tempfile::tempdir().unwrap();
+        let project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
+        cx.update(gpui_kit::init);
+        cx.new(|cx| {
+            let mut state = AppState::new(project, cx);
+            state.published = Published::signed_in_for_test(address, "Alice");
+            state.published.bot = Some(bot(seen));
+            state
+        })
+    }
+
+    /// Run asks Cloud whether the bot runs, since the last look may be older than a Stop
+    /// that started it again.
+    #[gpui_kit::test]
+    fn run_pauses_a_bot_last_seen_stopped(cx: &mut TestAppContext) {
+        let (address, requests) = cloud(vec![
+            (
+                200,
+                r#"{"state":"running","deployed_at":null,"codegen":"","memory_kb":null,"has_token":true}"#,
+            ),
+            (200, "{}"),
+        ]);
+        let state = published(&address, "stopped", cx);
+        let cx = cx.add_empty_window();
+        let running = state.clone();
+        cx.update(|window, cx| {
+            window
+                .spawn(cx, async move |cx| super::pause(&running, cx).await)
+                .detach();
+        });
+        cx.run_until_parked();
+        assert!(requests.recv().unwrap().starts_with("GET "));
+        let switched = requests.recv().unwrap();
+        assert!(switched.contains("stop"), "{switched}");
+        assert!(state.read_with(cx, |state, _| state.published.paused));
+    }
+
+    /// Signed out, nothing could start the bot again that Run paused.
+    #[gpui_kit::test]
+    fn a_paused_bot_keeps_its_user_signed_in(cx: &mut TestAppContext) {
+        let state = published("http://127.0.0.1:9", "stopped", cx);
+        state.update(cx, |state, _| state.published.paused = true);
+        cx.update(|cx| super::sign_out(&state, cx));
+        cx.run_until_parked();
+        state.read_with(cx, |state, _| {
+            assert!(state.published.signed_in());
+            assert_eq!(state.logs.last().unwrap().text, t("cloud-paused-sign-out"));
+        });
+    }
+
+    /// Hosting on this PC stays when the bot cannot be published.
+    #[gpui_kit::test]
+    fn a_bot_with_problems_stays_hosted(cx: &mut TestAppContext) {
+        let _texts = crate::i18n::TEXT_LOCK.lock();
+        let hosted = Some(rustbot_runner::service::State::Running);
+        let state = published("http://127.0.0.1:9", "stopped", cx);
+        let cx = cx.add_empty_window();
+        // After the first look at the real service, which found none.
+        cx.run_until_parked();
+        state.update(cx, |state, cx| {
+            state.hosted.state = hosted;
+            state.edit(false, cx, |file, _| {
+                for node in file.graph.nodes.values_mut() {
+                    node.props.clear();
+                }
+            });
+        });
+        cx.update(|window, cx| super::publish(state.clone(), window, cx));
+        cx.run_until_parked();
+        cx.simulate_prompt_answer(&t("cloud-unhost"));
+        cx.run_until_parked();
+        state.read_with(cx, |state, _| {
+            assert_eq!(state.logs.last().unwrap().text, t("run-has-problems"));
+            assert_eq!(state.hosted.state, hosted);
+        });
     }
 
     #[test]

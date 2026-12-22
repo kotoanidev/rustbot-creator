@@ -100,6 +100,40 @@ while :; do sleep 0.05; done"#,
     ));
 }
 
+/// A bot whose app is gone is stopped, also when a new build has replaced its program, and
+/// no other program is.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_leftover_bot_is_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(dir.path()).unwrap();
+    // A shell that waits for a line, until its input closes.
+    let start = |name: &str| {
+        let program = dir.join(name);
+        std::fs::copy("/bin/sh", &program).unwrap();
+        let mut child = std::process::Command::new(&program)
+            .args(["-c", "read line"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take().unwrap();
+        (program, child, input)
+    };
+    let (program, mut bot, _input) = start("my-bot");
+    let (_, mut other, _other_input) = start("my-bot-2");
+    // The bot is this test's child, so it is gone from /proc once somebody waits for it.
+    let waiting = std::thread::spawn(move || bot.wait().unwrap());
+    let next = dir.join("next");
+    std::fs::copy("/bin/sh", &next).unwrap();
+    std::fs::rename(&next, &program).unwrap();
+    assert!(rustbot_runner::stop_leftover(&program));
+    assert!(!waiting.join().unwrap().success());
+    assert!(!rustbot_runner::stop_leftover(&program));
+    assert_eq!(other.try_wait().unwrap(), None);
+    other.kill().unwrap();
+    other.wait().unwrap();
+}
+
 #[test]
 fn test_server_is_stored_per_bot() {
     let dir = tempfile::tempdir().unwrap();

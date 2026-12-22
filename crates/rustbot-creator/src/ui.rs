@@ -23,6 +23,17 @@ pub(crate) const CAPS: Rems = rems(11. / 13.);
 /// A title over a form, such as the selected node's name.
 pub(crate) const TITLE: Rems = rems(14. / 13.);
 
+/// What a keyring error says to the user.
+pub(crate) fn keyring_error(error: &rustbot_secrets::Error) -> String {
+    use rustbot_secrets::Error;
+    let key = match error {
+        Error::Missing(_) => "error-keyring-missing",
+        Error::Locked(_) => "error-keyring-locked",
+        Error::Other(_) => "error-keyring",
+    };
+    crate::i18n::t_with(key, &[("error", &error.to_string())])
+}
+
 /// Empties the field of a secret that is kept elsewhere now, unless another was typed
 /// since.
 pub(crate) fn clear_kept(

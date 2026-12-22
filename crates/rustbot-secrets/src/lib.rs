@@ -9,11 +9,37 @@ use uuid::Uuid;
 /// The keyring service of every entry: the app id (D-061).
 pub const SERVICE: &str = "io.github.kotoanidev.RustBotCreator";
 
-/// Why the keyring could not be used, e.g. no Secret Service is running or the user
-/// refused to unlock it.
+/// Why the keyring could not be used.
 #[derive(Debug, thiserror::Error)]
-#[error("the system keyring: {0}")]
-pub struct Error(#[from] keyring::Error);
+pub enum Error {
+    /// No keyring answered when this program first asked for one, e.g. because no Secret
+    /// Service runs. It is asked again only once the program is started again.
+    #[error("no system keyring answers: {0}")]
+    Missing(String),
+    /// The keyring stays locked, e.g. because the user refused to unlock it.
+    #[error("the system keyring is locked: {0}")]
+    Locked(String),
+    /// Anything else.
+    #[error("the system keyring: {0}")]
+    Other(#[source] keyring::Error),
+}
+
+impl From<keyring::Error> for Error {
+    fn from(error: keyring::Error) -> Self {
+        match error {
+            // Says only that there is no store. Why is in the store's status.
+            keyring::Error::NoDefaultStore => Self::Missing(
+                keyring::Entry::store_status()
+                    .as_ref()
+                    .err()
+                    .unwrap_or(&error)
+                    .to_string(),
+            ),
+            keyring::Error::NoStorageAccess(why) => Self::Locked(why.to_string()),
+            _ => Self::Other(error),
+        }
+    }
+}
 
 fn bot_token_entry(project: Uuid) -> Result<keyring::Entry, Error> {
     Ok(keyring::Entry::new(
@@ -121,5 +147,22 @@ pub fn delete_cloud_session() -> Result<(), Error> {
     match cloud_session_entry()?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(e.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+
+    /// Why there is no keyring is told apart from one that is only locked, which the user
+    /// can do something about at once.
+    #[test]
+    fn errors_say_what_is_wrong() {
+        let missing = Error::from(keyring::Error::NoDefaultStore);
+        assert!(matches!(missing, Error::Missing(_)), "{missing}");
+        let refused = keyring::Error::NoStorageAccess("prompt dismissed".into());
+        assert!(matches!(Error::from(refused), Error::Locked(_)));
+        let broken = keyring::Error::PlatformFailure("no answer".into());
+        assert!(matches!(Error::from(broken), Error::Other(_)));
     }
 }

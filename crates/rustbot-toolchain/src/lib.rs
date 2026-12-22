@@ -707,10 +707,10 @@ pub fn install_c_compiler_command() -> Option<Command> {
 fn install_command_on(path: &std::ffi::OsStr) -> Option<Command> {
     // apt knows no packages, or old ones, until it reads the lists again. Another source's
     // list that cannot be read does not stop the installation.
-    let apt = "apt-get update; apt-get install -y build-essential";
+    const APT: &str = "apt-get update; apt-get install -y build-essential";
     let arguments = [
         ("dnf", &["dnf", "install", "-y", "gcc"][..]),
-        ("apt-get", &["sh", "-c", apt][..]),
+        ("apt-get", &["sh", "-c", APT][..]),
         (
             "pacman",
             &["pacman", "-S", "--needed", "--noconfirm", "base-devel"][..],

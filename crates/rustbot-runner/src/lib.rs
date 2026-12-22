@@ -62,10 +62,13 @@ pub struct LogLine {
     pub text: String,
 }
 
-/// A running bot. Dropping it stops the bot.
+/// A running bot. Dropping it stops the bot. On Windows the bot also ends when this program
+/// does not get to that, e.g. in a crash; elsewhere [`stop_leftover`] ends it later.
 #[derive(Debug)]
 pub struct Bot {
     child: Child,
+    #[cfg(windows)]
+    _leash: Option<job::Leash>,
 }
 
 impl Bot {
@@ -106,7 +109,12 @@ impl Bot {
         if let Some(err) = child.stderr.take() {
             forward(err, Stream::Stderr, logs.clone());
         }
-        Ok(Self { child })
+        Ok(Self {
+            // Without it the bot runs all the same.
+            #[cfg(windows)]
+            _leash: job::Leash::hold(&child).ok(),
+            child,
+        })
     }
 
     /// How the bot exited, or `None` while it runs.
@@ -159,6 +167,52 @@ impl Bot {
 impl Drop for Bot {
     fn drop(&mut self) {
         let _ = self.stop(Duration::from_secs(5));
+    }
+}
+
+/// Stops a bot that runs from `binary` and that this program did not start: the app that
+/// did crashed or was killed, and the bot would answer beside the next one. Returns whether
+/// there was one.
+///
+/// Linux only. On Windows a bot ends with its app.
+#[must_use]
+pub fn stop_leftover(binary: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let running = || -> Vec<String> {
+            let mut replaced = binary.as_os_str().to_owned();
+            replaced.push(" (deleted)");
+            let own = |exe: &Path| exe == binary || exe.as_os_str() == replaced;
+            let processes = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+            processes
+                .filter(|process| {
+                    std::fs::read_link(process.path().join("exe")).is_ok_and(|exe| own(&exe))
+                })
+                .filter_map(|process| process.file_name().into_string().ok())
+                .collect()
+        };
+        // Asked first, as a bot's own app does, and killed after 5 s.
+        let mut found = false;
+        for (signal, tries) in [("-INT", 100), ("-KILL", 20)] {
+            let bots = running();
+            if bots.is_empty() {
+                break;
+            }
+            found = true;
+            let _ = Command::new("kill").arg(signal).args(bots).status();
+            for _ in 0..tries {
+                if running().is_empty() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        found
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = binary;
+        false
     }
 }
 

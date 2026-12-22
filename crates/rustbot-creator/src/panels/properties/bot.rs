@@ -522,6 +522,6 @@ fn token_status(found: Result<bool, rustbot_secrets::Error>) -> (String, bool) {
     match found {
         Ok(true) => (t("bot-token-saved"), false),
         Ok(false) => (t("bot-token-missing"), false),
-        Err(e) => (t_with("error-keyring", &[("error", &e.to_string())]), true),
+        Err(e) => (crate::ui::keyring_error(&e), true),
     }
 }

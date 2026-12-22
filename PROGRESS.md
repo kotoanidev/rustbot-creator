@@ -759,11 +759,9 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
    ✅ The largest files are split into modules, code moves only: the registry, Properties,
    the graph editor and the command generator. After it, the generated bots and every
    template built against djs-rs on Windows.
-   A second, independent review by area ran on commit `2be0fae` and made 52 findings. ✅ The
-   interface, GitHub, the guide and the Rust installation are fixed (C-076). ⏳ Left: the
-   test bot that outlives a crash, the keyring's messages, the hosted unit and launcher,
-   the Windows installer, the release workflow, and the order of steps in hosting and
-   publishing to Cloud. `rustbot-core` and `rustbot-codegen` had no second reviewer.
+   ✅ A second, independent review by area ran on commit `2be0fae` and made 52 findings. All
+   are fixed (C-076, C-077). The changed installer steps run only in the Release workflow.
+   ⏳ `rustbot-core` and `rustbot-codegen` had no second reviewer.
 4. ⏳ The interface, the features and the rest. Done: Discord's markdown in the preview and
    "Clear" for the build cache (C-075), both tested but not yet looked at in the running
    app. Next: a look at every screen in both themes and languages with the driver (the

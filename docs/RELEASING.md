@@ -95,7 +95,9 @@ installer from GitHub Releases and winget. A `vX.Y.Z` tag releases everything.
    ```
 
 5. Watch the workflow publish the .deb, the tarball, the installer, the release, the
-   apt repository and the AUR package, and Copr build the RPMs.
+   apt repository and the AUR package, and Copr build the RPMs. If a step of "Publish"
+   fails, e.g. because AUR is down, fix the cause and choose "Re-run failed jobs": the
+   steps that worked change nothing the second time.
 6. Download the workflow's `winget-manifests` artifact and open a pull request with it
    to `microsoft/winget-pkgs`, e.g. with `wingetcreate submit <its folder>`.
 7. Install from Copr (Fedora and openSUSE), apt, the AUR, the tarball and the Windows

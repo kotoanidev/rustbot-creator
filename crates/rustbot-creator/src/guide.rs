@@ -138,7 +138,7 @@ impl Guide {
                         None => match rustbot_secrets::bot_token(project) {
                             Ok(Some(token)) => token,
                             Ok(None) => return Found::NoToken,
-                            Err(error) => return Found::Failed(error.to_string()),
+                            Err(error) => return Found::Failed(crate::ui::keyring_error(&error)),
                         },
                     };
                     match discord::bot(&token) {
@@ -208,7 +208,7 @@ impl Guide {
             let result = cx
                 .background_spawn(async move {
                     let token = rustbot_secrets::bot_token(project)
-                        .map_err(|error| error.to_string())?
+                        .map_err(|error| crate::ui::keyring_error(&error))?
                         .ok_or_else(|| t("guide-token-first"))?;
                     discord::servers(&token).map_err(message)
                 })

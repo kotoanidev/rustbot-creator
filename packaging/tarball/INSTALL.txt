@@ -20,7 +20,7 @@ copy of Rust, about 1 GB. Nothing is installed without asking.
 This archive does not update itself. For a new version, download its archive from
 https://github.com/kotoanidev/rustbot-creator/releases and copy it in the same way.
 
-Remove it:
+Remove it. If the app hosts a bot, stop that first: "Remove…" in the bot's settings.
 
     rm ~/.local/bin/rustbot-creator
     rm ~/.local/share/applications/io.github.kotoanidev.RustBotCreator.desktop

@@ -199,7 +199,8 @@ pub(crate) fn connect(state: &Entity<AppState>, cx: &mut App) {
         let kept = token.clone();
         let stored = cx
             .background_spawn(async move {
-                rustbot_secrets::set_github_token(&kept).map_err(|e| e.to_string())?;
+                rustbot_secrets::set_github_token(&kept)
+                    .map_err(|e| crate::ui::keyring_error(&e))?;
                 Github::default().user(&kept).map_err(|e| e.to_string())
             })
             .await;

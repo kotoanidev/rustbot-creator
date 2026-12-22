@@ -1,4 +1,4 @@
-//! The launcher's bot ends with the launcher on Windows (D-206).
+//! On Windows a bot ends with the program that started it (D-206).
 
 #![cfg(windows)]
 
@@ -59,6 +59,53 @@ fn a_bot_ends_with_its_launcher() {
         assert!(
             ended.elapsed() < Duration::from_secs(10),
             "the bot outlived its launcher"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A bot that Run started ends with the app too, also when the app is killed.
+#[test]
+fn a_bot_ends_with_its_app() {
+    if let Ok(script) = std::env::var(ROLE) {
+        let (logs, lines) = std::sync::mpsc::channel();
+        let script = std::path::Path::new(&script);
+        let _bot = rustbot_runner::Bot::start(script, "t0k3n", None, &logs).unwrap();
+        println!("\n{}", lines.recv().unwrap().text);
+        std::thread::sleep(Duration::from_secs(60));
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("bot.cmd");
+    // The file it writes to cannot be deleted while it runs.
+    std::fs::write(
+        &script,
+        "@echo ready\r\n@ping -n 60 127.0.0.1 > held.txt\r\n",
+    )
+    .unwrap();
+    let mut app = launcher("a_bot_ends_with_its_app", script.to_str().unwrap())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ready = BufReader::new(app.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok)
+        .any(|line| line == "ready");
+    assert!(ready);
+    let held = dir.path().join("held.txt");
+    let started = Instant::now();
+    while !held.exists() {
+        assert!(started.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(std::fs::remove_file(&held).is_err());
+    app.kill().unwrap();
+    app.wait().unwrap();
+    let ended = Instant::now();
+    while std::fs::remove_file(&held).is_err() {
+        assert!(
+            ended.elapsed() < Duration::from_secs(10),
+            "the bot outlived its app"
         );
         std::thread::sleep(Duration::from_millis(50));
     }

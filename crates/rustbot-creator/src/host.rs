@@ -16,6 +16,7 @@ use rustbot_runner::service::{self, Service, State};
 
 use crate::i18n::{t, t_with};
 use crate::install::ask;
+use crate::publish::CloudCopy;
 use crate::run::{self, Run};
 use crate::state::{AppState, Line, Source};
 
@@ -72,6 +73,7 @@ pub(crate) const AVAILABLE: bool = cfg!(any(target_os = "linux", windows));
 const LOG_LIMIT: u64 = 1024 * 1024;
 
 /// What one try of the launcher leads to.
+#[derive(Debug, PartialEq)]
 enum Next {
     /// Stop with this exit code.
     Exit(ExitCode),
@@ -149,10 +151,9 @@ fn start_bot(
             );
             return Next::Exit(ExitCode::from(service::CANNOT_START));
         }
-        // Right after login the keyring may not be open yet.
         Err(e) => {
             note(&format!("The keyring cannot be read: {e}"));
-            return Next::Retry;
+            return without_keyring(&e, cfg!(windows));
         }
     };
     // Its commands are global (D-055), and its data.json is the one Run uses (D-143).
@@ -170,20 +171,7 @@ fn start_bot(
     #[cfg(not(unix))]
     let error = {
         let log_file = dir.join(HOSTED).join(service::LOG_FILE);
-        rotate(&log_file);
-        let opened = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log_file);
-        let (out, err) = match opened.and_then(|file| Ok((file.try_clone()?, file))) {
-            Ok(files) => files,
-            Err(error) => {
-                note(&format!("{}: {error}", log_file.display()));
-                return Next::Retry;
-            }
-        };
-        command.stdout(out).stderr(err);
-        match rustbot_runner::hide_console(&mut command).status() {
+        match run_logged(&mut command, &log_file) {
             Ok(status) if status.success() => return Next::Exit(ExitCode::SUCCESS),
             Ok(status) if status.code() == Some(i32::from(service::CANNOT_START)) => {
                 return Next::Exit(ExitCode::from(service::CANNOT_START));
@@ -199,22 +187,96 @@ fn start_bot(
     Next::Exit(ExitCode::from(service::CANNOT_START))
 }
 
-/// Starts a new hosted log file when it grew too big, keeping one old one.
+/// What a keyring that cannot be read leads to. Right after login it may not be open yet,
+/// so the launcher tries again. But when the user refused to unlock it, every try would ask
+/// them again, except on `windows`, whose keyring never asks.
+fn without_keyring(error: &rustbot_secrets::Error, windows: bool) -> Next {
+    if matches!(error, rustbot_secrets::Error::Locked(_)) && !windows {
+        Next::Exit(ExitCode::from(service::CANNOT_START))
+    } else {
+        Next::Retry
+    }
+}
+
+/// Runs the bot, and writes what it prints to the hosted log file, which can so be started
+/// anew while the bot runs.
 #[cfg(not(unix))]
-fn rotate(path: &std::path::Path) {
-    if fs::metadata(path).is_ok_and(|m| m.len() > LOG_LIMIT) {
-        let _ = fs::rename(path, path.with_extension("log.old"));
+fn run_logged(
+    command: &mut std::process::Command,
+    log_file: &std::path::Path,
+) -> std::io::Result<std::process::ExitStatus> {
+    use std::io::{BufRead as _, BufReader, Read};
+    use std::process::Stdio;
+    let mut bot = rustbot_runner::hide_console(command)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let outputs: [Option<Box<dyn Read + Send>>; 2] = [
+        bot.stdout.take().map(|out| Box::new(out) as _),
+        bot.stderr.take().map(|err| Box::new(err) as _),
+    ];
+    let log = std::sync::Mutex::new(HostedLog::new(log_file));
+    std::thread::scope(|scope| {
+        for output in outputs.into_iter().flatten() {
+            scope.spawn(|| {
+                let mut output = BufReader::new(output);
+                let mut line = Vec::new();
+                while output.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+                    if let Ok(mut log) = log.lock() {
+                        log.write(&line);
+                    }
+                    line.clear();
+                }
+            });
+        }
+    });
+    bot.wait()
+}
+
+/// The hosted log file. It is started anew when it grows too big, keeping one old one.
+#[cfg(not(unix))]
+struct HostedLog<'a> {
+    path: &'a std::path::Path,
+    /// The open file and its size.
+    file: Option<(fs::File, u64)>,
+}
+
+#[cfg(not(unix))]
+impl<'a> HostedLog<'a> {
+    fn new(path: &'a std::path::Path) -> Self {
+        Self { path, file: None }
+    }
+
+    /// Adds `lines`. What cannot be written is lost, and the bot runs on.
+    fn write(&mut self, lines: &[u8]) {
+        use std::io::Write as _;
+        if self.file.as_ref().is_none_or(|(_, size)| *size > LOG_LIMIT) {
+            self.file = None;
+            if fs::metadata(self.path).is_ok_and(|m| m.len() > LOG_LIMIT) {
+                let _ = fs::rename(self.path, self.path.with_extension("log.old"));
+            }
+            let file = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(self.path);
+            self.file = file.ok().map(|file| {
+                let size = file.metadata().map_or(0, |m| m.len());
+                (file, size)
+            });
+        }
+        if let Some((file, size)) = &mut self.file
+            && file.write_all(lines).is_ok()
+        {
+            *size += lines.len() as u64;
+        }
     }
 }
 
 /// Adds a line to the hosted log file.
 #[cfg(not(unix))]
 fn append_log(path: &std::path::Path, line: &str) {
-    use std::io::Write as _;
-    rotate(path);
-    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(file, "{line}");
-    }
+    HostedLog::new(path).write(format!("{line}\n").as_bytes());
 }
 
 /// Stops the service and waits until its bot has ended, so that what comes next never runs
@@ -352,10 +414,11 @@ pub(crate) fn host(state: Entity<AppState>, window: &mut Window, cx: &mut App) {
         return;
     }
     let first = !state.read(cx).hosted.is_hosted();
+    // A bot runs in one place at a time (D-173).
+    let copy = first.then(|| CloudCopy::of(state.read(cx))).flatten();
     window
         .spawn(cx, async move |cx| {
-            // A bot runs in one place at a time (D-173).
-            if first && !crate::publish::leave_cloud(&state, cx).await {
+            if copy.is_some() && !CloudCopy::ask(cx).await {
                 return;
             }
             let detail = t("host-confirm-detail");
@@ -365,7 +428,7 @@ pub(crate) fn host(state: Entity<AppState>, window: &mut Window, cx: &mut App) {
             if !run::begin(&state, cx, &t("host-busy")) {
                 return;
             }
-            let result = snapshot(&state, cx).await;
+            let result = snapshot(&state, copy, cx).await;
             if result.is_ok() {
                 state.update(cx, |state, _| {
                     state.hosted.state = Some(State::Starting);
@@ -377,8 +440,14 @@ pub(crate) fn host(state: Entity<AppState>, window: &mut Window, cx: &mut App) {
         .detach();
 }
 
-async fn snapshot(state: &Entity<AppState>, cx: &mut AsyncWindowContext) -> Result<(), String> {
-    let (project, output, program) = crate::export::release(state, cx).await?;
+/// Builds the bot and hosts it. Its `copy` in Cloud stops only once the build is there, and
+/// is deleted only once the bot is hosted.
+async fn snapshot(
+    state: &Entity<AppState>,
+    copy: Option<CloudCopy>,
+    cx: &mut AsyncWindowContext,
+) -> Result<(), String> {
+    let (project, version, program) = crate::export::release(state, cx).await?;
     let failed = |e: String| t_with("error-host", &[("error", &e)]);
     let (service, dir) = state
         .read_with(cx, |state, _| {
@@ -386,24 +455,71 @@ async fn snapshot(state: &Entity<AppState>, cx: &mut AsyncWindowContext) -> Resu
         })
         .ok_or_else(|| t("error-no-home"))?;
     let launcher = launcher(std::env::current_exe().map_err(|e| failed(e.to_string()))?);
-    let version = fingerprint(&project, &output);
     let (package, name) = (project.manifest.bot.package, project.manifest.bot.name);
-    cx.background_spawn(async move {
-        let io = |e: std::io::Error| e.to_string();
-        fs::create_dir_all(&dir).map_err(io)?;
-        // Windows cannot replace a running program, so the old snapshot stops first; it
-        // has not started yet the first time, and the error then means nothing.
-        let _ = stop(&service, &dir);
-        let tmp = dir.join(format!(".{package}.tmp"));
-        fs::copy(&program, &tmp).map_err(io)?;
-        fs::rename(&tmp, dir.join(rustbot_toolchain::program_name(&package))).map_err(io)?;
-        fs::write(dir.join("version"), version).map_err(io)?;
-        service
-            .install(&launcher, &package, &name)
-            .map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(failed)
+    if let Some(copy) = &copy {
+        copy.switch(false, cx).await?;
+    }
+    let placed = cx
+        .background_spawn(async move {
+            let ran = matches!(service.state(), State::Running | State::Starting);
+            replace(
+                &dir,
+                &program,
+                &package,
+                &version,
+                // It has not started yet the first time, and the error then means nothing.
+                || drop(stop(&service, &dir)),
+                || {
+                    let installed = service.install(&launcher, &package, &name);
+                    installed.map_err(|e| e.to_string())
+                },
+                || {
+                    if ran {
+                        let _ = service.start();
+                    }
+                },
+            )
+        })
+        .await;
+    match copy {
+        Some(copy) if placed.is_ok() => copy.delete(state, cx).await,
+        Some(copy) => {
+            if let Err(e) = copy.switch(true, cx).await {
+                state.update(cx, |state, _| state.log_error(e));
+            }
+        }
+        None => {}
+    }
+    placed.map_err(failed)
+}
+
+/// Puts the built `program` in the place of the hosted one in `dir`, and hosts it. Windows
+/// cannot replace a running program, so the old one stops first, but only once the new one
+/// is beside it. When a later step fails, what is in place starts again.
+fn replace(
+    dir: &std::path::Path,
+    program: &std::path::Path,
+    package: &str,
+    version: &str,
+    stop: impl FnOnce(),
+    install: impl FnOnce() -> Result<(), String>,
+    start_again: impl FnOnce(),
+) -> Result<(), String> {
+    let io = |e: std::io::Error| e.to_string();
+    let tmp = dir.join(format!(".{package}.tmp"));
+    fs::create_dir_all(dir)
+        .and_then(|()| fs::copy(program, &tmp))
+        .map_err(io)?;
+    stop();
+    let placed = fs::rename(&tmp, dir.join(rustbot_toolchain::program_name(package)))
+        .and_then(|()| fs::write(dir.join("version"), version))
+        .map_err(io)
+        .and_then(|()| install());
+    if placed.is_err() {
+        let _ = fs::remove_file(&tmp);
+        start_again();
+    }
+    placed
 }
 
 /// Stop or Start in the bot settings.
@@ -583,9 +699,129 @@ pub(crate) fn resume_on_quit(state: &mut AppState) {
 
 #[cfg(test)]
 mod tests {
+    use std::process::ExitCode;
+
+    use gpui_kit::{AppContext as _, TestAppContext};
     use rustbot_runner::service::State;
 
-    use super::Hosted;
+    use super::{Hosted, Next};
+    use crate::i18n::t;
+    use crate::state::AppState;
+
+    /// The hosted bot stops only once the new program is beside the old one, and it runs
+    /// again when a later step fails.
+    #[test]
+    fn a_failed_update_leaves_the_hosted_bot_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let hosted = dir.path().join("hosted");
+        let program = dir.path().join("built");
+        let replace = |install: Result<(), String>| {
+            let steps = std::cell::RefCell::new(Vec::new());
+            let step = |name| steps.borrow_mut().push(name);
+            let result = super::replace(
+                &hosted,
+                &program,
+                "my-bot",
+                "v1",
+                || step("stop"),
+                || {
+                    step("install");
+                    install
+                },
+                || step("start again"),
+            );
+            (result.is_ok(), steps.into_inner())
+        };
+        // Nothing was built.
+        assert_eq!(replace(Ok(())), (false, vec![]));
+        std::fs::write(&program, "new").unwrap();
+        assert_eq!(replace(Ok(())), (true, vec!["stop", "install"]));
+        let placed = hosted.join(rustbot_toolchain::program_name("my-bot"));
+        assert_eq!(std::fs::read(&placed).unwrap(), b"new");
+        assert_eq!(std::fs::read(hosted.join("version")).unwrap(), b"v1");
+        assert_eq!(
+            replace(Err("refused".to_owned())),
+            (false, vec!["stop", "install", "start again"])
+        );
+        // The program cannot be replaced.
+        std::fs::remove_file(&placed).unwrap();
+        std::fs::create_dir_all(placed.join("in the way")).unwrap();
+        assert_eq!(replace(Ok(())), (false, vec!["stop", "start again"]));
+        assert_eq!(std::fs::read_dir(&hosted).unwrap().count(), 2);
+    }
+
+    /// Hosting a published bot asks twice, then checks and builds it. Cloud is asked for
+    /// nothing until that worked.
+    #[gpui_kit::test]
+    fn a_bot_with_problems_stays_in_cloud(cx: &mut TestAppContext) {
+        let _texts = crate::i18n::TEXT_LOCK.lock();
+        let dir = tempfile::tempdir().unwrap();
+        let project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
+        cx.update(gpui_kit::init);
+        let cloud = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        cloud.set_nonblocking(true).unwrap();
+        let address = format!("http://{}", cloud.local_addr().unwrap());
+        let state = cx.new(|cx| {
+            let mut state = AppState::new(project, cx);
+            state.edit(false, cx, |file, _| {
+                for node in file.graph.nodes.values_mut() {
+                    node.props.clear();
+                }
+            });
+            state.published = crate::publish::Published::signed_in_for_test(&address, "Alice");
+            state.published.bot = Some(crate::publish::bot_for_test("running"));
+            state.hosted.state = Some(State::Missing);
+            state
+        });
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| super::host(state.clone(), window, cx));
+        cx.run_until_parked();
+        cx.simulate_prompt_answer(&t("cloud-leave"));
+        cx.run_until_parked();
+        cx.simulate_prompt_answer(&t("host-confirm"));
+        cx.run_until_parked();
+        state.read_with(cx, |state, _| {
+            assert!(matches!(state.run, crate::run::Run::Stopped));
+            let last = &state.logs.last().unwrap().text;
+            assert!(last.contains(&t("run-has-problems")), "{last}");
+            assert!(state.published.bot.is_some());
+        });
+        let asked = cloud.accept().map(|(_, from)| from);
+        assert_eq!(asked.unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    }
+
+    /// The launcher tries again while the keyring is not there yet, but does not ask a user
+    /// who refused to unlock it over and over.
+    #[test]
+    fn a_refused_keyring_is_not_asked_again() {
+        use rustbot_secrets::Error;
+        let refused = Error::Locked("prompt dismissed".to_owned());
+        let cannot = Next::Exit(ExitCode::from(rustbot_runner::service::CANNOT_START));
+        assert_eq!(super::without_keyring(&refused, false), cannot);
+        assert_eq!(super::without_keyring(&refused, true), Next::Retry);
+        let missing = Error::Missing("no answer".to_owned());
+        assert_eq!(super::without_keyring(&missing, false), Next::Retry);
+    }
+
+    /// The log file is started anew while the bot prints, not only when it starts.
+    #[cfg(windows)]
+    #[test]
+    fn the_hosted_log_stays_small() {
+        let dir = tempfile::tempdir().unwrap();
+        let printed = dir.path().join("printed.txt");
+        let mut text = "a line the bot printed, about a hundred bytes long\r\n".repeat(60_000);
+        text.push_str("the last line");
+        std::fs::write(&printed, text).unwrap();
+        let log = dir.path().join("bot.log");
+        let mut bot = std::process::Command::new("cmd");
+        bot.args(["/C", "type"]).arg(&printed);
+        assert!(super::run_logged(&mut bot, &log).unwrap().success());
+        let size = std::fs::metadata(&log).unwrap().len();
+        assert!(size < super::LOG_LIMIT + 1000, "{size}");
+        assert!(log.with_extension("log.old").exists());
+        let end = std::fs::read_to_string(&log).unwrap();
+        assert!(end.ends_with("the last line"), "{end}");
+    }
 
     #[test]
     fn an_upgraded_program_is_found_at_its_path() {

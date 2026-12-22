@@ -188,6 +188,9 @@ pub(crate) fn install(bytes: &[u8], plugin: Plugin, cx: &mut App) -> Result<(), 
         .filter(|installed| installed.plugin.id != plugin.id)
         .cloned()
         .collect();
+    // The file may have been there, broken.
+    let mut broken = now.broken.clone();
+    broken.retain(|(file, _)| *file != path);
     list.push(Arc::new(Installed { path, plugin }));
     list.sort_by(|a, b| a.plugin.id.cmp(&b.plugin.id));
     set(
@@ -195,7 +198,7 @@ pub(crate) fn install(bytes: &[u8], plugin: Plugin, cx: &mut App) -> Result<(), 
             folder: Some(folder),
             host: now.host.clone(),
             list,
-            broken: now.broken.clone(),
+            broken,
             answers: Mutex::default(),
         },
         cx,
@@ -382,6 +385,12 @@ mod tests {
         assert!(!has_node(cx));
         assert_eq!(crate::i18n::t_or(PLUGIN_KEY, "?"), "?");
 
+        // Installing puts a good file in the place of a broken one.
+        std::fs::write(folder.join("example.wasm"), b"cut off").unwrap();
+        let host = super::Host::new().map(std::sync::Arc::new);
+        let plugins = super::load_all(&folder, host);
+        assert_eq!(plugins.broken.len(), 2);
+        cx.update(|_, cx| super::set(plugins, cx));
         let picked = dir.path().join("picked.wasm");
         std::fs::write(&picked, &wasm).unwrap();
         cx.update(|_, cx| {
@@ -389,6 +398,9 @@ mod tests {
             super::install(&bytes, plugin, cx).unwrap();
         });
         cx.run_until_parked();
+        let broken = cx.read(|cx| super::current(cx).broken.clone());
+        assert_eq!(broken.len(), 1);
+        assert_eq!(broken[0].0, folder.join("junk.wasm"));
         assert!(folder.join("example.wasm").exists());
         assert!(has_node(cx));
         crate::i18n::set_plugin_texts(std::iter::empty());
