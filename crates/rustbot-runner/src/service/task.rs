@@ -210,7 +210,7 @@ fn schtasks(args: &[&str]) -> Result<(), Error> {
         Err(Error::Service(format!(
             "schtasks {}: {}",
             args.join(" "),
-            String::from_utf8_lossy(&output.stderr).trim()
+            crate::oem::text(&output.stderr).trim()
         )))
     }
 }

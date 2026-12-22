@@ -2829,6 +2829,19 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-079 — Logs draw the end of a long log, and Windows is measured (D-234)
+- **Date:** 2026-12-22
+- **Choice:**
+  - **Logs draw the last 500 lines** of the 5000 kept, since each line takes time on every
+    frame. "Show earlier lines" above them adds 500 more and keeps the place. "Copy
+    everything" still copies all. A virtual list was not taken: a selection could not span
+    lines that are not drawn.
+  - **Lines dropped from the start** no longer move the ones being read.
+  - **The Task Scheduler's messages** are read in the console's code page, so they are not
+    garbled in Polish. It takes one more feature of `windows-sys`, which D-206 allowed.
+  - **Measurements on Windows** are in `docs/PERFORMANCE.md`; all fit the budgets of D-038.
+    The time on a CPU is printed only on Linux, which can tell it.
+
 ### C-078 — What random graphs and a second reading changed in the generated bot (D-234)
 - **Date:** 2026-12-22
 - **Choice:**

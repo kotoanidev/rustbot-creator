@@ -55,6 +55,7 @@ logs-empty = The bot's output appears here when it runs.
 logs-clear = Clear
 logs-copy = Copy everything
 logs-end = To the newest line
+logs-earlier = Show earlier lines ({ $count })
 problems-empty = No problems.
 
 ## The status bar.

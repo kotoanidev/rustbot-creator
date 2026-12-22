@@ -5,7 +5,7 @@
 //! A frame is timed from the start of the window's render to the end of its paint, so the
 //! display's refresh rate does not hide or add anything. The time the UI thread actually
 //! ran in that span comes from `/proc/thread-self/schedstat`, which tells a slow frame
-//! from one where another program had the CPU.
+//! from one where another program had the CPU. Only Linux has it.
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -97,7 +97,9 @@ pub(crate) fn frame_end() -> impl IntoElement {
                 if frames.times.len() == FRAMES {
                     let (walls, cpus): (Vec<_>, Vec<_>) = frames.times.iter().copied().unzip();
                     eprintln!("measure: {FRAMES} frames, wall {}", spread(walls));
-                    eprintln!("measure: {FRAMES} frames, on CPU {}", spread(cpus));
+                    if cfg!(target_os = "linux") {
+                        eprintln!("measure: {FRAMES} frames, on CPU {}", spread(cpus));
+                    }
                 }
             });
         },

@@ -60,9 +60,10 @@ keyring = "4.2.0"
 # The Windows program's icon and file details, at build time (D-155).
 winresource = { version = "0.1.34", default-features = false }
 # Job objects, so a hosted bot ends with its launcher on Windows (D-206); the version gpui
-# already builds.
+# already builds. And the console's code page, in which `schtasks` writes (C-079).
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Security",
     "Win32_System_JobObjects",
     "Win32_System_Threading",

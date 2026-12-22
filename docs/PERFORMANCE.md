@@ -26,6 +26,17 @@ Xe, Fedora 44 KDE on Wayland) unless noted.
 | 2026-12-06 | Frame time, 501 nodes all on screen at zoom 0.3, after simpler nodes far out (D-227): lines as bars, then nodes painted by one canvas | ≤ 16.6 ms p99 | on CPU p50 15.4–15.6 ms, p99 24–28 ms; then p50 10.4–10.6 ms, p99 15.5–16.7 ms | same |
 | 2026-12-06 | Frame time, graph of 2 nodes, with the dot grid | — | on CPU p50 4.9–5.5 ms, p99 7.2–10.6 ms | same |
 
+On Windows 11 (i5-10400F, 16 GB RAM, GeForce GTX 1650), at 1.1.0 of gpui-kit:
+
+| Date | Path | Budget | Measured | How |
+|---|---|---|---|---|
+| 2026-12-22 | Startup to the first frame, release: a 2-node project / 501 nodes (3 runs) | ≤ 500 ms | 292–432 / 345–366 ms | `RUSTBOT_MEASURE=1`, as above |
+| 2026-12-22 | Frame time, graph of 2 nodes / 501 nodes, 600 frames | ≤ 16.6 ms p99 | p50 1.4 / 4.2 ms, p99 2.5 / 6.2–6.8 ms, max 10 / 12 ms | `RUSTBOT_MEASURE=frames`, as above |
+| 2026-12-22 | Memory (working set), one project: 2 nodes / 501 nodes | ≤ 200 MB | 70 MB / 79 MB | `Get-Process` after 8 s |
+| 2026-12-22 | Code generation, 501 nodes | ≤ 100 ms | 43 ms per run | the `budget` test, as above |
+| 2026-12-22 | Validation and warnings, 501 nodes | within a frame | 3.0 ms per run, kept until the graph changes (2.7 ms before the warning of C-078) | same test |
+| 2026-12-22 | A new line in Logs with 100 / 1000 / 5000 lines, debug build | — | 9 / 73 / 336 ms, so only the last 500 are drawn (C-079) | a temporary test |
+
 ## Notes
 
 - **How frames are measured.** `RUSTBOT_MEASURE=frames` keeps the editor redrawing and

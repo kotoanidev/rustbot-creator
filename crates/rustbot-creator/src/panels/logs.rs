@@ -4,16 +4,20 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::link::Link;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme, h_flex};
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
     Styled as _, TextStyleRefinement, Window, div, px,
 };
 
-use crate::i18n::t;
+use crate::i18n::{t, t_with};
 use crate::state::{AppState, Level, Line, Source};
 use crate::ui::SMALL;
+
+/// How many lines are drawn at first, and added by each "Show earlier lines". Drawing takes
+/// time for each line, and the app keeps up to 5000 (C-079).
+const PAGE: usize = 500;
 
 pub(crate) struct Logs {
     focus: FocusHandle,
@@ -21,6 +25,9 @@ pub(crate) struct Logs {
     scroll: ScrollHandle,
     /// New lines are followed until the user scrolls up to read, and again from the end.
     follow: bool,
+    /// The number of the first line drawn, the dropped ones counted. It stays while the
+    /// user reads.
+    first: usize,
 }
 
 super::dock_panel!(
@@ -66,7 +73,21 @@ impl Logs {
             state,
             scroll: ScrollHandle::new(),
             follow: true,
+            first: 0,
         }
+    }
+
+    /// "Show earlier lines": the line at the top stays there, with more above it.
+    fn show_earlier(&mut self, cx: &mut Context<'_, Self>) {
+        let dropped = self.state.read(cx).logs_dropped;
+        let before = self.first.max(dropped);
+        self.first = before.saturating_sub(PAGE).max(dropped);
+        self.follow = false;
+        // The button is above the lines while some are left.
+        let button = usize::from(self.first > dropped);
+        self.scroll
+            .scroll_to_top_of_item(before - self.first + button);
+        cx.notify();
     }
 }
 
@@ -81,15 +102,32 @@ fn all(logs: &[Line]) -> String {
 
 impl Render for Logs {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let logs = &self.state.read(cx).logs;
+        let state = self.state.read(cx);
+        let (logs, dropped) = (&state.logs, state.logs_dropped);
         if logs.is_empty() {
             self.follow = true;
             return super::placeholder(t("logs-empty"), cx).into_any_element();
         }
+        let end = dropped + logs.len();
+        // The lines read may be gone.
+        self.follow |= self.first >= end;
         if self.follow {
+            self.first = end.saturating_sub(PAGE);
             self.scroll.scroll_to_bottom();
         }
+        let first = self.first.saturating_sub(dropped);
         let theme = cx.theme();
+        let earlier = (first > 0).then(|| {
+            let count = first.to_string();
+            h_flex().pb(px(4.)).child(
+                Button::new("logs-earlier")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::ArrowUp)
+                    .label(t_with("logs-earlier", &[("count", &count)]))
+                    .on_click(cx.listener(|this, _, _, cx| this.show_earlier(cx))),
+            )
+        });
         let to_end = (!self.follow).then(|| {
             Button::new("logs-end")
                 .outline()
@@ -106,7 +144,8 @@ impl Render for Logs {
                     cx.notify();
                 }))
         });
-        // shortcut: every line is an element; switch to a virtual list once long runs lag.
+        // shortcut: every line from `first` on is an element; a virtual list would need a
+        // selection of its own, over lines that are not drawn.
         let lines = div()
             .id("logs")
             // A click focuses the panel, so Ctrl+C reaches the window's copy of the selection.
@@ -126,10 +165,12 @@ impl Render for Logs {
             .p(px(8.))
             .font_family(theme.mono_font_family.clone())
             .text_size(SMALL)
+            .children(earlier)
             .children(
                 logs.iter()
                     .enumerate()
-                    .map(|(ix, line)| render_line(ix, line, theme)),
+                    .skip(first)
+                    .map(|(ix, line)| render_line(dropped + ix, line, theme)),
             );
         div()
             .relative()
@@ -262,6 +303,32 @@ mod tests {
         assert_eq!(logs.read_with(cx, |logs, _| logs.scroll.offset()), read);
         wheel(-900., cx);
         add(50, cx);
+        assert!(left(cx) < px(1.));
+        // Of a long log the end is drawn, and more of it on request, in the same place.
+        add(1000, cx);
+        assert_eq!(logs.read_with(cx, |logs, _| logs.first), 1400 - PAGE);
+        wheel(9000., cx);
+        logs.update(cx, Logs::show_earlier);
+        draw(cx);
+        assert_eq!(logs.read_with(cx, |logs, _| logs.first), 1400 - 2 * PAGE);
+        assert!(logs.read_with(cx, |logs, _| logs.scroll.offset().y) < px(-1000.));
+        add(50, cx);
+        assert_eq!(logs.read_with(cx, |logs, _| logs.first), 1400 - 2 * PAGE);
+        logs.update(cx, Logs::show_earlier);
+        draw(cx);
+        assert_eq!(logs.read_with(cx, |logs, _| logs.first), 0);
+        // Lines that are dropped are not those that are read.
+        logs.update(cx, |logs, _| logs.first = 1200);
+        draw(cx);
+        let read = logs.read_with(cx, |logs, _| logs.scroll.offset());
+        add(4000, cx);
+        assert_eq!(state.read_with(cx, |state, _| state.logs_dropped), 500);
+        assert_eq!(logs.read_with(cx, |logs, _| logs.scroll.offset()), read);
+        assert_eq!(logs.read_with(cx, |logs, _| logs.first), 1200);
+        // Back at the end, only the end is drawn again.
+        wheel(-90000., cx);
+        add(1, cx);
+        assert_eq!(logs.read_with(cx, |logs, _| logs.first), 5451 - PAGE);
         assert!(left(cx) < px(1.));
     }
 

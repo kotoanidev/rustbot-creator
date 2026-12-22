@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::scope::{Context, Ran, outgoing};
+use super::scope::{Context, Outgoing, Ran, outgoing};
 use super::{
     Button, ButtonStyle, Category, CodeInput, CodeProblem, CommandOption, ComponentProblem,
     DataType, Direction, FormField, FormProblem, MenuOption, NodeType, OptionProblem, PinKind,
@@ -150,22 +150,23 @@ impl Registry {
         let Some(trigger) = self.trigger(graph) else {
             return warnings;
         };
+        let outgoing = outgoing(graph);
+        let mut known = BTreeMap::new();
         if graph.nodes[trigger].kind == "core.slash_command"
-            && !self.always_replies(graph, trigger, &mut Vec::new(), &mut BTreeMap::new())
+            && !self.always_replies(graph, &outgoing, trigger, &mut BTreeSet::new(), &mut known)
         {
             warnings.push(Problem {
                 node: Some(trigger.clone()),
                 kind: ProblemKind::NoReply,
             });
         }
-        let late = self.late_replies(graph, trigger);
+        let late = self.late_replies(graph, &outgoing, trigger, &mut known);
         warnings.extend(late.into_iter().map(|node| Problem {
             node: Some(node),
             kind: ProblemKind::LateReply,
         }));
         // (node, guarded, anyone) triples, so loops and joins end. `anyone`: after a click
         // waited for that anyone may make, so `user` is not necessarily who clicked.
-        let outgoing = outgoing(graph);
         let mut seen = BTreeSet::new();
         let mut next = vec![(trigger.clone(), false, false)];
         while let Some((id, guarded, anyone)) = next.pop() {
@@ -212,14 +213,18 @@ impl Registry {
 
     /// The nodes that answer a command, a click or a form first, but only after a wait that
     /// is too long for Discord (C-078). Only times typed in count, not the actions' own.
-    fn late_replies(&self, graph: &Graph, trigger: &NodeId) -> BTreeSet<NodeId> {
+    fn late_replies<'a>(
+        &self,
+        graph: &'a Graph,
+        outgoing: &Outgoing<'a>,
+        trigger: &NodeId,
+        known: &mut BTreeMap<&'a NodeId, bool>,
+    ) -> BTreeSet<NodeId> {
         // Seconds in which Discord takes the first answer.
         const LIMIT: f64 = 3.0;
         // Nothing to answer: an event, or what was answered already.
         const NEVER: f64 = f64::NEG_INFINITY;
-        let outgoing = outgoing(graph);
         let mut late = BTreeSet::new();
-        let mut known = BTreeMap::new();
         // The longest wait each node was reached after. A node is walked again only after a
         // longer one, up to the limit, so joins and loops end.
         let mut longest: BTreeMap<NodeId, f64> = BTreeMap::new();
@@ -263,7 +268,8 @@ impl Registry {
                 };
                 let after = if replied.contains(pin) { NEVER } else { after };
                 next.push((edge.to.node.clone(), after));
-                if self.always_replies(graph, &edge.to.node, &mut Vec::new(), &mut known) {
+                if self.always_replies(graph, outgoing, &edge.to.node, &mut BTreeSet::new(), known)
+                {
                     replied.insert(pin);
                 }
             }
@@ -275,12 +281,13 @@ impl Registry {
     /// pin run one after another, so one that always replies is enough; each output pin of
     /// a node is a branch, and all of them must reply. An unwired "error" ends the command
     /// with a failure in Logs (D-082) and is left out.
-    fn always_replies(
+    fn always_replies<'a>(
         &self,
-        graph: &Graph,
-        id: &NodeId,
-        path: &mut Vec<NodeId>,
-        known: &mut BTreeMap<NodeId, bool>,
+        graph: &'a Graph,
+        outgoing: &Outgoing<'a>,
+        id: &'a NodeId,
+        path: &mut BTreeSet<&'a NodeId>,
+        known: &mut BTreeMap<&'a NodeId, bool>,
     ) -> bool {
         // Joins reach a node many ways; its answer is the same each time.
         if let Some(&replies) = known.get(id) {
@@ -296,29 +303,27 @@ impl Registry {
         let Some(node_type) = self.get(&node.kind) else {
             return false;
         };
-        if path.contains(id) {
+        if path.contains(&id) {
             // A loop, which validation reports.
             return true;
         }
-        path.push(id.clone());
+        path.insert(id);
+        let edges = outgoing.get(id).map_or(&[][..], Vec::as_slice);
         let replies = node_type
             .pins
             .iter()
             .filter(|pin| pin.direction == Direction::Out && pin.kind == PinKind::Flow)
             .all(|pin| {
-                let next: Vec<&NodeId> = graph
-                    .edges
+                let mut next = edges
                     .iter()
-                    .filter(|edge| &edge.from.node == id && edge.from.pin == pin.name)
+                    .filter(|edge| edge.from.pin == pin.name)
                     .map(|edge| &edge.to.node)
-                    .collect();
-                (pin.name == "error" && next.is_empty())
-                    || next
-                        .iter()
-                        .any(|next| self.always_replies(graph, next, path, known))
+                    .peekable();
+                (pin.name == "error" && next.peek().is_none())
+                    || next.any(|next| self.always_replies(graph, outgoing, next, path, known))
             });
-        path.pop();
-        known.insert(id.clone(), replies);
+        path.remove(id);
+        known.insert(id, replies);
         replies
     }
 }

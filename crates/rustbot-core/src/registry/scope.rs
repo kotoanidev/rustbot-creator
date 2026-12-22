@@ -217,10 +217,13 @@ fn code_result(node: &Node) -> Option<Variable> {
     })
 }
 
+/// A graph's edges by the node they leave.
+pub(super) type Outgoing<'a> = BTreeMap<&'a NodeId, Vec<&'a Edge>>;
+
 /// The graph's edges by the node they leave, so a walk looks at each edge once instead of
 /// scanning them all at every node.
-pub(super) fn outgoing(graph: &Graph) -> BTreeMap<&NodeId, Vec<&Edge>> {
-    let mut outgoing: BTreeMap<&NodeId, Vec<&Edge>> = BTreeMap::new();
+pub(super) fn outgoing(graph: &Graph) -> Outgoing<'_> {
+    let mut outgoing = Outgoing::new();
     for edge in &graph.edges {
         outgoing.entry(&edge.from.node).or_default().push(edge);
     }

@@ -105,6 +105,8 @@ pub(crate) struct AppState {
     pub(crate) show_problems: u64,
     /// What the app, the build and the bot printed, oldest first.
     pub(crate) logs: Vec<Line>,
+    /// How many lines were dropped from the start of `logs`.
+    pub(crate) logs_dropped: usize,
     /// The private toolchain, or `None` when the home folder is unknown.
     pub(crate) toolchain: Option<rustbot_toolchain::Toolchain>,
     /// What the bot is doing (D-071).
@@ -208,6 +210,7 @@ impl AppState {
             show_logs: 0,
             show_problems: 0,
             logs: Vec::new(),
+            logs_dropped: 0,
             toolchain: rustbot_toolchain::Toolchain::locate().ok(),
             run: crate::run::Run::Stopped,
             hosted: crate::host::Hosted::default(),
@@ -270,6 +273,7 @@ impl AppState {
     pub(crate) fn push(&mut self, line: Line) {
         if self.logs.len() >= LOG_LIMIT {
             self.logs.drain(..LOG_LIMIT / 10);
+            self.logs_dropped += LOG_LIMIT / 10;
         }
         self.logs.push(line);
     }

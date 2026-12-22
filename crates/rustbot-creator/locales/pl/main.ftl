@@ -54,6 +54,7 @@ logs-empty = Tu pojawi się wyjście bota, gdy go uruchomisz.
 logs-clear = Wyczyść
 logs-copy = Kopiuj wszystko
 logs-end = Do najnowszej linii
+logs-earlier = Pokaż wcześniejsze linie ({ $count })
 problems-empty = Brak problemów.
 
 ## Pasek stanu.

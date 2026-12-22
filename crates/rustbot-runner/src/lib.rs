@@ -12,6 +12,8 @@ use std::time::Duration;
 
 #[cfg(windows)]
 pub mod job;
+#[cfg(windows)]
+mod oem;
 pub mod service;
 
 /// Why a bot could not be started, stopped or set up.

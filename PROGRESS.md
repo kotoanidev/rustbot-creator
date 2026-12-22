@@ -763,11 +763,12 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
    are fixed (C-076, C-077). The changed installer steps run only in the Release workflow.
    ✅ `rustbot-core` and `rustbot-codegen` had no second reviewer. They were read once more,
    and a test compiles a bot of random graphs; what both found is fixed (C-078).
-4. ⏳ The interface, the features and the rest. Done: Discord's markdown in the preview and
-   "Clear" for the build cache (C-075), both tested but not yet looked at in the running
-   app. Next: a look at every screen in both themes and languages with the driver (the
-   command is in `CLAUDE.md`), also Logs and Settings from C-074, and Windows
-   measurements in `docs/PERFORMANCE.md`.
+4. ⏳ The interface, the features and the rest. Done: Discord's markdown and links in the
+   preview, "Clear" for the build cache (C-075), a warning for a reply after a long wait
+   (C-078), Logs that stay quick when long, and Windows measurements (C-079). The main
+   screens were looked at in the running app on Windows, in both themes and languages.
+   Next: the keyboard in the tree and Problems, a language switch and a plugin's removal
+   in the running app, with the driver (the command is in `CLAUDE.md`).
 
 Left for the owner, because it cannot be undone or needs their accounts: releases and
 tags, the one-time setup in `docs/RELEASING.md`, and the live tests below.
