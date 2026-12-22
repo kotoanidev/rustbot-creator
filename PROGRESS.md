@@ -760,7 +760,9 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
    the graph editor and the command generator. After it, the generated bots and every
    template built against djs-rs on Windows.
    ✅ A second, independent review by area ran on commit `2be0fae` and made 52 findings. All
-   are fixed (C-076, C-077). The changed installer steps run only in the Release workflow.
+   are fixed (C-076, C-077). The Release workflow, run by hand on 2026-12-22 on `44c5a36`
+   (run 50977415268), passed every package, the changed installer included. It published
+   nothing.
    ✅ `rustbot-core` and `rustbot-codegen` had no second reviewer. They were read once more,
    and a test compiles a bot of random graphs; what both found is fixed (C-078).
 4. ⏳ The interface, the features and the rest. Done: Discord's markdown and links in the
