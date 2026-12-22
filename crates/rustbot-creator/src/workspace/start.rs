@@ -130,7 +130,7 @@ pub(super) fn folder_label(folder: &Path) -> (String, String) {
     );
     let path = folder.strip_prefix(crate::settings::home()).map_or_else(
         |_| folder.display().to_string(),
-        |inside| format!("~/{}", inside.display()),
+        |inside| Path::new("~").join(inside).display().to_string(),
     );
     (name, path)
 }

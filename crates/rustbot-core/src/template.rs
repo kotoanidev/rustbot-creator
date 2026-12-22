@@ -70,6 +70,20 @@ pub fn parse(template: &str) -> Result<Vec<Segment>, TemplateError> {
     Ok(segments)
 }
 
+/// Whether `template` has no variables, so it is only its text. One that does not parse is
+/// not literal.
+#[must_use]
+pub fn is_literal(template: &str) -> bool {
+    parse(template).is_ok_and(|segments| segments.iter().all(|s| matches!(s, Segment::Text(_))))
+}
+
+/// The number typed into a field, if it is one. It must be finite: `inf`, `nan` and
+/// `1e999` parse too, but nothing can count with them.
+#[must_use]
+pub fn number(text: &str) -> Option<f64> {
+    text.trim().parse().ok().filter(|n: &f64| n.is_finite())
+}
+
 /// Whether the template reads memory variable `name`, as `{memory.<name>…}` (D-108).
 #[must_use]
 pub fn uses_memory(template: &str, name: &str) -> bool {

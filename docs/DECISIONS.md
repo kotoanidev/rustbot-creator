@@ -2829,6 +2829,31 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-073 — What the full review fixed first (D-234)
+- **Date:** 2026-12-22
+- **Choice:**
+  - **Reported in Problems, before the build:** a loop in a graph; a number that is not
+    finite (`inf`, `1e999`); a command name or a text Discord refuses, such as a
+    description over 100 characters; an address that is not `http` or `https`. Each of
+    them stopped the generator or the bot at its start before. Two graphs with the same
+    command name are refused when code is generated.
+  - **Loops end the check too:** what a node may use is now what every way to it has run,
+    kept per node and joined, not one way at a time. The time no longer grows with the
+    number of ways, and a loop in a foreign project cannot hang the app.
+  - **Memory:** renaming a variable also changes it in "Cooldown", "Ranking" and the
+    inputs of custom code. A number that starts with something else starts at 0.
+  - **A command is shown by the name in its node,** as Discord shows it, in the tabs, the
+    tree, Problems and the search. The file keeps the name it was made with.
+  - **The last lines of a bot that ends** reach Logs before its exit does.
+  - **An interrupted Rust installation** no longer counts as one: rustup writes its
+    manifest last, and without it the folder is removed and installed again.
+  - **Publishing to the Cloud** checks the graphs first, as Run and export do.
+  - **Recent projects on Windows** are kept as `C:\…`, not `\\?\C:\…`, so each is listed
+    once. Older entries are changed when the settings load.
+  - **The status bar** says when Rust is not installed, and leads to Settings.
+  - **Escape** closes the search at once, also with something typed.
+  - **The user's own code** is saved through a temporary file and a rename.
+
 ### C-072 — gpui-kit 1.1.0 on the official GPUI (D-234)
 - **Date:** 2026-12-22
 - **Choice:**

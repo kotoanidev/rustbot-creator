@@ -71,6 +71,8 @@ struct Bottom {
     showing: Option<gpui_kit::component::dock::PanelId>,
     /// How many problems and warnings the graphs have, for the status bar.
     count: (usize, usize),
+    /// The private Rust was there when last looked at; looked for until it is.
+    rust: std::cell::Cell<bool>,
 }
 
 /// A panel shown over the welcome screen.
@@ -254,6 +256,7 @@ impl Workspace {
             seen,
             showing: None,
             count: problem_count(state.read(cx)),
+            rust: std::cell::Cell::default(),
         });
         cx.observe_in(&state, window, |this, state, window, cx| {
             let wanted = (state.read(cx).show_logs, state.read(cx).show_problems);
@@ -506,6 +509,12 @@ impl Workspace {
     /// The shortcuts of the whole window (D-224).
     fn key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<'_, Self>) {
         let modifiers = key.modifiers;
+        // At once, also with something typed, which the list would clear first.
+        if key.key == "escape" && !modifiers.modified() && self.search.is_some() {
+            self.close_search(window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if !modifiers.secondary(cx) || modifiers.shift || modifiers.alt {
             return;
         }
@@ -561,6 +570,23 @@ impl Workspace {
             counted("status-problems", count.0),
             counted("status-warnings", count.1),
         ];
+        if !bottom.rust.get()
+            && let Some((state, _)) = &self.open
+            && let Some(toolchain) = &state.read(cx).toolchain
+        {
+            bottom.rust.set(toolchain.is_installed());
+        }
+        let rust = if bottom.rust.get() {
+            div()
+                .px(px(8.))
+                .child(format!("Rust {}", rustbot_core::RUST_VERSION))
+                .into_any_element()
+        } else {
+            let icon = Icon::new(IconName::TriangleAlert).text_color(theme.warning);
+            status_item("status-rust", icon, t("start-tools-missing"), muted)
+                .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
+                .into_any_element()
+        };
         let counts: Vec<String> = counts.into_iter().flatten().collect();
         let text = if counts.is_empty() {
             t("status-no-problems")
@@ -600,11 +626,7 @@ impl Workspace {
                         this.show_bottom(logs, true, window, cx);
                     })),
                 )
-                .child(
-                    div()
-                        .px(px(8.))
-                        .child(format!("Rust {}", rustbot_core::RUST_VERSION)),
-                ),
+                .child(rust),
         )
     }
 }
@@ -845,6 +867,7 @@ fn project_menu(
     cx: &App,
 ) -> PopupMenu {
     let open = this.clone();
+    let root = crate::settings::folder_name(root);
     let mut menu = menu.item(
         PopupMenuItem::new(t("open-project"))
             .disabled(!stopped)
@@ -856,7 +879,7 @@ fn project_menu(
         .recent
         .iter()
         .map(PathBuf::from)
-        .filter(|folder| folder != root && folder.is_dir())
+        .filter(|folder| *folder != root && folder.is_dir())
         .collect();
     if !recent.is_empty() {
         menu = menu.separator().label(t("welcome-recent"));

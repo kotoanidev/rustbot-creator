@@ -106,10 +106,7 @@ impl Render for Problems {
 /// Where a problem is: its graph, as the project tree names it, and its node by its title
 /// (D-222), not its ID.
 fn place(file: &rustbot_core::GraphFile, problem: &Problem, state: &AppState) -> String {
-    let graph = match file.kind {
-        rustbot_core::GraphKind::Command => format!("/{}", file.name),
-        rustbot_core::GraphKind::Event => file.name.clone(),
-    };
+    let graph = super::editor::graph_label(file);
     let node = problem.node.as_ref().map(|id| {
         file.graph.nodes.get(id).map_or_else(
             || id.to_string(),
@@ -123,9 +120,9 @@ fn place(file: &rustbot_core::GraphFile, problem: &Problem, state: &AppState) ->
     }
 }
 
-/// The problem in the app's language.
+/// The problem in the app's language. Fields are named as their node of type `kind` shows
+/// them (D-222).
 #[allow(clippy::too_many_lines)] // one arm per problem
-/// Fields are named as their node of type `kind` shows them (D-222).
 pub(crate) fn describe(problem: &Problem, kind: Option<&str>) -> String {
     let pin = |pin: &rustbot_core::PinRef| pin.to_string();
     let field = |prop: &String| kind.map_or_else(|| prop.clone(), |kind| field_name(kind, prop));
@@ -147,6 +144,13 @@ pub(crate) fn describe(problem: &Problem, kind: Option<&str>) -> String {
             &[("from", &pin(from)), ("to", &pin(to))],
         ),
         ProblemKind::SeveralSources(p) => t_with("problem-several-sources", &[("pin", &pin(p))]),
+        ProblemKind::Loop => t("problem-loop"),
+        ProblemKind::BadCommandName => t("problem-command-name"),
+        ProblemKind::TooLong { prop, max } => t_with(
+            "problem-too-long",
+            &[("prop", &field(prop)), ("max", &max.to_string())],
+        ),
+        ProblemKind::BadUrl(prop) => t_with("problem-bad-url", &[("prop", &field(prop))]),
         ProblemKind::MissingProp(prop) => t_with("problem-missing-prop", &[("prop", &field(prop))]),
         ProblemKind::UnknownProp(prop) => t_with("problem-unknown-prop", &[("prop", &field(prop))]),
         ProblemKind::WrongPropType(prop) => {

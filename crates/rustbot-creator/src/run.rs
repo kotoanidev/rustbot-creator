@@ -157,7 +157,8 @@ async fn run(state: &Entity<AppState>, cx: &mut AsyncWindowContext) -> Result<()
             return Err(t_with("error-start", &[("error", &e.to_string())]));
         }
     };
-    drop(token);
+    // The bot's pipes hold the other ends, so `lines` closes when they do.
+    drop((token, lines_tx));
     state.update(cx, |state, cx| {
         state.log(t("run-started"));
         state.run = Run::Running(bot);
@@ -251,35 +252,64 @@ async fn follow(
     cx: &mut AsyncWindowContext,
     lines: &mpsc::Receiver<rustbot_runner::LogLine>,
 ) {
-    loop {
+    let status = loop {
         cx.background_executor().timer(LOG_TICK).await;
-        let batch: Vec<_> = lines.try_iter().collect();
-        let done = state.update(cx, |state, cx| {
+        show(state, cx, lines);
+        let ended = state.update(cx, |state, _| match &mut state.run {
+            Run::Running(bot) => bot.exit_status().transpose().map(Some),
+            // Stop sets Busy and hands the bot to a task until it has exited; the hosted
+            // copy may start only then (D-141), so this waits for Stopped.
+            Run::Busy(_) => None,
+            Run::Stopped => Some(None),
+        });
+        if let Some(status) = ended {
+            break status;
+        }
+    };
+    // What it printed last, such as why it ended, may still be on its way. A program the
+    // bot started can keep the pipes open, so this does not wait for long.
+    for _ in 0..20 {
+        if show(state, cx, lines) {
+            break;
+        }
+        cx.background_executor().timer(LOG_TICK).await;
+    }
+    state.update(cx, |state, cx| {
+        // Stop may have been pressed meanwhile, and says the rest.
+        if let (Some(status), Run::Running(_)) = (status, &state.run) {
+            match status {
+                Ok(status) => {
+                    state.log(t_with("run-exited", &[("status", &status.to_string())]));
+                }
+                Err(e) => state.log_error(e.to_string()),
+            }
+            state.run = Run::Stopped;
+        }
+        cx.notify();
+    });
+}
+
+/// Moves what the bot printed into the logs. Whether it can print no more.
+fn show(
+    state: &Entity<AppState>,
+    cx: &mut AsyncWindowContext,
+    lines: &mpsc::Receiver<rustbot_runner::LogLine>,
+) -> bool {
+    let mut batch = Vec::new();
+    let closed = loop {
+        match lines.try_recv() {
+            Ok(line) => batch.push(line),
+            Err(e) => break e == mpsc::TryRecvError::Disconnected,
+        }
+    };
+    if !batch.is_empty() {
+        state.update(cx, |state, cx| {
             for line in batch {
                 let stderr = line.stream == rustbot_runner::Stream::Stderr;
                 state.push(Line::output(Source::Bot, line.text, stderr));
             }
             cx.notify();
-            // Stop sets Busy and hands the bot to a task until it has exited; the hosted
-            // copy may start only then (D-141), so this waits for Stopped.
-            let Run::Running(bot) = &mut state.run else {
-                return !matches!(state.run, Run::Busy(_));
-            };
-            match bot.exit_status() {
-                Ok(None) => false,
-                Ok(Some(status)) => {
-                    state.log(t_with("run-exited", &[("status", &status.to_string())]));
-                    state.run = Run::Stopped;
-                    true
-                }
-                Err(e) => {
-                    state.log_error(e.to_string());
-                    true
-                }
-            }
         });
-        if done {
-            return;
-        }
     }
+    closed
 }

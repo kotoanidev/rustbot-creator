@@ -10,6 +10,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use rustbot_core::{Project, RUST_VERSION};
 use sha2::{Digest, Sha256};
@@ -158,15 +159,22 @@ impl Toolchain {
         self.data.join("bots").join(id)
     }
 
-    /// Whether Rust [`RUST_VERSION`] is installed.
+    /// Whether Rust [`RUST_VERSION`] is installed, all of it: rustup writes the manifest
+    /// last, so an installation that was cut off does not count.
     #[must_use]
     pub fn is_installed(&self) -> bool {
         self.bin("cargo").exists()
             && self
-                .rustup_home()
-                .join("toolchains")
-                .join(format!("{RUST_VERSION}-{}", host()))
+                .toolchain_dir()
+                .join("lib/rustlib/multirust-channel-manifest.toml")
                 .exists()
+    }
+
+    /// The folder of Rust [`RUST_VERSION`].
+    fn toolchain_dir(&self) -> PathBuf {
+        self.rustup_home()
+            .join("toolchains")
+            .join(format!("{RUST_VERSION}-{}", host()))
     }
 
     /// The folder of rust-analyzer's own `cargo check`, apart from the bots' target folder,
@@ -232,9 +240,7 @@ impl Toolchain {
     }
 
     fn toolchain_bin(&self, program: &str) -> PathBuf {
-        self.rustup_home()
-            .join("toolchains")
-            .join(format!("{RUST_VERSION}-{}", host()))
+        self.toolchain_dir()
             .join("bin")
             .join(format!("{program}{}", std::env::consts::EXE_SUFFIX))
     }
@@ -247,6 +253,11 @@ impl Toolchain {
     pub fn install(&self, log: &mut dyn FnMut(&str)) -> Result<(), Error> {
         if self.is_installed() {
             return Ok(());
+        }
+        // What an installation that was cut off left, so that rustup starts afresh.
+        let partial = self.toolchain_dir();
+        if partial.exists() {
+            fs::remove_dir_all(&partial).map_err(|e| io_error(&partial, e))?;
         }
         if self.bin("rustup").exists() {
             log(&format!("Installing Rust {RUST_VERSION}…"));
@@ -408,8 +419,13 @@ fn run(mut command: Command, log: &mut dyn FnMut(&str)) -> Result<(), Error> {
         .spawn()
         .map_err(|e| io_error(Path::new(&program), e))?;
     if let Some(stderr) = child.stderr.take() {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            log(&line);
+        // Not `lines()`, which would stop at a path or a message that is not UTF-8, and
+        // leave the program writing to a closed pipe.
+        let mut stderr = BufReader::new(stderr);
+        let mut line = Vec::new();
+        while stderr.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+            log(String::from_utf8_lossy(&line).trim_end_matches(['\n', '\r']));
+            line.clear();
         }
     }
     let status = child.wait().map_err(|e| io_error(Path::new(&program), e))?;
@@ -425,7 +441,14 @@ fn download(url: &str, limit: u64) -> Result<Vec<u8>, Error> {
         url: url.to_owned(),
         message: e.to_string(),
     };
-    ureq::get(url)
+    // The whole download may take long, but not a connection that went silent.
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_per_read(Some(Duration::from_secs(60)))
+        .build()
+        .into();
+    agent
+        .get(url)
         .call()
         .map_err(failed)?
         .body_mut()
@@ -547,7 +570,24 @@ pub fn install_c_compiler_command() -> Option<Command> {
 
 #[cfg(test)]
 mod tests {
-    use super::matches_checksum;
+    use super::{Toolchain, matches_checksum};
+
+    /// An installation that was cut off is not one, and the next one starts afresh.
+    #[test]
+    fn half_an_installation_does_not_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let toolchain = Toolchain::in_folders(dir.path().join("data"), dir.path().join("cache"));
+        let write = |path: std::path::PathBuf| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        };
+        write(toolchain.bin("cargo"));
+        write(toolchain.toolchain_bin("cargo"));
+        assert!(!toolchain.is_installed());
+        let manifest = "lib/rustlib/multirust-channel-manifest.toml";
+        write(toolchain.toolchain_dir().join(manifest));
+        assert!(toolchain.is_installed());
+    }
 
     #[test]
     fn checksums() {

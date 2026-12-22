@@ -8,7 +8,7 @@ use rustbot_core::registry::{
     Button, ButtonStyle, CodeInput, CommandOption, DataType, FormField, MenuOption, PropKind,
     click_items, is_id, waits_for_click,
 };
-use rustbot_core::template::{self, Segment};
+use rustbot_core::template::{self, Segment, is_literal};
 use rustbot_core::{
     Graph, GraphFile, GraphKind, MemoryScope, MemoryType, MemoryVar, NodeId, PinRef, Registry,
 };
@@ -63,7 +63,6 @@ pub(crate) fn module(
         interaction: false,
         command: name,
         event: None,
-        path: Vec::new(),
         answer: Answer::Start,
         routes: Vec::new(),
         track_last: tracks_last(file),
@@ -267,8 +266,6 @@ pub(crate) struct Body<'a> {
     command: &'a str,
     /// The event an event graph starts from; `None` in a command (D-091).
     event: Option<Event>,
-    /// The nodes from the trigger to here, to find loops.
-    path: Vec<NodeId>,
     /// What a "Reply" answers here.
     answer: Answer,
     /// Messages whose clicks "always work", which need a handler of their own (D-097).
@@ -381,7 +378,6 @@ impl<'a> Body<'a> {
             interaction: false,
             command: &file.name,
             event: Some(event),
-            path: Vec::new(),
             answer: Answer::Start,
             routes: Vec::new(),
             track_last: tracks_last(file),
@@ -408,7 +404,6 @@ impl<'a> Body<'a> {
             interaction: false,
             command: &file.name,
             event: None,
-            path: Vec::new(),
             answer: Answer::Route,
             routes: Vec::new(),
             track_last: tracks_last(file),
@@ -454,15 +449,8 @@ impl<'a> Body<'a> {
     }
 
     /// Appends `id`'s code and then what follows its "then", one after another, so a long
-    /// chain is not nested, and copied, once per node.
+    /// chain is not nested, and copied, once per node. Validation refuses loops, so it ends.
     fn chain(&mut self, id: &NodeId, code: &mut TokenStream) -> Result<(), Error> {
-        if self.path.contains(id) {
-            return Err(Error::Cycle {
-                graph: self.file.name.clone(),
-                node: id.clone(),
-            });
-        }
-        self.path.push(id.clone());
         let (own, then) = self.node(id)?;
         code.extend(own);
         if then {
@@ -470,7 +458,6 @@ impl<'a> Body<'a> {
                 self.chain(&next, code)?;
             }
         }
-        self.path.pop();
         Ok(())
     }
 
@@ -1282,12 +1269,11 @@ impl<'a> Body<'a> {
         )
     }
 
-    /// How long a message waits for a click, a `Duration` (D-097).
     /// A `Duration` of `value` units of `unit` seconds, at most `max` units: a click's wait
     /// in minutes (D-097), or "Wait" in seconds (D-102).
     fn duration(&mut self, value: &str, unit: u32, max: f64) -> TokenStream {
         if is_literal(value) {
-            let seconds = value.trim().parse::<f64>().expect("validated number") * f64::from(unit);
+            let seconds = template::number(value).expect("validated number") * f64::from(unit);
             return quote!(std::time::Duration::from_secs_f64(#seconds));
         }
         let value = self.template(value, false);
@@ -1747,7 +1733,7 @@ impl<'a> Body<'a> {
             }
             "core.memory_change" => {
                 let amount = self.number(text(graph, id, "amount"));
-                let start: f64 = var.start().trim().parse().unwrap_or(0.0);
+                let start = template::number(var.start()).unwrap_or(0.0);
                 quote!(crate::memory::change(#name, #key, #amount, #start)?;)
             }
             "core.memory_reset" => quote!(crate::memory::reset(#name, #key)?;),
@@ -1758,7 +1744,7 @@ impl<'a> Body<'a> {
     /// A number field as an `f64`: typed in, or from a template when the bot runs.
     fn number(&mut self, template: &str) -> TokenStream {
         if is_literal(template) {
-            let number: f64 = template.trim().parse().expect("validated number");
+            let number = template::number(template).expect("validated number");
             return quote!(#number);
         }
         let value = self.template(template, false);
@@ -1962,8 +1948,6 @@ impl<'a> Body<'a> {
     }
 }
 
-/// A text prop. Validation guarantees required props are strings.
-/// Whether a template has no variables, so its Rust expression is a string literal.
 /// `result`, from `body` run in an `async` block so its `?` stops only the block (D-082).
 /// A future must be `Send`, and one borrowing the `last_sent` cell is not, so the block
 /// reads a copy; nothing in it sends a message.
@@ -1986,14 +1970,7 @@ fn attempt(body: &TokenStream) -> TokenStream {
     }
 }
 
-fn is_literal(template: &str) -> bool {
-    rustbot_core::template::parse(template).is_ok_and(|segments| {
-        segments
-            .iter()
-            .all(|s| matches!(s, rustbot_core::template::Segment::Text(_)))
-    })
-}
-
+/// A text prop. Validation guarantees required props are strings.
 fn text<'a>(graph: &'a Graph, id: &NodeId, prop: &str) -> &'a str {
     match graph.nodes[id].props.get(prop) {
         Some(Value::String(s)) => s,

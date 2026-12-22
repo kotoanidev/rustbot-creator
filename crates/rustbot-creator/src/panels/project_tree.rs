@@ -17,7 +17,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use rustbot_core::registry::{Category, valid_command_name, valid_memory_name};
-use rustbot_core::{GraphKind, MemoryType, NodeId, Project};
+use rustbot_core::{GraphKind, MemoryType, NodeId};
 
 use crate::i18n::{t, t_with};
 use crate::panels::editor::node_name;
@@ -266,7 +266,7 @@ fn items(state: &AppState, expanded: &BTreeMap<SharedString, bool>) -> Vec<TreeI
     let open = |id: &str, default: bool| expanded.get(id).copied().unwrap_or(default);
     let project = &state.project;
     let mut items = vec![TreeItem::new(BOT, t("tree-bot"))];
-    items.extend(graph_items(project, &open));
+    items.extend(graph_items(state, &open));
     let file = |path: &std::path::Path| {
         let label = path
             .iter()
@@ -309,7 +309,8 @@ fn items(state: &AppState, expanded: &BTreeMap<SharedString, bool>) -> Vec<TreeI
 }
 
 /// The graphs' folders and the memory variables.
-fn graph_items(project: &Project, open: &dyn Fn(&str, bool) -> bool) -> Vec<TreeItem> {
+fn graph_items(state: &AppState, open: &dyn Fn(&str, bool) -> bool) -> Vec<TreeItem> {
+    let project = &state.project;
     let mut items: Vec<TreeItem> = [
         (GraphKind::Command, "tree-commands"),
         (GraphKind::Event, "tree-events"),
@@ -329,7 +330,7 @@ fn graph_items(project: &Project, open: &dyn Fn(&str, bool) -> bool) -> Vec<Tree
     })
     .collect();
     let memory = project.manifest.memory.iter().enumerate().map(|(ix, var)| {
-        let uses = crate::state::memory_uses(project, &var.name);
+        let uses = crate::state::memory_uses(project, &state.registry, &var.name);
         let uses = uses.into_iter().map(|(graph, node)| {
             let file = &project.graphs[graph];
             let place = crate::panels::editor::graph_label(file);

@@ -591,17 +591,18 @@ fn click_scope() -> Vec<Variable> {
     .collect()
 }
 
+/// The nodes that every way to a node ran before it and left at "then", so their variables
+/// are known: the fields of a form (D-111) and what a node created (D-120).
+type Ran = BTreeSet<NodeId>;
+
 /// Where a node runs (D-097). After a click that "always works", a new handler starts in
 /// which only [`click_scope`] is known (`routed`); after a click waited for, every variable
 /// stays, and replies answer the click (`clicked`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 #[allow(clippy::struct_excessive_bools)] // independent facts about where a node runs
 struct Context {
     routed: bool,
     clicked: bool,
-    /// The nodes earlier in the run that went on at "then", whose variables are known: the
-    /// fields of a form (D-111) and what a node created (D-120).
-    ran: Vec<NodeId>,
     /// After a form nobody sent: its interaction was answered with it, so nothing can
     /// reply.
     closed: bool,
@@ -662,8 +663,22 @@ pub enum ProblemKind {
     },
     /// A data input has more than one wire.
     SeveralSources(PinRef),
+    /// The flow leads back to this node, so the run would never end. Going back through a
+    /// click that "always works" is no loop: it starts a new run (D-097).
+    Loop,
     /// A required form field is empty or missing.
     MissingProp(String),
+    /// A command's name breaks Discord's rules: see [`valid_command_name`].
+    BadCommandName,
+    /// A field's text is longer than Discord takes, whatever its variables hold.
+    TooLong {
+        /// The form field.
+        prop: String,
+        /// The most characters it can have.
+        max: usize,
+    },
+    /// An image's address does not start with `https://` or `http://`.
+    BadUrl(String),
     /// A form field the node type does not have.
     UnknownProp(String),
     /// A form field holds the wrong kind of value.
@@ -791,7 +806,17 @@ impl fmt::Display for Problem {
                 write!(f, "{from} and {to} carry different things")
             }
             ProblemKind::SeveralSources(pin) => write!(f, "{pin} has more than one wire"),
+            ProblemKind::Loop => f.write_str("the flow loops back to this node"),
             ProblemKind::MissingProp(prop) => write!(f, "{prop:?} is required"),
+            ProblemKind::BadCommandName => {
+                f.write_str("a command's name needs 1-32 lower-case letters, digits, - or _")
+            }
+            ProblemKind::TooLong { prop, max } => {
+                write!(f, "{prop:?} is longer than {max} characters")
+            }
+            ProblemKind::BadUrl(prop) => {
+                write!(f, "{prop:?} is not an address starting with https://")
+            }
             ProblemKind::UnknownProp(prop) => write!(f, "unknown field {prop:?}"),
             ProblemKind::WrongPropType(prop) => write!(f, "{prop:?} holds the wrong kind of value"),
             ProblemKind::BadTemplate { prop, error } => write!(f, "{prop:?}: {error}"),
@@ -1122,7 +1147,7 @@ impl Registry {
         let trigger = trigger_id.map(|id| graph.nodes[id].kind.as_str());
         let contexts = self.contexts(graph, trigger_id);
         // A node no wire reaches is checked as if the trigger led to it.
-        let unreached = BTreeSet::from([Context::default()]);
+        let unreached = BTreeMap::from([(Context::default(), Ran::new())]);
         for (id, node) in &graph.nodes {
             let Some(node_type) = self.get(&node.kind) else {
                 report(Some(id), ProblemKind::UnknownNodeType(node.kind.clone()));
@@ -1131,14 +1156,14 @@ impl Registry {
             // A node that runs in several contexts is checked in each, and every problem
             // is reported once.
             let mut found: Vec<ProblemKind> = Vec::new();
-            for context in contexts.get(id).unwrap_or(&unreached) {
+            for (context, ran) in contexts.get(id).unwrap_or(&unreached) {
                 let base = if context.routed {
                     Some("core.click")
                 } else {
                     trigger
                 };
-                let scope = self.scope_in(graph, context);
-                for kind in check_node(node, node_type, base, context, &scope, &self.memory) {
+                let scope = self.scope_in(graph, *context, ran);
+                for kind in check_node(node, node_type, base, *context, &scope, &self.memory) {
                     if !found.contains(&kind) {
                         found.push(kind);
                     }
@@ -1157,6 +1182,22 @@ impl Registry {
             }
         }
 
+        for id in loops(graph, trigger_id) {
+            report(Some(id), ProblemKind::Loop);
+        }
+        problems.extend(self.check_wires(graph));
+        problems
+    }
+
+    /// What is wrong with the graph's wires.
+    fn check_wires(&self, graph: &Graph) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        let mut report = |node: Option<&NodeId>, kind| {
+            problems.push(Problem {
+                node: node.cloned(),
+                kind,
+            });
+        };
         // Nodes on one output run one after another, so a form must be alone on its wire to
         // be the first answer (D-113).
         for edge in &graph.edges {
@@ -1213,11 +1254,10 @@ impl Registry {
     /// first one counts.
     #[must_use]
     pub fn scope(&self, graph: &Graph) -> Vec<Variable> {
-        let Some((node, node_type)) = graph.nodes.values().find_map(|node| {
-            self.get(&node.kind)
-                .filter(|t| t.category == Category::Trigger)
-                .map(|t| (node, t))
-        }) else {
+        let Some(node) = self.trigger(graph).map(|id| &graph.nodes[id]) else {
+            return Vec::new();
+        };
+        let Some(node_type) = self.get(&node.kind) else {
             return Vec::new();
         };
         let mut scope = node_type.provides.clone();
@@ -1274,26 +1314,30 @@ impl Registry {
         })
     }
 
-    /// The contexts each node the trigger leads to runs in (D-097, D-111).
+    /// The contexts each node the trigger leads to runs in (D-097, D-111), and what surely
+    /// ran before it in each.
     fn contexts(
         &self,
         graph: &Graph,
         trigger: Option<&NodeId>,
-    ) -> BTreeMap<NodeId, BTreeSet<Context>> {
-        let mut reached: BTreeMap<NodeId, BTreeSet<Context>> = BTreeMap::new();
+    ) -> BTreeMap<NodeId, BTreeMap<Context, Ran>> {
+        let mut reached: BTreeMap<NodeId, BTreeMap<Context, Ran>> = BTreeMap::new();
         let outgoing = outgoing(graph);
-        let mut next: Vec<(NodeId, Context)> = trigger
-            .map(|id| (id.clone(), Context::default()))
+        let mut next: Vec<(NodeId, Context, Ran)> = trigger
+            .map(|id| (id.clone(), Context::default(), Ran::new()))
             .into_iter()
             .collect();
-        while let Some((id, context)) = next.pop() {
-            if !reached
-                .entry(id.clone())
-                .or_default()
-                .insert(context.clone())
-            {
-                continue;
+        while let Some((id, context, mut ran)) = next.pop() {
+            let contexts = reached.entry(id.clone()).or_default();
+            // A node is walked again only when a new way to it ran less, so joins and
+            // loops end.
+            if let Some(before) = contexts.get(&context) {
+                ran.retain(|node| before.contains(node));
+                if ran.len() == before.len() {
+                    continue;
+                }
             }
+            contexts.insert(context, ran.clone());
             let Some(node) = graph.nodes.get(&id) else {
                 continue;
             };
@@ -1304,22 +1348,18 @@ impl Registry {
                 t.category == Category::Trigger || t.pins.iter().any(|pin| pin.name == "yes")
             });
             for &edge in outgoing.get(&id).into_iter().flatten() {
+                let mut ran = ran.clone();
                 let after = if node.kind == "core.show_form" {
-                    let mut after = Context {
-                        late: true,
-                        ..context.clone()
-                    };
-                    if edge.from.pin == "then" {
-                        after.ran.push(id.clone());
-                    } else {
-                        after.closed = true;
+                    let sent = edge.from.pin == "then";
+                    if sent {
+                        ran.insert(id.clone());
                     }
-                    after
+                    Context {
+                        late: true,
+                        closed: context.closed || !sent,
+                        ..context
+                    }
                 } else if !clicks.contains(&edge.from.pin) {
-                    let mut after = Context {
-                        late: context.late || !quick,
-                        ..context.clone()
-                    };
                     let provides = node.kind == "core.custom_code"
                         || self.get(&node.kind).is_some_and(|t| {
                             t.category != Category::Trigger && !t.provides.is_empty()
@@ -1328,24 +1368,28 @@ impl Registry {
                     let given = edge.from.pin == "then"
                         || (node.kind == "core.cooldown" && edge.from.pin == "waiting");
                     if provides && given {
-                        after.ran.push(id.clone());
+                        ran.insert(id.clone());
                     }
-                    after
+                    Context {
+                        late: context.late || !quick,
+                        ..context
+                    }
                 } else if waits {
                     // A click is a new interaction to answer.
                     Context {
                         clicked: true,
                         closed: false,
                         late: false,
-                        ..context.clone()
+                        ..context
                     }
                 } else {
+                    ran.clear();
                     Context {
                         routed: true,
                         ..Context::default()
                     }
                 };
-                next.push((edge.to.node.clone(), after));
+                next.push((edge.to.node.clone(), after, ran));
             }
         }
         reached
@@ -1354,13 +1398,13 @@ impl Registry {
     /// The variables known in `context`: the graph's, or after a click that "always works"
     /// only the clicker, the channel and the server (D-097); then the fields of the forms
     /// sent before (D-114) and what nodes before created (D-120).
-    fn scope_in(&self, graph: &Graph, context: &Context) -> Vec<Variable> {
+    fn scope_in(&self, graph: &Graph, context: Context, ran: &Ran) -> Vec<Variable> {
         let mut scope = if context.routed {
             click_scope()
         } else {
             self.scope(graph)
         };
-        for id in &context.ran {
+        for id in ran {
             let Some(node) = graph.nodes.get(id) else {
                 continue;
             };
@@ -1386,18 +1430,81 @@ impl Registry {
     /// fields (D-114).
     #[must_use]
     pub fn scope_at(&self, graph: &Graph, node: &NodeId) -> Vec<Variable> {
-        let contexts = self.contexts(graph, self.trigger(graph));
-        let context = contexts
-            .get(node)
-            .and_then(|contexts| {
-                contexts
+        let mut contexts = self.contexts(graph, self.trigger(graph));
+        let contexts = contexts.remove(node).unwrap_or_default();
+        contexts
+            .iter()
+            .find(|(context, _)| context.routed)
+            .or_else(|| contexts.iter().next())
+            .map_or_else(
+                || self.scope(graph),
+                |(context, ran)| self.scope_in(graph, *context, ran),
+            )
+    }
+
+    /// Whether `node` uses memory variable `name`: picked in a field, or in a template.
+    #[must_use]
+    pub fn uses_memory(&self, node: &Node, name: &str) -> bool {
+        node.props.iter().any(|(prop, value)| {
+            let picks = self.picks_memory(&node.kind, prop);
+            let uses = |text: &str| {
+                if picks {
+                    text == name
+                } else {
+                    template::uses_memory(text, name)
+                }
+            };
+            match value {
+                serde_json::Value::String(text) => uses(text),
+                // The inputs of "Custom code" hold templates (D-176).
+                serde_json::Value::Array(items) => items
                     .iter()
-                    .find(|context| context.routed)
-                    .or_else(|| contexts.iter().next())
-            })
-            .cloned()
-            .unwrap_or_default();
-        self.scope_in(graph, &context)
+                    .filter_map(|item| item.get("value")?.as_str())
+                    .any(uses),
+                _ => false,
+            }
+        })
+    }
+
+    /// Renames memory variable `old` to `new` in `node` (D-109). Whether it used it.
+    pub fn rename_memory(&self, node: &mut Node, old: &str, new: &str) -> bool {
+        let mut changed = false;
+        for (prop, value) in &mut node.props {
+            let picks = self.picks_memory(&node.kind, prop);
+            let mut rename = |text: &mut String| {
+                let renamed = if picks {
+                    (text == old).then(|| new.to_owned())
+                } else {
+                    template::rename_memory(text, old, new)
+                };
+                if let Some(renamed) = renamed {
+                    *text = renamed;
+                    changed = true;
+                }
+            };
+            match value {
+                serde_json::Value::String(text) => rename(text),
+                serde_json::Value::Array(items) => {
+                    for item in items {
+                        if let Some(serde_json::Value::String(text)) = item.get_mut("value") {
+                            rename(text);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        changed
+    }
+
+    /// Whether the field `prop` of a node of type `kind` picks a memory variable by name.
+    fn picks_memory(&self, kind: &str, prop: &str) -> bool {
+        self.get(kind).is_some_and(|node_type| {
+            node_type
+                .props
+                .iter()
+                .any(|p| p.name == prop && p.kind == PropKind::Memory)
+        })
     }
 
     /// Whether the reference's node exists with a known type. Unknown types are reported once,
@@ -1415,7 +1522,7 @@ fn check_node(
     node: &Node,
     node_type: &NodeType,
     base: Option<&str>,
-    context: &Context,
+    context: Context,
     scope: &[Variable],
     memory: &[MemoryVar],
 ) -> Vec<ProblemKind> {
@@ -1443,13 +1550,19 @@ fn check_node(
         problems.extend(check_prop(prop, node.props.get(&prop.name), scope, memory));
     }
     problems.extend(check_memory_node(node, scope, memory));
+    problems.extend(check_texts(node));
+    if node.kind == "core.slash_command"
+        && let Some(name) = node.props.get("name").and_then(serde_json::Value::as_str)
+        && !name.trim().is_empty()
+        && !valid_command_name(name)
+    {
+        problems.push(ProblemKind::BadCommandName);
+    }
     // A range typed in must be numbers; a template is checked when the bot runs.
     if node.kind == "core.random" {
         for name in ["min", "max"] {
             let value = node.props.get(name).and_then(serde_json::Value::as_str);
-            if let Some(value) = value.filter(|v| !v.trim().is_empty() && !v.contains('{'))
-                && value.trim().parse::<f64>().is_err()
-            {
+            if value.is_some_and(|value| !value.trim().is_empty() && not_number(value)) {
                 problems.push(ProblemKind::NotANumber(name.to_owned()));
             }
         }
@@ -1507,6 +1620,82 @@ fn check_node(
     problems
 }
 
+/// Whether a field that takes a number or a template holds neither. What a template gives
+/// is only known when the bot runs.
+fn not_number(text: &str) -> bool {
+    template::is_literal(text) && template::number(text).is_none()
+}
+
+/// The texts Discord would refuse: too long, or an image without a web address. A template
+/// counts with its variables empty, so only what can never be sent is reported.
+fn check_texts(node: &Node) -> Vec<ProblemKind> {
+    let mut problems = Vec::new();
+    for (prop, value) in &node.props {
+        let Some(text) = value.as_str() else {
+            continue;
+        };
+        let literal = template::is_literal(text);
+        if let Some(max) = longest(&node.kind, prop) {
+            // Fields without variables show their braces as they are.
+            let plain = matches!(
+                prop.as_str(),
+                "description" | "menu_placeholder" | "not_yours"
+            );
+            let segments = if plain {
+                vec![Segment::Text(text.to_owned())]
+            } else {
+                // A template that does not parse is reported as such.
+                template::parse(text).unwrap_or_default()
+            };
+            let typed: String = segments
+                .into_iter()
+                .filter_map(|segment| match segment {
+                    Segment::Text(text) => Some(text),
+                    Segment::Var(_) => None,
+                })
+                .collect();
+            if typed.trim().chars().count() > max {
+                problems.push(ProblemKind::TooLong {
+                    prop: prop.clone(),
+                    max,
+                });
+            }
+        }
+        let address = text.trim().to_ascii_lowercase();
+        if prop == "embed_image"
+            && node.kind.starts_with("core.")
+            && literal
+            && !address.is_empty()
+            && !address.starts_with("https://")
+            && !address.starts_with("http://")
+        {
+            problems.push(ProblemKind::BadUrl(prop.clone()));
+        }
+    }
+    problems
+}
+
+/// The most characters Discord takes in a built-in node's field, if it limits them. Forms,
+/// buttons, menus and options have checks of their own.
+fn longest(kind: &str, prop: &str) -> Option<usize> {
+    if !kind.starts_with("core.") {
+        return None;
+    }
+    Some(match (kind, prop) {
+        ("core.slash_command", "description")
+        | ("core.create_channel" | "core.create_thread" | "core.create_role", "name") => 100,
+        ("core.set_nickname", "nickname") => 32,
+        (_, "content" | "not_yours") => 2000,
+        (_, "embed_title") => 256,
+        (_, "embed_description") => 4096,
+        (_, "embed_footer") => 2048,
+        (_, "menu_placeholder") => 150,
+        // The audit log's.
+        (_, "reason") => 512,
+        _ => return None,
+    })
+}
+
 /// A "Custom code" node's result, `{code.<function>}`, when it gives one (D-176).
 fn code_result(node: &Node) -> Option<Variable> {
     if node.kind != "core.custom_code" {
@@ -1548,9 +1737,7 @@ fn check_code_inputs(
         match input.ty {
             DataType::Text => problems.extend(check_template("inputs", value, scope, memory)),
             DataType::Number => {
-                let literal = !value.contains('{');
-                if value.is_empty() || (literal && !value.parse::<f64>().is_ok_and(f64::is_finite))
-                {
+                if value.is_empty() || not_number(value) {
                     problems.push(bad(ix, CodeProblem::Value));
                 } else {
                     problems.extend(check_template("inputs", value, scope, memory));
@@ -1598,8 +1785,6 @@ fn check_memory_node(node: &Node, scope: &[Variable], memory: &[MemoryVar]) -> V
     if var.scope.has_user() && text("user").is_none_or(str::is_empty) && !known("user") {
         problems.push(ProblemKind::MemoryNeedsUser);
     }
-    // A number typed in must be one; a template is checked when the bot runs.
-    let not_number = |value: &str| !value.contains('{') && value.trim().parse::<f64>().is_err();
     match (node.kind.as_str(), var.ty) {
         // Only a number can change by an amount, or keep a cooldown's time (D-213).
         ("core.memory_change" | "core.cooldown", MemoryType::Text) => {
@@ -1693,14 +1878,10 @@ fn check_prop(
         (PropKind::Number { max }, Some(serde_json::Value::String(text))) => {
             if prop.required && text.trim().is_empty() {
                 vec![ProblemKind::MissingProp(prop.name.clone())]
-            } else if text.trim().is_empty() || text.contains('{') {
+            } else if text.trim().is_empty() || !template::is_literal(text) {
                 // A template: its number is only known when the bot runs.
                 check_template(&prop.name, text, scope, memory)
-            } else if text
-                .trim()
-                .parse::<f64>()
-                .is_ok_and(|n| n > 0.0 && n <= f64::from(max))
-            {
+            } else if template::number(text).is_some_and(|n| n > 0.0 && n <= f64::from(max)) {
                 Vec::new()
             } else {
                 vec![ProblemKind::BadNumber {
@@ -1711,7 +1892,7 @@ fn check_prop(
         }
         (PropKind::Color, Some(serde_json::Value::String(text))) => {
             let hex = text.trim().strip_prefix('#').unwrap_or_default();
-            if text.trim().is_empty() || text.contains('{') {
+            if text.trim().is_empty() || !template::is_literal(text) {
                 check_template(&prop.name, text, scope, memory)
             } else if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
                 Vec::new()
@@ -1941,6 +2122,53 @@ fn valid_option_name(name: &str) -> bool {
         && name.chars().all(|c| {
             c == '-' || c == '_' || c.is_numeric() || (c.is_alphabetic() && !c.is_uppercase())
         })
+}
+
+/// The nodes the flow leads back to, from the trigger first. A click that "always works"
+/// starts a new run (D-097), so going back through one is no loop.
+fn loops<'a>(graph: &'a Graph, trigger: Option<&'a NodeId>) -> BTreeSet<&'a NodeId> {
+    let outgoing = outgoing(graph);
+    let next = |id: &NodeId| -> Vec<&'a NodeId> {
+        let new_runs = match graph.nodes.get(id) {
+            Some(node) if !waits_for_click(node) => click_items(node),
+            _ => Vec::new(),
+        };
+        outgoing
+            .get(id)
+            .into_iter()
+            .flatten()
+            .filter(|edge| !new_runs.contains(&edge.from.pin))
+            .map(|edge| &edge.to.node)
+            .collect()
+    };
+    let mut found = BTreeSet::new();
+    // Whether the walk is still on the way from a node; `false` once all its ways ended.
+    let mut open: BTreeMap<&NodeId, bool> = BTreeMap::new();
+    for start in trigger.into_iter().chain(graph.nodes.keys()) {
+        if open.contains_key(start) {
+            continue;
+        }
+        open.insert(start, true);
+        let mut way = vec![(start, next(start))];
+        while let Some((id, left)) = way.last_mut() {
+            let Some(to) = left.pop() else {
+                open.insert(*id, false);
+                way.pop();
+                continue;
+            };
+            match open.get(to) {
+                Some(true) => {
+                    found.insert(to);
+                }
+                Some(false) => {}
+                None => {
+                    open.insert(to, true);
+                    way.push((to, next(to)));
+                }
+            }
+        }
+    }
+    found
 }
 
 /// The graph's edges by the node they leave, so a walk looks at each edge once instead of

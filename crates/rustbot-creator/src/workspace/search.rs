@@ -176,10 +176,7 @@ fn actions(app: &AppState) -> Vec<Action> {
 fn project_entries(app: &AppState, cx: &App) -> Vec<Entry> {
     let mut entries = Vec::new();
     for (ix, file) in app.project.graphs.iter().enumerate() {
-        let name = match file.kind {
-            GraphKind::Command => format!("/{}", file.name),
-            GraphKind::Event => file.name.clone(),
-        };
+        let name = crate::panels::graph_label(file);
         let (icon, category) = match file.kind {
             GraphKind::Command => (IconName::SquareSlash, "tree-commands"),
             GraphKind::Event => (IconName::Zap, "tree-events"),
@@ -600,6 +597,8 @@ mod tests {
             entry.unwrap().about.clone()
         });
         assert_ne!(found, "");
+        // Escape closes it at once, also with something typed.
+        cx.simulate_input("reply");
         cx.update(|window, cx| window.press("escape", cx));
         cx.run_until_parked();
         cx.read(|cx| assert!(workspace.read(cx).search.is_none()));

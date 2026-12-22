@@ -361,7 +361,10 @@ fn reject_symlink(path: &Path) -> Result<(), Error> {
 /// The temporary file is created with `create_new`, which never follows an existing path,
 /// even a symlink planted under that name. If one is there, only the link is removed. The
 /// rename replaces `path` itself, never what a link at `path` points to.
-fn write_atomic(path: &Path, contents: &str) -> Result<(), Error> {
+///
+/// # Errors
+/// An I/O error; the old file is then still there.
+pub fn write_atomic(path: &Path, contents: &str) -> Result<(), Error> {
     let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp = path.with_file_name(format!(".{file_name}.{}.tmp", std::process::id()));
     let create = || {
@@ -378,11 +381,18 @@ fn write_atomic(path: &Path, contents: &str) -> Result<(), Error> {
         other => other,
     }
     .map_err(|source| io_error(&tmp, source))?;
-    file.write_all(contents.as_bytes())
+    let written = file
+        .write_all(contents.as_bytes())
         .and_then(|()| file.sync_all())
-        .map_err(|source| io_error(&tmp, source))?;
+        .map_err(|source| io_error(&tmp, source));
     drop(file);
-    fs::rename(&tmp, path).map_err(|source| io_error(path, source))
+    let saved =
+        written.and_then(|()| fs::rename(&tmp, path).map_err(|source| io_error(path, source)));
+    if saved.is_err() {
+        // E.g. a full disk: the old file stays, and nothing is left beside it.
+        let _ = fs::remove_file(&tmp);
+    }
+    saved
 }
 
 fn io_error(path: &Path, source: io::Error) -> Error {

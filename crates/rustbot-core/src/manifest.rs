@@ -43,10 +43,10 @@ impl MemoryVar {
     /// The starting value as text: `initial`, or `0` for an empty number.
     #[must_use]
     pub fn start(&self) -> &str {
-        match (self.ty, self.initial.trim()) {
-            (MemoryType::Number, "") => "0",
-            _ => &self.initial,
+        if self.ty == MemoryType::Number && crate::template::number(&self.initial).is_none() {
+            return "0";
         }
+        &self.initial
     }
 }
 

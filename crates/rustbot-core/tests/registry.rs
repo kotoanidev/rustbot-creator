@@ -1439,3 +1439,214 @@ fn custom_code_passes_typed_inputs_and_gives_its_result() {
         assert!(!rustbot_core::registry::is_rust_name(name), "{name}");
     }
 }
+
+/// A command whose nodes are `nodes`, JSON after the trigger `n1`, wired by `edges`.
+fn command_with(nodes: &str, edges: &[(&str, &str)]) -> Graph {
+    let edges: Vec<String> = edges
+        .iter()
+        .map(|(from, to)| format!(r#"{{ "from": "{from}", "to": "{to}" }}"#))
+        .collect();
+    graph(&format!(
+        r#"{{ "schema": 1,
+              "nodes": {{
+                "n1": {{ "type": "core.slash_command",
+                        "props": {{ "name": "ping", "description": "d" }} }},
+                {nodes} }},
+              "edges": [ {} ] }}"#,
+        edges.join(", ")
+    ))
+}
+
+/// A loop is reported where it closes, and a check of one ends, also when each round
+/// passes a node that gives variables.
+#[test]
+fn loops_are_reported() {
+    let code = |id: &str| {
+        format!(
+            r#""{id}": {{ "type": "core.custom_code",
+                          "props": {{ "function": "{id}", "result": "text" }} }}"#
+        )
+    };
+    let looped = command_with(
+        &format!("{}, {}", code("n2"), code("n3")),
+        &[
+            ("n1.then", "n2.run"),
+            ("n2.then", "n3.run"),
+            ("n3.then", "n2.run"),
+        ],
+    );
+    let registry = Registry::with_core();
+    let problems = registry.validate(&looped);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].node, Some(NodeId("n2".to_owned())));
+    assert_eq!(problems[0].kind, ProblemKind::Loop);
+    let _ = registry.scope_at(&looped, &NodeId("n3".to_owned()));
+    let _ = registry.warnings(&looped);
+
+    // The trigger does not lead to this one, but it is a loop all the same.
+    let apart = command_with(
+        &format!(
+            r#""n2": {{ "type": "core.reply", "props": {{ "content": "hi" }} }}, {}"#,
+            code("n3")
+        ),
+        &[("n1.then", "n2.run"), ("n3.then", "n3.run")],
+    );
+    assert_eq!(kinds(&apart), vec![ProblemKind::Loop]);
+}
+
+/// A button that "always works" may lead back to its own message: each click is a new run
+/// (D-097). One waited for may not.
+#[test]
+fn a_click_may_lead_back() {
+    let pages = |wait: &str| {
+        command_with(
+            &format!(
+                r#""n2": {{ "type": "core.reply", "props": {{ "content": "page", "wait": "{wait}",
+                     "buttons": [ {{ "id": "b1", "label": "Next", "style": "primary" }} ] }} }}"#
+            ),
+            &[("n1.then", "n2.run"), ("n2.b1", "n2.run")],
+        )
+    };
+    assert_eq!(kinds(&pages("")), vec![]);
+    assert_eq!(kinds(&pages("5")), vec![ProblemKind::Loop]);
+}
+
+/// Many joins one after another do not make the check slower with each of them.
+#[test]
+fn joins_are_checked_quickly() {
+    use std::fmt::Write as _;
+    let mut nodes = String::new();
+    let mut edges = Vec::new();
+    let mut before = "n1.then".to_owned();
+    for i in 0..40 {
+        let _ = write!(
+            nodes,
+            r#""if{i}": {{ "type": "core.compare",
+                 "props": {{ "left": "a", "operator": "equals", "right": "b" }} }},
+               "code{i}": {{ "type": "core.custom_code",
+                 "props": {{ "function": "f{i}", "result": "text" }} }},"#
+        );
+        edges.push((before, format!("if{i}.run")));
+        edges.push((format!("if{i}.yes"), format!("code{i}.run")));
+        edges.push((format!("if{i}.no"), format!("if{}.run", i + 1)));
+        before = format!("code{i}.then");
+    }
+    edges.push((before, "if40.run".to_owned()));
+    // Only one of the ways to it ran the last code node, so its result is not known.
+    nodes.push_str(r#""if40": { "type": "core.reply", "props": { "content": "{code.f39}" } }"#);
+    let edges: Vec<(&str, &str)> = edges
+        .iter()
+        .map(|(from, to)| (from.as_str(), to.as_str()))
+        .collect();
+    assert_eq!(
+        kinds(&command_with(&nodes, &edges)),
+        vec![ProblemKind::UnknownVariable {
+            prop: "content".to_owned(),
+            path: "code.f39".to_owned()
+        }]
+    );
+}
+
+/// `inf` and `nan` parse as numbers and `{{` is no template, but none is a number the bot
+/// could count with.
+#[test]
+fn numbers_must_be_finite() {
+    let random = |min: &str| {
+        command_with(
+            &format!(
+                r#""n2": {{ "type": "core.random", "props": {{ "min": "{min}", "max": "6" }} }}"#
+            ),
+            &[("n1.then", "n2.run")],
+        )
+    };
+    let wait = |seconds: &str| {
+        command_with(
+            &format!(r#""n2": {{ "type": "core.wait", "props": {{ "seconds": "{seconds}" }} }}"#),
+            &[("n1.then", "n2.run")],
+        )
+    };
+    for bad in ["inf", "NaN", "1e999", "{{", "x"] {
+        assert_eq!(
+            kinds(&random(bad)),
+            vec![ProblemKind::NotANumber("min".to_owned())],
+            "{bad}"
+        );
+        assert_eq!(
+            kinds(&wait(bad)),
+            vec![ProblemKind::BadNumber {
+                prop: "seconds".to_owned(),
+                max: 900
+            }],
+            "{bad}"
+        );
+    }
+    assert_eq!(kinds(&random(" -2.5 ")), vec![]);
+    assert_eq!(kinds(&wait("{user.id}")), vec![]);
+}
+
+/// What Discord would refuse for its length or its form is reported before the bot runs.
+#[test]
+fn texts_discord_refuses() {
+    let long = |max: usize, prop: &str| ProblemKind::TooLong {
+        prop: prop.to_owned(),
+        max,
+    };
+    let mut ping = ping(&"a".repeat(2000));
+    assert_eq!(kinds(&ping), vec![]);
+    let reply = ping.nodes.get_mut(&NodeId("n2".to_owned())).unwrap();
+    let mut set = |name: &str, value: &str| {
+        reply.props.insert(name.to_owned(), value.into());
+    };
+    set("content", &format!("{}{{user.name}}", "a".repeat(2001)));
+    set("embed_title", &"ż".repeat(257));
+    set("embed_image", "example.com/a.png");
+    assert_eq!(
+        kinds(&ping),
+        vec![
+            long(2000, "content"),
+            ProblemKind::BadUrl("embed_image".to_owned()),
+            long(256, "embed_title"),
+        ]
+    );
+    let reply = ping.nodes.get_mut(&NodeId("n2".to_owned())).unwrap();
+    reply.props.clear();
+    reply.props.insert("content".to_owned(), "hi".into());
+    reply
+        .props
+        .insert("embed_image".to_owned(), "HTTPS://example.com/a.png".into());
+    let trigger = ping.nodes.get_mut(&NodeId("n1".to_owned())).unwrap();
+    trigger.props.insert("name".to_owned(), "My Cmd".into());
+    trigger
+        .props
+        .insert("description".to_owned(), "{".repeat(101).into());
+    assert_eq!(
+        kinds(&ping),
+        vec![long(100, "description"), ProblemKind::BadCommandName]
+    );
+}
+
+/// Every node that picks a memory variable is found and renamed, and so are templates,
+/// the inputs of "Custom code" among them (D-109).
+#[test]
+fn memory_is_renamed_everywhere() {
+    let registry = Registry::with_core();
+    let node = |json: &str| -> rustbot_core::Node { serde_json::from_str(json).unwrap() };
+    for json in [
+        r#"{ "type": "core.cooldown", "props": { "variable": "xp", "minutes": "5" } }"#,
+        r#"{ "type": "core.ranking", "props": { "variable": "xp" } }"#,
+        r#"{ "type": "core.memory_change", "props": { "variable": "xp", "amount": "1" } }"#,
+        r#"{ "type": "core.reply", "props": { "content": "You have {memory.xp}" } }"#,
+        r#"{ "type": "core.custom_code", "props": { "function": "f", "result": "none",
+             "inputs": [ { "name": "a", "type": "number", "value": "{memory.xp}" } ] } }"#,
+    ] {
+        let mut used = node(json);
+        assert!(registry.uses_memory(&used, "xp"), "{json}");
+        assert!(registry.rename_memory(&mut used, "xp", "level"), "{json}");
+        assert_eq!(used, node(&json.replace("xp", "level")));
+        assert!(!registry.uses_memory(&used, "xp"));
+        assert!(!registry.rename_memory(&mut used, "xp", "level"));
+    }
+    // The same text where no variable is picked is only text.
+    let compare = r#"{ "type": "core.compare", "props": { "left": "xp", "right": "xp" } }"#;
+    assert!(!registry.uses_memory(&node(compare), "xp"));
+}

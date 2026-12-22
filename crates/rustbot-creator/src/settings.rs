@@ -129,13 +129,42 @@ pub(crate) fn config_dir() -> Option<PathBuf> {
 /// The settings in `path`, or the defaults when there are none. A damaged file is
 /// reported and replaced by the defaults the next time a setting changes.
 fn load(path: &Path) -> Settings {
-    match std::fs::read_to_string(path) {
-        Ok(text) => toml::from_str(&text).unwrap_or_else(|error| {
-            eprintln!("{}: {error}; using the default settings", path.display());
-            Settings::default()
-        }),
-        Err(_) => Settings::default(),
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Settings::default();
+    };
+    let mut settings: Settings = toml::from_str(&text).unwrap_or_else(|error| {
+        eprintln!("{}: {error}; using the default settings", path.display());
+        Settings::default()
+    });
+    // Older versions kept Windows folders as `\\?\C:\…`, beside the same ones without it.
+    let mut kept: Vec<String> = Vec::new();
+    for folder in settings.recent {
+        let folder = without_verbatim(&folder).to_owned();
+        if !kept.contains(&folder) {
+            kept.push(folder);
+        }
     }
+    settings.recent = kept;
+    settings
+}
+
+/// A Windows path without the `\\?\` that `canonicalize` puts before `C:\…`: it is the
+/// same folder, as people and other programs write it. Paths too long for that keep it.
+fn without_verbatim(path: &str) -> &str {
+    match path.strip_prefix(r"\\?\") {
+        Some(plain) if plain.as_bytes().get(1) == Some(&b':') && plain.len() < 248 => plain,
+        _ => path,
+    }
+}
+
+/// The one name of the folder `root`, however it was given: without links, `..` and, on
+/// Windows, `\\?\`.
+pub(crate) fn folder_name(root: &Path) -> PathBuf {
+    let Ok(full) = std::fs::canonicalize(root) else {
+        return root.to_owned();
+    };
+    full.to_str()
+        .map_or_else(|| full.clone(), |text| without_verbatim(text).into())
 }
 
 /// Writes a new file and renames it over the old one, so a crash leaves one of them whole.
@@ -144,9 +173,7 @@ fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let text = toml::to_string(settings).map_err(std::io::Error::other)?;
-    let temporary = path.with_extension("toml.tmp");
-    std::fs::write(&temporary, text)?;
-    std::fs::rename(temporary, path)
+    rustbot_core::write_atomic(path, &text).map_err(std::io::Error::other)
 }
 
 /// Reads the settings from `path` and applies them. Called once, before the window opens.
@@ -177,7 +204,7 @@ pub(crate) fn change(cx: &mut App, edit: impl FnOnce(&mut Settings)) {
 /// Puts project folder `root` first among the recent projects (D-217). A path that is
 /// not UTF-8 cannot be kept in the file, and is left out.
 pub(crate) fn remember(root: &Path, cx: &mut App) {
-    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_owned());
+    let root = folder_name(root);
     let Some(root) = root.to_str() else {
         return;
     };
@@ -269,6 +296,25 @@ mod tests {
         );
         std::fs::write(&path, "font-size = \"big\"").unwrap();
         assert_eq!(load(&path), Settings::default());
+    }
+
+    /// The same folder is kept once, as people write it, also from an older settings file.
+    #[test]
+    fn windows_folders_are_kept_without_their_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let recent = r"recent = ['\\?\C:\bots\a', 'C:\bots\a', '\\?\UNC\pc\b', '/home/me/c']";
+        std::fs::write(&path, recent).unwrap();
+        assert_eq!(
+            load(&path).recent,
+            [r"C:\bots\a", r"\\?\UNC\pc\b", "/home/me/c"]
+        );
+        let folder = super::folder_name(&dir.path().join("."));
+        assert!(!folder.to_string_lossy().starts_with(r"\\?\"), "{folder:?}");
+        assert_eq!(
+            folder.canonicalize().unwrap(),
+            dir.path().canonicalize().unwrap()
+        );
     }
 
     /// A change is saved and the font size reaches the theme.

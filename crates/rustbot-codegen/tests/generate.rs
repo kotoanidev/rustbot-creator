@@ -1653,7 +1653,26 @@ fn errors() {
         to: "n2.run".parse().unwrap(),
     });
     let p = project(dir.path(), Manifest::new("Bot"), &[looped]);
-    assert!(matches!(generate(&p, &registry), Err(Error::Cycle { .. })));
+    assert!(matches!(
+        generate(&p, &registry),
+        Err(Error::Invalid { problems, .. })
+            if problems.iter().any(|p| p.kind == rustbot_core::registry::ProblemKind::Loop)
+    ));
+
+    // Two graphs, one command.
+    let dir = tempfile::tempdir().unwrap();
+    let mut second = command("pong", "d", "hi");
+    let trigger = second.graph.nodes.values_mut().next().unwrap();
+    trigger.props.insert("name".to_owned(), "ping".into());
+    let p = project(
+        dir.path(),
+        Manifest::new("Bot"),
+        &[command("ping", "d", "hi"), second],
+    );
+    assert!(matches!(
+        generate(&p, &registry),
+        Err(Error::CommandClash { name, .. }) if name == "ping"
+    ));
 }
 
 #[test]

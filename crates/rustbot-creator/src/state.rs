@@ -375,8 +375,6 @@ impl AppState {
         cx.notify();
     }
 
-    /// Writes every graph changed since the last save. A failure goes to the logs and the
-    /// graph stays unsaved, so the next change tries again.
     /// Adds a graph of `kind` called `name`, started by a `trigger` node, and opens it
     /// (D-092). A command's name is also the command's.
     pub(crate) fn add_graph(
@@ -481,26 +479,10 @@ impl AppState {
             return;
         };
         for (graph, file) in self.project.graphs.iter_mut().enumerate() {
-            let mut changed = false;
             for node in file.graph.nodes.values_mut() {
-                let memory_node = node.kind.starts_with("core.memory_");
-                for (prop, value) in &mut node.props {
-                    let Some(text) = value.as_str() else {
-                        continue;
-                    };
-                    let renamed = if memory_node && prop == "variable" && text == old {
-                        Some(name.to_owned())
-                    } else {
-                        rustbot_core::template::rename_memory(text, &old, name)
-                    };
-                    if let Some(renamed) = renamed {
-                        *value = renamed.into();
-                        changed = true;
-                    }
+                if self.registry.rename_memory(node, &old, name) {
+                    self.unsaved.insert(graph);
                 }
-            }
-            if changed {
-                self.unsaved.insert(graph);
             }
         }
         name.clone_into(&mut self.project.manifest.memory[ix].name);
@@ -553,6 +535,8 @@ impl AppState {
         cx.notify();
     }
 
+    /// Writes every graph changed since the last save. A failure goes to the logs and the
+    /// graph stays unsaved, so the next change tries again.
     pub(crate) fn save_now(&mut self) {
         for ix in std::mem::take(&mut self.unsaved) {
             let Some(file) = self.project.graphs.get(ix) else {
@@ -571,18 +555,15 @@ impl AppState {
 }
 
 /// The nodes that use memory variable `name`, picked or in a template: `(graph, node)`.
-pub(crate) fn memory_uses(project: &Project, name: &str) -> Vec<(usize, NodeId)> {
+pub(crate) fn memory_uses(
+    project: &Project,
+    registry: &Registry,
+    name: &str,
+) -> Vec<(usize, NodeId)> {
     let mut uses = Vec::new();
     for (graph, file) in project.graphs.iter().enumerate() {
         for (id, node) in &file.graph.nodes {
-            let memory_node = node.kind.starts_with("core.memory_");
-            let found = node.props.iter().any(|(prop, value)| {
-                value.as_str().is_some_and(|text| {
-                    (memory_node && prop == "variable" && text == name)
-                        || rustbot_core::template::uses_memory(text, name)
-                })
-            });
-            if found {
+            if registry.uses_memory(node, name) {
                 uses.push((graph, id.clone()));
             }
         }

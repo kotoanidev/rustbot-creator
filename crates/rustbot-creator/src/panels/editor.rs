@@ -130,10 +130,20 @@ impl Editor {
     }
 }
 
-/// A graph's name as the tree and the editor's tab show it: `/ban`, or an event's name.
+/// A graph's name as the tree and the editor's tab show it: `/ban`, or an event's name. A
+/// command goes by the name in its node, as in Discord, which may differ from its file's.
 pub(crate) fn graph_label(file: &rustbot_core::GraphFile) -> String {
     match file.kind {
-        rustbot_core::GraphKind::Command => format!("/{}", file.name),
+        rustbot_core::GraphKind::Command => {
+            let name = file
+                .graph
+                .nodes
+                .values()
+                .find(|node| node.kind == "core.slash_command")
+                .and_then(|node| node.props.get("name")?.as_str())
+                .filter(|name| !name.trim().is_empty());
+            format!("/{}", name.unwrap_or(&file.name))
+        }
         rustbot_core::GraphKind::Event => file.name.clone(),
     }
 }

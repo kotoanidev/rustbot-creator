@@ -302,7 +302,10 @@ fn readme(bot: &rustbot_core::BotSettings, kind: Kind) -> String {
              if there is one, is the bot's own code that \"Custom code\" nodes call.\n\n\
              ## Build and run\n\n\
              1. Install Rust with [rustup](https://rustup.rs). `rust-toolchain.toml` picks the version.\n\
-             2. Install a C compiler, e.g. `gcc` (`sudo dnf install gcc` or `sudo apt install gcc`).\n\
+             2. Install a C compiler: `gcc` on Linux (`sudo dnf install gcc` or \
+             `sudo apt install gcc`), or the \
+             [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) \
+             with \"Desktop development with C++\" on Windows.\n\
              3. Copy `.env.example` to `.env` and put the bot's token in it.\n\
              4. Run `cargo run --release`.\n\n",
         ),

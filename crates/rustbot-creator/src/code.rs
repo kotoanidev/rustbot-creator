@@ -39,8 +39,13 @@ pub(crate) fn add_function(root: &Path, function: &str, stub: &str) -> io::Resul
     }
     text.push('\n');
     text.push_str(stub);
-    fs::write(&lib, text)?;
+    save(&lib, &text)?;
     Ok(true)
+}
+
+/// Writes the user's code so that a crash or a full disk never leaves half of it.
+fn save(path: &Path, text: &str) -> io::Result<()> {
+    rustbot_core::write_atomic(path, text).map_err(io::Error::other)
 }
 
 /// The 0-based line of `fn <name>` in `code`, to show a new function.
@@ -84,7 +89,7 @@ pub(crate) fn read(root: &Path, relative: &Path) -> io::Result<String> {
 
 /// Writes a file of the user's code, `src/…`, whose folder exists.
 pub(crate) fn write(root: &Path, relative: &Path, text: &str) -> io::Result<()> {
-    fs::write(checked(root, relative)?, text)
+    save(&checked(root, relative)?, text)
 }
 
 /// Whether `name` can be a new file of the user's code: a module name with `.rs`.

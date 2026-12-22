@@ -103,20 +103,20 @@ pub enum Error {
         /// Its type.
         kind: String,
     },
-    /// The flow of a graph loops back on itself.
-    #[error("{graph}: the flow loops back to node {node}")]
-    Cycle {
-        /// The graph's file name.
-        graph: String,
-        /// Where it loops.
-        node: NodeId,
-    },
     /// An intent in `project.toml` that djs-rs does not know.
     #[error("unknown gateway intent {0:?}")]
     UnknownIntent(String),
     /// Two graphs would become the same Rust module.
     #[error("graphs {0:?} and {1:?} would become the same Rust module")]
     NameClash(String, String),
+    /// Two graphs are the same slash command, and Discord then refuses all of them.
+    #[error("the command /{name} is in two graphs, {:?} and {:?}", .graphs.0, .graphs.1)]
+    CommandClash {
+        /// The command's name.
+        name: String,
+        /// The graphs.
+        graphs: (String, String),
+    },
     /// A plugin refused a node, or gave code that is not Rust.
     #[error("{graph}: node {node} of type {kind:?}: {message}")]
     Plugin {
@@ -165,8 +165,8 @@ pub fn generate(project: &Project, registry: &Registry) -> Result<Output, Error>
 /// Generates `generated/` for `project`, asking `plugins` for their nodes' code.
 ///
 /// # Errors
-/// A graph with problems or without a generator for one of its nodes, a loop in a flow, an
-/// unknown intent, two graphs that map to one module, a plugin that refuses a node, or
+/// A graph with problems or without a generator for one of its nodes, an unknown intent,
+/// two graphs that map to one module or are one command, a plugin that refuses a node, or
 /// plugin crates that clash.
 #[allow(clippy::too_many_lines)] // one pass over the project, file by file
 pub fn generate_with(
@@ -186,6 +186,7 @@ pub fn generate_with(
             .any(|node| node.kind == "core.custom_code")
     });
     same_functions(project)?;
+    different_commands(project)?;
     let mut intents: BTreeSet<&str> = BTreeSet::new();
     for intent in &project.manifest.gateway.extra_intents {
         intents.insert(intent);
@@ -470,6 +471,27 @@ fn same_functions(project: &Project) -> Result<(), Error> {
                 None => {
                     seen.insert(function, (&file.name, types, result));
                 }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// No two graphs are the same slash command. A command's name is a field of its node, so
+/// it can differ from its graph's.
+fn different_commands(project: &Project) -> Result<(), Error> {
+    let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+    for file in &project.graphs {
+        for node in file.graph.nodes.values() {
+            let name = node.props.get("name").and_then(serde_json::Value::as_str);
+            let Some(name) = name.filter(|_| node.kind == "core.slash_command") else {
+                continue;
+            };
+            if let Some(other) = seen.insert(name, &file.name) {
+                return Err(Error::CommandClash {
+                    name: name.to_owned(),
+                    graphs: (other.to_owned(), file.name.clone()),
+                });
             }
         }
     }
