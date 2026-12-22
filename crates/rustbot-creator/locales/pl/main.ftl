@@ -71,6 +71,9 @@ hosting-export = Eksportuj bota…
 hosting-host = Hostuj na tym komputerze…
 hosting-publish = Opublikuj w RustBot Cloud…
 close-project = Zamknij projekt
+leave-title = Wyjść bez zapisania?
+leave-detail = Części zmian nie udało się zapisać: powód jest w Logach i w kartach z kodem. Jeśli teraz wyjdziesz, przepadną.
+leave-yes = Wyjdź bez zapisywania
 
 ## Problemy w grafie.
 problem-no-trigger = Graf nie ma wyzwalacza, np. komendy z ukośnikiem.
@@ -80,7 +83,7 @@ problem-unknown-pin = Kabel przy { $pin } prowadzi donikąd.
 problem-wrong-direction = Kabel przy { $pin } biegnie w złą stronę.
 problem-kind-mismatch = Nie można połączyć { $from } z { $to }.
 problem-several-sources = Do { $pin } prowadzi więcej niż jeden kabel.
-problem-loop = Kable prowadzą z powrotem do tego węzła, więc bot nigdy by nie skończył. Usuń jeden z nich.
+problem-loop = Kable prowadzą z powrotem do tego węzła, więc bot nigdy by nie skończył. Usuń jeden z nich: odciągnij jego koniec od węzła i upuść w pustym miejscu.
 problem-command-name = Nazwa komendy musi mieć 1–32 znaki: małe litery, cyfry, - lub _.
 problem-too-long = Pole „{ $prop }” jest za długie: Discord przyjmuje najwyżej { $max } znaków.
 problem-bad-url = Pole „{ $prop }” musi być adresem zaczynającym się od https:// albo zmienną.
@@ -127,7 +130,7 @@ problem-no-event-message = „Wiadomość ze zdarzenia” działa tylko w „Now
 problem-unknown-memory = Nie ma zmiennej pamięci „{ $name }”: dodaj ją w gałęzi Pamięć w drzewie projektu.
 problem-memory-needs-server = Ta zmienna jest zapisywana na serwer, a tu nic nie pochodzi z serwera.
 problem-memory-needs-user = Ta zmienna jest zapisywana na użytkownika, a tu żaden nie jest znany: wybierz go.
-problem-memory-not-number = „Zmień o” działa tylko na zmiennej liczbowej.
+problem-memory-not-number = Ten węzeł działa tylko ze zmienną liczbową.
 problem-not-a-number = Pole „{ $prop }” musi być liczbą albo zmienną.
 
 ## Płótno grafu.
@@ -394,7 +397,11 @@ run-has-problems = Projekt ma problemy. Najpierw je popraw; lista jest w zakład
 run-no-lib = Węzeł „Własny kod” wywołuje Twój kod, ale nie ma pliku src/lib.rs. Zaznacz węzeł i kliknij „Utwórz funkcję”.
 run-cancelled = Anulowano.
 trust-title = Zbudować projekt z zewnątrz?
-trust-detail = Budowanie uruchamia kod na tym komputerze: crate'y, od których projekt zależy, i { $files } plików jego własnego kodu w src/. Buduj go tylko wtedy, gdy ufasz jego źródłu.
+trust-detail = Budowanie uruchamia kod na tym komputerze: crate'y, od których projekt zależy, i { $count ->
+        [one] { $count } plik
+        [few] { $count } pliki
+       *[many] { $count } plików
+    } jego własnego kodu w src/. Buduj go tylko wtedy, gdy ufasz jego źródłu.
 trust-build = Ufam, zbuduj
 gcc-title = Zainstalować kompilator C?
 gcc-detail = Boty buduje się za pomocą gcc, którego w tym systemie nie ma. Zainstaluje go menedżer pakietów systemu i poprosi o hasło.
@@ -412,7 +419,7 @@ run-starting = Uruchamiam bota…
 run-started = Bot działa.
 run-stopping = Zatrzymuję bota…
 run-exited = Bot się zatrzymał ({ $status }).
-run-no-token = Bot nie ma jeszcze tokenu. Kliknij puste miejsce na płótnie i dodaj go w ustawieniach bota w panelu Właściwości.
+run-no-token = Bot nie ma jeszcze tokenu. Zaznacz „Bot” w drzewie projektu i dodaj go w panelu Właściwości.
 error-no-home = Nie znam folderu domowego, więc aplikacja nie ma gdzie zainstalować Rusta.
 error-trust = Nie udało się oznaczyć projektu jako zaufanego: { $error }
 error-install = Nie udało się zainstalować Rusta: { $error }
@@ -503,8 +510,10 @@ wizard-rust-found = Rust { $version } jest zainstalowany.
 wizard-rust-missing = Rust { $version } nie jest jeszcze zainstalowany.
 wizard-install = Zainstaluj
 wizard-project = Twój pierwszy bot
-wizard-project-about = Wszystko gotowe. Zacznij od szablonu: bota z gotowymi komendami, które możesz dowolnie zmieniać.
-wizard-project-open = Wszystko gotowe. Twój projekt jest nadal otwarty.
+wizard-ready = Wszystko gotowe.
+wizard-not-ready = To, czego brakuje, zainstaluje się po zapytaniu przy pierwszym uruchomieniu bota.
+wizard-project-about = Zacznij od szablonu: bota z gotowymi komendami, które możesz dowolnie zmieniać.
+wizard-project-open = Twój projekt jest nadal otwarty.
 wizard-template = Wybierz szablon
 wizard-later = Później
 wizard-finish = Zakończ
@@ -843,11 +852,12 @@ github-unlink = Odłącz
 github-message-default = Aktualizacja bota
 github-link = Powiąż
 github-replace-title = Powiązać { $repository }?
-github-replace-detail = Przy następnym wysłaniu jego pliki zastąpią pliki projektu, w nowym commicie. Historia zostaje.
+github-replace-detail = Przy następnym wysłaniu pliki projektu zastąpią jego pliki, w nowym commicie. Historia repozytorium zostaje.
 github-linked = Projekt jest powiązany z { $repository }.
 github-sent = Wysłano do { $repository }.
 github-unchanged = { $repository } ma już projekt w tej postaci.
 github-changed = W repozytorium są commity, których nie wysłano stąd, więc nic nie wysłano. Przenieś je do projektu albo odłącz i powiąż repozytorium ponownie, aby zastąpić jego pliki.
+github-missing = Nie ma już tego repozytorium albo jego gałęzi: zmieniono nazwę, usunięto je albo to konto straciło do niego dostęp. Odłącz je i powiąż projekt ponownie.
 github-signed-out = GitHub nie przyjmuje już tego logowania. Połącz się ponownie.
 github-denied = Połączenie z GitHubem zostało odrzucone.
 github-expired = Kod GitHuba wygasł. Połącz się ponownie.

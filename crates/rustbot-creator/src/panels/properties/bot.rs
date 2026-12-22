@@ -19,7 +19,9 @@ use super::look::label;
 
 pub(super) struct BotForm {
     token: Entity<InputState>,
-    server: Entity<InputState>,
+    pub(super) server: Entity<InputState>,
+    /// The test server's ID as it is kept, so that only a change is saved.
+    server_kept: String,
     /// What the form last found or did, e.g. "a token is saved"; `true` for an error.
     token_status: (String, bool),
     server_status: Option<(String, bool)>,
@@ -41,11 +43,7 @@ impl Properties {
                 .placeholder(t("bot-token-placeholder"))
         });
         let state = self.state.read(cx);
-        let server_id = self
-            .bot_dir(cx)
-            .and_then(|dir| rustbot_runner::test_server(&dir).ok().flatten())
-            .unwrap_or_default();
-        let project = state.project.manifest.id;
+        let server_kept = self.server_kept(cx);
         // A license typed into project.toml by hand stays on offer (D-136).
         let current = state.project.manifest.bot.license.clone();
         let mut licenses: Vec<&str> = crate::export::LICENSES.to_vec();
@@ -74,7 +72,7 @@ impl Properties {
             this.state
                 .update(cx, |state, cx| state.set_license(license, cx));
         });
-        let server = cx.new(|cx| InputState::new(window, cx).default_value(server_id));
+        let server = cx.new(|cx| InputState::new(window, cx).default_value(server_kept.clone()));
         let token_changes = cx.subscribe_in(&token, window, |this, _, event, window, cx| {
             if let InputEvent::PressEnter { .. } = event {
                 this.save_token(window, cx);
@@ -85,18 +83,11 @@ impl Properties {
                 this.save_server(cx);
             }
         });
-        // Whether a token is stored; the keyring may be slow or ask to be unlocked.
-        let check = cx.background_spawn(async move { rustbot_secrets::bot_token(project) });
-        cx.spawn(async move |this, cx| {
-            let found = check.await.map(|token| token.is_some());
-            let _ = this.update(cx, |this, cx| {
-                this.token_found(found, cx);
-            });
-        })
-        .detach();
+        self.look_for_token(cx);
         BotForm {
             token,
             server,
+            server_kept,
             token_status: (t("bot-token-checking"), false),
             server_status: None,
             license,
@@ -105,27 +96,66 @@ impl Properties {
         }
     }
 
+    /// Whether a token is stored; the keyring may be slow or ask to be unlocked.
+    fn look_for_token(&self, cx: &mut Context<'_, Self>) {
+        let project = self.state.read(cx).project.manifest.id;
+        let check = cx.background_spawn(async move { rustbot_secrets::bot_token(project) });
+        cx.spawn(async move |this, cx| {
+            let found = check.await.map(|token| token.is_some());
+            let _ = this.update(cx, |this, cx| {
+                this.token_found(found, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// The guide kept a token or a test server: shows what is kept now.
+    pub(super) fn refresh_bot(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let server_kept = self.server_kept(cx);
+        let Some(bot) = &mut self.bot else { return };
+        bot.server.update(cx, |input, cx| {
+            input.set_value(server_kept.clone(), window, cx);
+        });
+        bot.server_kept = server_kept;
+        bot.server_status = None;
+        self.look_for_token(cx);
+        cx.notify();
+    }
+
+    /// The test server's ID, or nothing.
+    fn server_kept(&self, cx: &gpui_kit::App) -> String {
+        self.bot_dir(cx)
+            .and_then(|dir| rustbot_runner::test_server(&dir).ok().flatten())
+            .unwrap_or_default()
+    }
+
     fn bot_dir(&self, cx: &gpui_kit::App) -> Option<std::path::PathBuf> {
         let state = self.state.read(cx);
         Some(state.toolchain.as_ref()?.bot_dir(&state.project))
     }
 
-    /// Stores the typed token in the keyring and clears the field, so it is not kept in
-    /// the window.
+    /// Stores the typed token in the keyring, then clears the field, so it is not kept in
+    /// the window. Discord shows a token only once, so one the keyring refused stays.
     fn save_token(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(bot) = &self.bot else { return };
         let token = bot.token.read(cx).value().trim().to_owned();
         if token.is_empty() {
             return;
         }
-        bot.token
-            .update(cx, |input, cx| input.set_value("", window, cx));
         let project = self.state.read(cx).project.manifest.id;
+        let typed = token.clone();
         let save =
             cx.background_spawn(async move { rustbot_secrets::set_bot_token(project, &token) });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let saved = save.await.map(|()| true);
-            let _ = this.update(cx, |this, cx| this.token_found(saved, cx));
+            let _ = this.update_in(cx, |this, window, cx| {
+                if saved.is_ok()
+                    && let Some(bot) = &this.bot
+                {
+                    crate::ui::clear_kept(&bot.token, &typed, window, cx);
+                }
+                this.token_found(saved, cx);
+            });
         })
         .detach();
     }
@@ -151,10 +181,21 @@ impl Properties {
         let Some(dir) = self.bot_dir(cx) else { return };
         let Some(bot) = &mut self.bot else { return };
         let id = bot.server.read(cx).value().trim().to_owned();
+        // Leaving the field, or Enter, without a change writes nothing.
+        if id == bot.server_kept {
+            if bot.server_status.as_ref().is_some_and(|(_, error)| *error) {
+                bot.server_status = None;
+                cx.notify();
+            }
+            return;
+        }
         let result =
             rustbot_runner::set_test_server(&dir, Some(id.as_str()).filter(|id| !id.is_empty()));
         bot.server_status = Some(match result {
-            Ok(()) => (t("bot-test-server-saved"), false),
+            Ok(()) => {
+                bot.server_kept = id;
+                (t("bot-test-server-saved"), false)
+            }
             Err(rustbot_runner::Error::InvalidServerId(id)) => {
                 (t_with("error-server-id", &[("id", &id)]), true)
             }

@@ -183,8 +183,13 @@ impl CodePanel {
         }));
     }
 
+    /// Whether what was typed is in the file.
+    pub(crate) fn is_saved(&self) -> bool {
+        !self.dirty
+    }
+
     /// Writes what was typed, unless the file changed elsewhere since it was read.
-    fn save_now(&mut self, cx: &mut Context<'_, Self>) {
+    pub(crate) fn save_now(&mut self, cx: &mut Context<'_, Self>) {
         self.save = None;
         if self.read_only || self.stopped || !self.dirty {
             return;

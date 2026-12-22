@@ -152,6 +152,11 @@ pub(crate) struct OpenGuide;
 
 impl gpui_kit::EventEmitter<OpenGuide> for AppState {}
 
+/// The guide kept a token or a test server, so the bot settings read them again.
+pub(crate) struct BotKept;
+
+impl gpui_kit::EventEmitter<BotKept> for AppState {}
+
 /// Opens a code tab (D-177): `src/…`, or `generated/…` to view, at a 0-based line.
 pub(crate) struct OpenCode {
     pub(crate) path: std::path::PathBuf,
@@ -352,6 +357,9 @@ impl AppState {
             return;
         };
         to.push((ix, std::mem::replace(current, file)));
+        if self.open_graph != Some(ix) {
+            self.bot_selected = false;
+        }
         self.open_graph = Some(ix);
         let selected_gone = self
             .selected_node
@@ -401,6 +409,7 @@ impl AppState {
         self.project.graphs.push(file);
         self.open_graph = Some(self.project.graphs.len() - 1);
         self.selected_node = None;
+        self.bot_selected = false;
         cx.notify();
         Ok(())
     }

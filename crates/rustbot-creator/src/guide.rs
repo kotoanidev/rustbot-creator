@@ -16,8 +16,8 @@ use gpui_kit::{
 
 use crate::discord::{self, Bot, Server};
 use crate::i18n::{t, t_with};
-use crate::state::AppState;
-use crate::ui::{SMALL, heading, hint, list, page, state_mark, step_mark};
+use crate::state::{AppState, BotKept};
+use crate::ui::{SMALL, clear_kept, heading, hint, list, page, state_mark, step_mark};
 
 /// The guide is closed.
 pub(crate) struct Close;
@@ -27,6 +27,17 @@ enum Check<T> {
     Idle,
     Busy,
     Done(T),
+    Failed(String),
+}
+
+/// What a check of a token found.
+enum Found {
+    Bot(Bot),
+    /// None is typed or saved.
+    NoToken,
+    /// Discord does not know it.
+    WrongToken,
+    /// Discord could not be reached, or the keyring refused.
     Failed(String),
 }
 
@@ -98,62 +109,94 @@ impl Guide {
             _enter: enter,
         };
         // A token saved before is checked at once.
-        guide.check(None, cx);
+        guide.check(None, window, cx);
         guide
     }
 
     /// Checks the typed token, then keeps it in the keyring and clears the field.
     fn check_typed(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let typed = self.token.read(cx).value().trim().to_owned();
-        if typed.is_empty() {
-            return;
+        if !typed.is_empty() {
+            self.check(Some(typed), window, cx);
         }
-        self.token
-            .update(cx, |input, cx| input.set_value("", window, cx));
-        self.check(Some(typed), cx);
     }
 
     /// Asks Discord who the bot of `typed`, or of the saved token, is. A typed token is
-    /// saved only when Discord knows it.
-    fn check(&mut self, typed: Option<String>, cx: &mut Context<'_, Self>) {
+    /// saved only when Discord knows it, and when no other was checked meanwhile.
+    fn check(&mut self, typed: Option<String>, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.bot = Check::Busy;
         self.asked += 1;
         let asked = self.asked;
-        let project = self.state.read(cx).project.manifest.id;
-        cx.spawn(async move |this, cx| {
-            let result = cx
+        let state = self.state.clone();
+        let project = state.read(cx).project.manifest.id;
+        cx.spawn_in(window, async move |this, cx| {
+            let token = typed.clone();
+            let mut found = cx
                 .background_spawn(async move {
-                    let (token, save) = match typed {
-                        Some(token) => (token, true),
+                    let token = match token {
+                        Some(token) => token,
                         None => match rustbot_secrets::bot_token(project) {
-                            Ok(Some(token)) => (token, false),
-                            Ok(None) => return None,
-                            Err(error) => return Some(Err(error.to_string())),
+                            Ok(Some(token)) => token,
+                            Ok(None) => return Found::NoToken,
+                            Err(error) => return Found::Failed(error.to_string()),
                         },
                     };
-                    let bot = discord::bot(&token).map_err(message);
-                    if save
-                        && bot.is_ok()
-                        && let Err(error) = rustbot_secrets::set_bot_token(project, &token)
-                    {
-                        return Some(Err(error.to_string()));
+                    match discord::bot(&token) {
+                        Ok(bot) => Found::Bot(bot),
+                        Err(discord::Error::Token) => Found::WrongToken,
+                        Err(error) => Found::Failed(message(error)),
                     }
-                    Some(bot)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| {
-                if this.asked != asked {
-                    return;
+            // The token of a guide closed meanwhile is still kept.
+            if this
+                .read_with(cx, |this, _| this.asked != asked)
+                .unwrap_or(false)
+            {
+                return;
+            }
+            if let (Some(token), Found::Bot(_)) = (typed.clone(), &found) {
+                let kept = cx
+                    .background_spawn(
+                        async move { rustbot_secrets::set_bot_token(project, &token) },
+                    )
+                    .await;
+                match kept {
+                    Ok(()) => state.update(cx, |_, cx| cx.emit(BotKept)),
+                    Err(error) => found = Found::Failed(error.to_string()),
                 }
-                this.bot = match result {
-                    None => Check::Idle,
-                    Some(Ok(bot)) => Check::Done(bot),
-                    Some(Err(error)) => Check::Failed(error),
-                };
-                cx.notify();
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.answered(asked, typed.as_deref(), found, window, cx);
             });
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Shows the answer to check `asked`, if none was started since. The field is cleared
+    /// once its token is kept or known to be wrong: Discord shows a token only once, so
+    /// one that could not be checked or kept stays.
+    fn answered(
+        &mut self,
+        asked: u64,
+        typed: Option<&str>,
+        found: Found,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.asked != asked {
+            return;
+        }
+        if let (Some(typed), Found::Bot(_) | Found::WrongToken) = (typed, &found) {
+            clear_kept(&self.token, typed, window, cx);
+        }
+        self.bot = match found {
+            Found::Bot(bot) => Check::Done(bot),
+            Found::NoToken => Check::Idle,
+            Found::WrongToken => Check::Failed(message(discord::Error::Token)),
+            Found::Failed(error) => Check::Failed(error),
+        };
         cx.notify();
     }
 
@@ -192,7 +235,10 @@ impl Guide {
             return;
         };
         match rustbot_runner::set_test_server(&dir, Some(&server.id)) {
-            Ok(()) => self.picked = Some(server.name.clone()),
+            Ok(()) => {
+                self.picked = Some(server.name.clone());
+                self.state.update(cx, |_, cx| cx.emit(BotKept));
+            }
             Err(error) => self.servers = Check::Failed(error.to_string()),
         }
         cx.notify();
@@ -298,7 +344,9 @@ impl Guide {
                     .child(
                         Button::new("guide-check-again")
                             .label(t("guide-check-again"))
-                            .on_click(cx.listener(|this, _, _, cx| this.check(None, cx))),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.check(None, window, cx);
+                            })),
                     ),
             ),
         )
@@ -420,5 +468,52 @@ impl Render for Guide {
             .child(header)
             .child(list(steps.into_iter().flatten(), cx));
         page("guide", content, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use gpui_kit::AppContext as _;
+
+    use super::{Bot, Check, Found, Guide};
+
+    /// A token that could not be checked or kept stays typed, since Discord shows it only
+    /// once; one that is kept, or wrong, goes. An answer to an older check changes nothing.
+    #[gpui_kit::test]
+    fn a_typed_token_goes_only_once_it_is_kept(cx: &mut gpui_kit::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
+        cx.update(gpui_kit::init);
+        let (guide, cx) = cx.add_window_view(|window, cx| {
+            let state = cx.new(|cx| crate::state::AppState::new(project, cx));
+            Guide::new(state, window, cx)
+        });
+        cx.run_until_parked();
+        let answer = |cx: &mut gpui_kit::VisualTestContext, older: u64, found: Found| {
+            guide.update_in(cx, |guide, window, cx| {
+                guide
+                    .token
+                    .update(cx, |field, cx| field.set_value("secret", window, cx));
+                let asked = guide.asked - older;
+                guide.answered(asked, Some("secret"), found, window, cx);
+                guide.token.read(cx).value().to_string()
+            })
+        };
+        let bot = || {
+            Found::Bot(Bot {
+                name: "Ann".to_owned(),
+                application: 1,
+                intents: BTreeSet::new(),
+            })
+        };
+        assert_eq!(answer(cx, 1, bot()), "secret");
+        cx.read(|cx| assert!(!matches!(guide.read(cx).bot, Check::Done(_))));
+        assert_eq!(answer(cx, 0, Found::Failed("offline".to_owned())), "secret");
+        cx.read(|cx| assert!(matches!(guide.read(cx).bot, Check::Failed(_))));
+        assert_eq!(answer(cx, 0, Found::WrongToken), "");
+        assert_eq!(answer(cx, 0, bot()), "");
+        cx.read(|cx| assert!(matches!(guide.read(cx).bot, Check::Done(_))));
     }
 }

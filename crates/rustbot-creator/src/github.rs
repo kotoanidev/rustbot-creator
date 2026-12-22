@@ -175,6 +175,8 @@ pub(crate) fn connect(state: &Entity<AppState>, cx: &mut App) {
                 .await;
             match answer {
                 Ok(SignIn::Waiting) => {}
+                // The code still works once GitHub can be reached again.
+                Err(error) if error.may_pass() => {}
                 Ok(SignIn::SlowDown(seconds)) => interval = seconds,
                 other => break other,
             }
@@ -237,6 +239,7 @@ fn fail(state: &mut AppState, error: &Error, cx: &mut gpui_kit::Context<'_, AppS
             t("github-signed-out")
         }
         Error::Changed => t("github-changed"),
+        Error::Missing => t("github-missing"),
         // A token from before D-187 cannot send the workflow.
         Error::Api { message, .. } if message.contains("workflow") => {
             forget(state);

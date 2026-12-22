@@ -273,10 +273,16 @@ impl Editor {
         registry: &Registry,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement + use<> {
+        // A wire whose end is held is drawn to the pointer.
+        let held = match &self.drag {
+            Drag::Wire { held, .. } => held.as_ref(),
+            _ => None,
+        };
         let mut wires: Vec<([f32; 2], [f32; 2], Hsla)> = file
             .graph
             .edges
             .iter()
+            .filter(|edge| Some(*edge) != held)
             .filter_map(|edge| {
                 let from = canvas::pin_position(file, registry, &edge.from)?;
                 let to = canvas::pin_position(file, registry, &edge.to)?;
@@ -298,7 +304,7 @@ impl Editor {
                 Some((from, to, color))
             })
             .collect();
-        if let Drag::Wire { from, pin, to } = &self.drag
+        if let Drag::Wire { from, pin, to, .. } = &self.drag
             && let Some(start) = canvas::pin_position(file, registry, from)
         {
             let (a, b) = if pin.direction == Direction::Out {

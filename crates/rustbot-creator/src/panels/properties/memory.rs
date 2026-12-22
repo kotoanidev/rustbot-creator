@@ -25,7 +25,7 @@ pub(super) struct NewMemory {
 /// A memory variable's settings (D-107, D-109), shared by every node that uses it.
 pub(super) struct MemoryForm {
     pub(super) ix: usize,
-    ty: Entity<SelectState<Vec<SharedString>>>,
+    pub(super) ty: Entity<SelectState<Vec<SharedString>>>,
     scope: Entity<SelectState<Vec<SharedString>>>,
     pub(super) initial: Entity<InputState>,
     /// The starting value typed for a number is not one, so it is not saved.
@@ -63,24 +63,22 @@ impl Properties {
                 else {
                     return;
                 };
-                // A starting value that is not a number goes when the variable becomes one.
-                let clear = ty == MemoryType::Number
-                    && this
-                        .memory
-                        .as_ref()
-                        .is_some_and(|form| !is_number_or_empty(&form.initial.read(cx).value()));
-                if clear && let Some(form) = &this.memory {
+                let Some(form) = &mut this.memory else { return };
+                // A starting value that is not a number goes when the variable becomes one,
+                // and one that was refused as a number is a fine text.
+                let mut value = form.initial.read(cx).value().to_string();
+                if ty == MemoryType::Number && !is_number_or_empty(&value) {
+                    value.clear();
                     form.initial
                         .update(cx, |input, cx| input.set_value("", window, cx));
                 }
+                form.bad_initial = false;
                 this.state.update(cx, |state, cx| {
                     state.change_memory(
                         ix,
                         |var| {
                             var.ty = ty;
-                            if clear {
-                                var.initial.clear();
-                            }
+                            var.initial = value;
                         },
                         cx,
                     );

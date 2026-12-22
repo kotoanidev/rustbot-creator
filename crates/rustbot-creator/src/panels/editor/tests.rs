@@ -746,3 +746,132 @@ fn the_list_is_used_by_keyboard(cx: &mut TestAppContext) {
     assert_eq!(added.len(), 2);
     assert_ne!(added[1], "core.slash_command");
 }
+
+/// A click in which the pointer slips by a pixel selects the node and changes nothing: no
+/// step of undo, and what was undone can still be redone.
+#[gpui_kit::test]
+fn a_click_that_slips_moves_nothing(cx: &mut TestAppContext) {
+    let (state, cx, _dir) = editor(cx);
+    state.update(cx, |state, cx| {
+        state.edit(true, cx, |file, _| {
+            file.layout.nodes.insert(id("n1"), [83., 127.]);
+        });
+        state.edit(true, cx, |file, _| {
+            file.layout.nodes.insert(id("n2"), [400., 300.]);
+        });
+        state.undo(false, cx);
+    });
+    cx.update(|window, cx| {
+        window.drag(point(px(150.), px(140.)), point(px(151.), px(141.)), cx);
+    });
+    cx.read(|cx| {
+        let state = state.read(cx);
+        assert_eq!(state.selected_node, Some(id("n1")));
+        assert_eq!(
+            state.open_file().unwrap().layout.nodes[&id("n1")],
+            [83., 127.]
+        );
+        assert!(state.can_undo(true));
+    });
+}
+
+/// The end of a wire taken off its input: let go there it goes back, on another input it
+/// joins that one, and on empty canvas the wire is gone, without the node list.
+#[gpui_kit::test]
+fn a_wire_s_end_is_moved_or_dropped(cx: &mut TestAppContext) {
+    let (editor, state, cx, _dir) = editor_view(cx);
+    state.update(cx, |state, cx| {
+        state.edit(true, cx, |file, registry| {
+            crate::canvas::add_node(file, registry, "core.reply", [380., 320.]);
+        });
+    });
+    let wires = |cx: &mut VisualTestContext| -> Vec<(String, String)> {
+        cx.read(|cx| {
+            let edges = &state.read(cx).open_file().unwrap().graph.edges;
+            edges
+                .iter()
+                .map(|edge| (edge.from.node.0.clone(), edge.to.node.0.clone()))
+                .collect()
+        })
+    };
+    let pair = |from: &str, to: &str| vec![(from.to_owned(), to.to_owned())];
+    let run = |y: f32| point(px(380.), px(y + crate::canvas::HEADER / 2.));
+    let drag = |cx: &mut VisualTestContext, from, to| {
+        cx.update(|window, cx| {
+            window.drag(from, to, cx);
+            window.render_frame(cx);
+        });
+    };
+    drag(cx, run(120.), point(px(376.), px(146.)));
+    assert_eq!(wires(cx), pair("n1", "n2"));
+    drag(cx, run(120.), run(320.));
+    assert_eq!(wires(cx), pair("n1", "n3"));
+    drag(cx, run(320.), point(px(300.), px(500.)));
+    assert_eq!(wires(cx), []);
+    editor.read_with(cx, |editor, _| assert!(editor.picker.is_none()));
+    // Each was one step of undo.
+    cx.update(|window, cx| window.press("ctrl-z", cx));
+    assert_eq!(wires(cx), pair("n1", "n3"));
+    cx.update(|window, cx| window.press("ctrl-z", cx));
+    assert_eq!(wires(cx), pair("n1", "n2"));
+}
+
+/// The node list of a wire closes when another graph opens, and a selection does not pass
+/// to the graph that takes a deleted one's place.
+#[gpui_kit::test]
+fn nothing_passes_from_one_graph_to_another(cx: &mut TestAppContext) {
+    let (editor, state, cx, _dir) = editor_view(cx);
+    state.update(cx, |state, cx| {
+        let command = rustbot_core::GraphKind::Command;
+        state
+            .add_graph(command, "kick", "core.slash_command", cx)
+            .unwrap();
+        state.show_node(0, None, cx);
+    });
+    let then = point(
+        px(380. + crate::canvas::WIDTH),
+        px(120. + crate::canvas::HEADER / 2.),
+    );
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.drag(then, point(px(700.), px(400.)), cx);
+    });
+    editor.read_with(cx, |editor, _| assert!(editor.picker.is_some()));
+    state.update(cx, |state, cx| state.show_node(1, None, cx));
+    editor.read_with(cx, |editor, _| assert!(editor.picker.is_none()));
+
+    state.update(cx, |state, cx| state.show_node(0, None, cx));
+    cx.update(|window, cx| {
+        let focus = editor.read(cx).focus.clone();
+        focus.focus(window, cx);
+        window.render_frame(cx);
+        window.press("ctrl-a", cx);
+    });
+    editor.read_with(cx, |editor, _| assert_eq!(editor.selection.len(), 2));
+    state.update(cx, |state, cx| state.delete_graph(0, cx));
+    editor.read_with(cx, |editor, _| assert!(editor.selection.is_empty()));
+}
+
+/// An arrow key held down is one step of undo.
+#[gpui_kit::test]
+fn a_held_arrow_is_one_step(cx: &mut TestAppContext) {
+    let (state, cx, _dir) = editor(cx);
+    click(cx, point(px(150.), px(135.)), false);
+    for held in [false, true, true, true] {
+        send(
+            cx,
+            gpui_kit::KeyDownEvent {
+                keystroke: gpui_kit::Keystroke::parse("right").unwrap(),
+                is_held: held,
+                prefer_character_input: false,
+            },
+        );
+    }
+    let left = |cx: &mut VisualTestContext| {
+        cx.read(|cx| state.read(cx).open_file().unwrap().layout.nodes[&id("n1")][0])
+    };
+    let moved = left(cx);
+    assert!((moved - (80. + 4. * super::view::GRID)).abs() < f32::EPSILON);
+    cx.update(|window, cx| window.press("ctrl-z", cx));
+    assert!((left(cx) - 80.).abs() < f32::EPSILON);
+}

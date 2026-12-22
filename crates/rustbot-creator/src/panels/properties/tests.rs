@@ -278,23 +278,40 @@ fn a_variable_goes_in_at_the_cursor(cx: &mut TestAppContext) {
         Properties::new(app, window, cx)
     });
     let state = state.unwrap();
-    cx.update(|window, cx| {
-        let field = properties.read(cx).fields[0].input.clone();
-        field.focus(window, cx);
-        window.render_frame(cx);
-    });
-    cx.update(|window, cx| window.press("home", cx));
-    cx.update(|window, cx| {
-        properties.update(cx, |this, cx| {
-            this.insert_variable(0, "{user.mention} ", window, cx);
+    // Only an active window tells its fields that they have the focus.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let insert = |cx: &mut gpui_kit::VisualTestContext| {
+        cx.update(|window, cx| {
+            properties.update(cx, |this, cx| {
+                this.insert_variable(0, "{user.mention} ", window, cx);
+            });
         });
-    });
+        cx.run_until_parked();
+    };
     let content = |cx: &mut gpui_kit::VisualTestContext| {
         cx.read(|cx| {
             let file = state.read(cx).open_file().unwrap();
             file.graph.nodes[&NodeId("n2".to_owned())].props["content"].clone()
         })
     };
+    // A field nobody clicked has no cursor of the user's: it goes to the end.
+    insert(cx);
+    assert_eq!(content(cx), "Pong, {user.name}!{user.mention} ");
+    cx.update(|window, cx| {
+        state.update(cx, |state, cx| state.undo(false, cx));
+        window.render_frame(cx);
+    });
+    cx.update(|window, cx| {
+        let field = properties.read(cx).fields[0].input.clone();
+        window.blur(cx);
+        window.render_frame(cx);
+        field.focus(window, cx);
+        window.render_frame(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.press("home", cx));
+    insert(cx);
     assert_eq!(content(cx), "{user.mention} Pong, {user.name}!");
     cx.update(|window, cx| {
         state.update(cx, |state, cx| state.undo(false, cx));
@@ -562,6 +579,33 @@ fn memory_variables_are_made_in_the_node(cx: &mut TestAppContext) {
     assert_eq!(initial(cx), "5");
     assert!(cx.read(|cx| properties.read(cx).memory.as_ref().unwrap().bad_initial));
 
+    // As a text, what was no number is fine; as a number again, it goes.
+    for (ty, value) in [("type-text", "5x"), ("type-number", "")] {
+        cx.update(|_, cx| {
+            let list = properties.read(cx).memory.as_ref().unwrap().ty.clone();
+            let label = crate::i18n::t(ty).into();
+            list.update(cx, |_, cx| {
+                cx.emit(gpui_kit::component::select::SelectEvent::Confirm(Some(
+                    label,
+                )));
+            });
+        });
+        cx.run_until_parked();
+        assert_eq!(initial(cx), value);
+        assert!(!cx.read(|cx| properties.read(cx).memory.as_ref().unwrap().bad_initial));
+    }
+
+    // Another language makes the fields again: a list's choices are known by their words.
+    let list = |cx: &mut gpui_kit::VisualTestContext| {
+        cx.read(|cx| properties.read(cx).memory.as_ref().unwrap().ty.entity_id())
+    };
+    let before = list(cx);
+    state.update(cx, |_, cx| cx.notify());
+    assert_eq!(list(cx), before);
+    properties.update(cx, |this, _| this.language = "other");
+    state.update(cx, |_, cx| cx.notify());
+    assert_ne!(list(cx), before);
+
     // A node without a variable has no settings to show.
     cx.update(|_, cx| {
         state.update(cx, |state, cx| {
@@ -631,4 +675,61 @@ fn form_fields_are_edited_in_the_form(cx: &mut TestAppContext) {
     assert_eq!((first.name.as_str(), first.long), ("reason", true));
     assert_eq!(fields(cx).len(), 4);
     assert_eq!(cx.read(|cx| properties.read(cx).form_fields.len()), 4);
+}
+
+/// The test server the guide picked shows in the bot settings, and leaving its field does
+/// not write back what the form held before.
+#[gpui_kit::test]
+fn the_guide_s_test_server_stays(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
+    let toolchain =
+        rustbot_toolchain::Toolchain::in_folders(dir.path().join("data"), dir.path().join("cache"));
+    let bot_dir = toolchain.bot_dir(&project);
+    cx.update(gpui_kit::init);
+    let mut state = None;
+    let (properties, cx) = cx.add_window_view(|window, cx| {
+        let app = cx.new(|cx| AppState::new(project, cx));
+        app.update(cx, |app, _| {
+            app.toolchain = Some(toolchain);
+            app.bot_selected = true;
+        });
+        state = Some(app.clone());
+        Properties::new(app, window, cx)
+    });
+    let state = state.unwrap();
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let leave_field = |cx: &mut gpui_kit::VisualTestContext| {
+        cx.update(|window, cx| {
+            let field = properties.read(cx).bot.as_ref().unwrap().server.clone();
+            field.update(cx, |input, cx| input.focus(window, cx));
+            window.render_frame(cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.blur(cx);
+            window.render_frame(cx);
+        });
+        cx.run_until_parked();
+    };
+    let kept = || rustbot_runner::test_server(&bot_dir).unwrap();
+    let id = "123456789012345678";
+    rustbot_runner::set_test_server(&bot_dir, Some(id)).unwrap();
+    // The form was made before, and nobody told it.
+    leave_field(cx);
+    assert_eq!(kept().as_deref(), Some(id));
+    state.update(cx, |_, cx| cx.emit(crate::state::BotKept));
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let bot = properties.read(cx).bot.as_ref().unwrap();
+        assert_eq!(bot.server.read(cx).value().as_ref(), id);
+    });
+    // An emptied field still removes it.
+    cx.update(|window, cx| {
+        let field = properties.read(cx).bot.as_ref().unwrap().server.clone();
+        field.update(cx, |input, cx| input.set_value("", window, cx));
+    });
+    leave_field(cx);
+    assert_eq!(kept(), None);
 }

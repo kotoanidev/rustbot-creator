@@ -8,7 +8,7 @@ use std::time::Duration;
 use gpui_kit::{App, AppContext as _, AsyncWindowContext, Entity, Window};
 use rustbot_runner::Bot;
 
-use crate::i18n::{t, t_with};
+use crate::i18n::{t, t_count, t_with};
 use crate::install::{Progress, ask, install, logged};
 use crate::state::{AppState, Line, Source};
 use crate::trust;
@@ -236,7 +236,7 @@ pub(crate) async fn check(
         let own = project
             .files_under(std::path::Path::new("src"), &[])
             .map_or(0, |files| files.len());
-        let detail = t_with("trust-detail", &[("files", &own.to_string())]);
+        let detail = t_count("trust-detail", own);
         if !ask(cx, &t("trust-title"), &detail, &t("trust-build")).await {
             return Err(t("run-cancelled"));
         }

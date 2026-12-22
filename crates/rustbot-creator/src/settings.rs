@@ -201,6 +201,14 @@ pub(crate) fn change(cx: &mut App, edit: impl FnOnce(&mut Settings)) {
     apply(None, cx);
 }
 
+/// Calls `f` when a setting changed.
+pub(crate) fn observe<T: 'static>(
+    cx: &mut gpui_kit::Context<'_, T>,
+    f: impl FnMut(&mut T, &mut gpui_kit::Context<'_, T>) + 'static,
+) -> gpui_kit::Subscription {
+    cx.observe_global::<Store>(f)
+}
+
 /// Puts project folder `root` first among the recent projects (D-217). A path that is
 /// not UTF-8 cannot be kept in the file, and is left out.
 pub(crate) fn remember(root: &Path, cx: &mut App) {

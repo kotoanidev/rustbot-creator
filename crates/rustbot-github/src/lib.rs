@@ -26,6 +26,10 @@ pub enum Error {
     /// The repository has commits that this app did not send (D-181).
     #[error("the repository has commits that were not sent from here")]
     Changed,
+    /// The repository or its branch was renamed or deleted, or the user can no longer
+    /// reach it.
+    #[error("the repository or its branch is not there any more")]
+    Missing,
     /// GitHub refused, e.g. a repository name that is taken.
     #[error("GitHub answered {status}: {message}")]
     Api {
@@ -34,6 +38,22 @@ pub enum Error {
         /// GitHub's message.
         message: String,
     },
+}
+
+impl Error {
+    /// Whether the same call may work a moment later: GitHub was not reached, or was
+    /// down.
+    #[must_use]
+    pub fn may_pass(&self) -> bool {
+        matches!(
+            self,
+            Self::Network(_)
+                | Self::Api {
+                    status: 500..=599,
+                    ..
+                }
+        )
+    }
 }
 
 /// A sign-in in progress: the user types `user_code` at `verification_uri`.
@@ -108,6 +128,8 @@ impl Github {
     pub fn new(api: &str, web: &str) -> Self {
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
+            // GitHub redirects a renamed repository's calls: the token is not sent on.
+            .max_redirects(0)
             .timeout_global(Some(Duration::from_secs(60)))
             .user_agent(concat!("rustbot-creator/", env!("CARGO_PKG_VERSION")))
             .build()
@@ -261,7 +283,7 @@ impl Github {
     ///
     /// # Errors
     /// [`Error::Changed`] when the branch is not at `expected`, also when it moves during
-    /// the send, and the errors of every call.
+    /// the send, [`Error::Missing`] when it is gone, and the errors of every call.
     pub fn send(
         &self,
         token: &str,
@@ -274,6 +296,7 @@ impl Github {
         let repo = format!("/repos/{}", path_parts(&repository.full_name));
         let ours = match (&head, expected) {
             (Some(head), None) => self.is_first_commit(token, &repo, head)?,
+            (None, Some(_)) => return Err(Error::Missing),
             _ => false,
         };
         if head.as_deref() != expected && !ours {
@@ -469,10 +492,11 @@ fn read(
     } else {
         serde_json::from_slice(&bytes).unwrap_or(Value::Null)
     };
-    if status == 401 {
-        return Err(Error::SignedOut);
+    match status {
+        401 => Err(Error::SignedOut),
+        300..=399 => Err(Error::Missing),
+        _ => Ok((status, value)),
     }
-    Ok((status, value))
 }
 
 fn failure(status: u16, value: &Value) -> Error {
@@ -742,6 +766,32 @@ mod tests {
         ]);
         let sent = github.send("t1", &repository(), None, &files(), "x");
         assert!(matches!(sent, Err(Error::Changed)), "{sent:?}");
+    }
+
+    /// A renamed repository answers with a redirect, and a deleted one is not found: the
+    /// user is told so, not that it has commits from elsewhere.
+    #[test]
+    fn a_repository_that_is_gone_is_not_one_with_other_commits() {
+        for answer in [
+            (404, r#"{"message":"Not Found"}"#),
+            (301, r#"{"message":"Moved Permanently"}"#),
+        ] {
+            let (github, _) = stand_in(vec![answer]);
+            let sent = github.send("t1", &repository(), Some("h1"), &files(), "x");
+            assert!(matches!(sent, Err(Error::Missing)), "{sent:?}");
+        }
+    }
+
+    /// A poll that did not reach GitHub, or found it down, does not end a sign-in.
+    #[test]
+    fn a_failure_that_may_pass_is_told_apart() {
+        let api = |status| Error::Api {
+            status,
+            message: String::new(),
+        };
+        assert!(Error::Network(String::new()).may_pass());
+        assert!(api(502).may_pass());
+        assert!(!api(422).may_pass() && !Error::SignedOut.may_pass());
     }
 
     #[test]

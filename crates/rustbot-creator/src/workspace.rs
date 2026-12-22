@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dock::{DockArea, DockLayout, DockPlacement, DockSkin, panel_handle};
+use gpui_kit::component::dock::{
+    DockArea, DockLayout, DockPlacement, DockSkin, PaneRef, panel_handle,
+};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
@@ -33,6 +35,8 @@ mod start;
 
 pub(crate) struct Workspace {
     pub(crate) open: Option<(Entity<AppState>, Entity<DockArea>)>,
+    /// The language the panels were last told of.
+    language: &'static str,
     error: Option<String>,
     /// "New project" shows the templates (D-115).
     choosing: bool,
@@ -67,8 +71,6 @@ struct Bottom {
     problems: gpui_kit::component::dock::PanelId,
     /// The counters last acted on.
     seen: (u64, u64),
-    /// The tab the status bar last opened, so its button closes it again.
-    showing: Option<gpui_kit::component::dock::PanelId>,
     /// How many problems and warnings the graphs have, for the status bar.
     count: (usize, usize),
     /// The private Rust was there when last looked at; looked for until it is.
@@ -115,8 +117,31 @@ impl Workspace {
             }
         })
         .detach();
+        // The open project's panels say their words again in a new language.
+        crate::settings::observe(cx, |this, cx| {
+            let language = crate::i18n::language();
+            if std::mem::replace(&mut this.language, language) != language
+                && let Some((state, _)) = &this.open
+            {
+                state.update(cx, |_, cx| cx.notify());
+            }
+        })
+        .detach();
+        // Closing the window asks first when something could not be saved.
+        let this = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            this.update(cx, |this, cx| {
+                let saved = this.save_all(cx);
+                if !saved {
+                    this.leave(window, cx, |_, window, _| window.remove_window());
+                }
+                saved
+            })
+            .unwrap_or(true)
+        });
         let mut this = Self {
             open: None,
+            language: crate::i18n::language(),
             error: None,
             choosing: false,
             start: None,
@@ -144,16 +169,69 @@ impl Workspace {
         this
     }
 
+    /// Opens the project in `root` in place of the open one, which is saved first: it may
+    /// be the same one.
     fn open_project(&mut self, root: &Path, window: &mut Window, cx: &mut Context<'_, Self>) {
-        match Project::open(root) {
-            Ok(project) => self.show(project, window, cx),
-            Err(e) => {
-                // The start page shows it.
-                self.over_welcome = None;
-                self.error = Some(t_with("error-open", &[("error", &e.to_string())]));
+        let root = root.to_owned();
+        self.leave(window, cx, move |this, window, cx| {
+            match Project::open(&root) {
+                Ok(project) => this.show(project, window, cx),
+                Err(e) => {
+                    let error = t_with("error-open", &[("error", &e.to_string())]);
+                    if let Some((state, _)) = &this.open {
+                        state.update(cx, |state, cx| {
+                            state.log_error(error);
+                            cx.notify();
+                        });
+                    } else {
+                        // The start page shows it.
+                        this.over_welcome = None;
+                        this.error = Some(error);
+                    }
+                }
             }
+            cx.notify();
+        });
+    }
+
+    /// Saves the open project's graphs and code tabs. `false` when some of it could not be.
+    fn save_all(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let Some((state, _)) = &self.open else {
+            return true;
+        };
+        let mut saved = state.update(cx, |state, cx| {
+            state.save_now();
+            cx.notify();
+            state.save_state() == Save::Saved
+        });
+        for panel in self.code.values() {
+            saved &= panel.update(cx, |panel, cx| {
+                panel.save_now(cx);
+                panel.is_saved()
+            });
         }
-        cx.notify();
+        saved
+    }
+
+    /// Does `then`, which leaves the open project, once everything is saved, or the user
+    /// agrees to lose what could not be.
+    fn leave(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<'_, Self>) + 'static,
+    ) {
+        if self.save_all(cx) {
+            then(self, window, cx);
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let (title, detail, yes) = (t("leave-title"), t("leave-detail"), t("leave-yes"));
+            if crate::install::ask(cx, &title, &detail, &yes).await {
+                let _ = this.update_in(cx, then);
+            }
+        })
+        .detach();
     }
 
     fn create_project(
@@ -254,7 +332,6 @@ impl Workspace {
             logs: ids.0,
             problems: ids.1,
             seen,
-            showing: None,
             count: problem_count(state.read(cx)),
             rust: std::cell::Cell::default(),
         });
@@ -281,6 +358,7 @@ impl Workspace {
         self.open = Some((state, dock));
         self.over_welcome = None;
         self.error = None;
+        self.choosing = false;
     }
 
     fn open_wizard(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -357,12 +435,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let (Some((_, dock)), Some(bottom)) = (&self.open, &mut self.bottom) else {
+        let Some((_, dock)) = &self.open else {
             return;
         };
         let open = dock.read(cx).is_dock_open(DockPlacement::Bottom);
-        let close = toggle && open && bottom.showing == Some(panel);
-        bottom.showing = (!close).then_some(panel);
+        let close = toggle && open && shows(dock.read(cx), panel);
         dock.update(cx, |dock, cx| {
             if close || !open {
                 dock.toggle_dock(DockPlacement::Bottom, window, cx);
@@ -450,7 +527,9 @@ impl Workspace {
                 return;
             };
             let _ = this.update_in(cx, |this, window, cx| {
-                this.create_project(&path, template, window, cx);
+                this.leave(window, cx, move |this, window, cx| {
+                    this.create_project(&path, template, window, cx);
+                });
             });
         })
         .detach();
@@ -497,6 +576,19 @@ impl Render for Workspace {
             .child(crate::measure::frame_end())
             .into_any_element()
     }
+}
+
+/// Whether `panel` is the tab in front in the bottom dock.
+fn shows(dock: &DockArea, panel: gpui_kit::component::dock::PanelId) -> bool {
+    let mut shown = false;
+    if let Some(tree) = dock.layout(DockPlacement::Bottom) {
+        tree.root().walk(&mut |node| {
+            if let PaneRef::Tabs { panels, active_ix } = node.kind() {
+                shown |= panels.get(active_ix) == Some(&panel);
+            }
+        });
+    }
+    shown
 }
 
 /// How many problems and warnings the project's graphs have, as the Problems panel lists
@@ -546,15 +638,15 @@ impl Workspace {
     }
 
     /// Saves the open project and closes it, back to the start page (D-224).
-    fn close_project(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some((state, _)) = self.open.take() {
-            state.update(cx, |state, _| state.save_now());
-        }
-        self.bottom = None;
-        self.guide = None;
-        self.code.clear();
-        Self::refresh_start(cx);
-        cx.notify();
+    fn close_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.leave(window, cx, |this, _, cx| {
+            this.open = None;
+            this.bottom = None;
+            this.guide = None;
+            this.code.clear();
+            Self::refresh_start(cx);
+            cx.notify();
+        });
     }
 
     /// The status bar (D-217, D-224): the problems and the logs, each opening and closing
@@ -910,8 +1002,8 @@ fn project_menu(
     menu.separator().item(
         PopupMenuItem::new(t("close-project"))
             .disabled(!stopped)
-            .on_click(move |_, _, cx| {
-                let _ = close.update(cx, Workspace::close_project);
+            .on_click(move |_, window, cx| {
+                let _ = close.update(cx, |this, cx| this.close_project(window, cx));
             }),
     )
 }
@@ -1047,6 +1139,127 @@ mod tests {
             window.click("status-logs", cx);
         });
         assert!(!open(cx));
+    }
+
+    /// The status bar's button closes the bottom panel only when its tab is in front: a
+    /// tab behind another is brought forward.
+    #[gpui_kit::test]
+    fn the_status_bar_brings_its_tab_forward(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::component::dock::DockPlacement;
+        use gpui_kit::test::TestWindowExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("bot");
+        super::new_project(&root).unwrap();
+        cx.update(gpui_kit::init);
+        let (workspace, cx) =
+            cx.add_window_view(|window, cx| super::Workspace::new(Some(root.clone()), window, cx));
+        let click = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.update(|window, cx| {
+                window.render_frame(cx);
+                window.click("status-logs", cx);
+            });
+            cx.run_until_parked();
+        };
+        click(cx);
+        // The user picks the other tab in the panel itself.
+        workspace.update_in(cx, |workspace, window, cx| {
+            let problems = workspace.bottom.as_ref().unwrap().problems;
+            let (_, dock) = workspace.open.as_ref().unwrap();
+            dock.update(cx, |dock, cx| dock.select_panel(problems, window, cx));
+        });
+        click(cx);
+        let shows_logs = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.read(|cx| {
+                let workspace = workspace.read(cx);
+                let (_, dock) = workspace.open.as_ref().unwrap();
+                let dock = dock.read(cx);
+                dock.is_dock_open(DockPlacement::Bottom)
+                    && super::shows(dock, workspace.bottom.as_ref().unwrap().logs)
+            })
+        };
+        assert!(shows_logs(cx));
+        click(cx);
+        assert!(!shows_logs(cx));
+    }
+
+    /// A project whose changes cannot be saved is left only when the user agrees to lose
+    /// them, and a folder that is not a project leaves the open one with an error in Logs.
+    #[gpui_kit::test]
+    fn unsaved_changes_are_not_lost_when_leaving(cx: &mut gpui_kit::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, other) = (dir.path().join("bot"), dir.path().join("other"));
+        super::new_project(&root).unwrap();
+        super::new_project(&other).unwrap();
+        cx.update(gpui_kit::init);
+        let (workspace, cx) =
+            cx.add_window_view(|window, cx| super::Workspace::new(Some(root.clone()), window, cx));
+        let open = |cx: &mut gpui_kit::VisualTestContext, folder: &std::path::Path| {
+            workspace.update_in(cx, |workspace, window, cx| {
+                workspace.open_project(folder, window, cx);
+            });
+            cx.run_until_parked();
+        };
+        let state = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.read(|cx| workspace.read(cx).open.as_ref().unwrap().0.clone())
+        };
+        let opened = |cx: &mut gpui_kit::VisualTestContext| {
+            let state = state(cx);
+            cx.read(|cx| state.read(cx).project.root.clone())
+        };
+
+        open(cx, dir.path());
+        assert_eq!(opened(cx), root);
+        let first = state(cx);
+        cx.read(|cx| {
+            let logs = &first.read(cx).logs;
+            assert_eq!(logs.last().unwrap().level, crate::state::Level::Error);
+        });
+
+        // An edit the disk refuses: the folder of the commands is a file now.
+        let commands = root.join("graphs").join("commands");
+        std::fs::remove_dir_all(&commands).unwrap();
+        std::fs::write(&commands, "").unwrap();
+        first.update(cx, |state, cx| {
+            state.edit(true, cx, |file, _| {
+                file.layout.nodes.clear();
+            });
+        });
+        open(cx, &other);
+        assert!(cx.has_pending_prompt());
+        cx.simulate_prompt_answer(&crate::i18n::t("cancel"));
+        cx.run_until_parked();
+        assert_eq!(opened(cx), root);
+        open(cx, &other);
+        cx.simulate_prompt_answer(&crate::i18n::t("leave-yes"));
+        cx.run_until_parked();
+        assert_eq!(opened(cx), other);
+    }
+
+    /// Opening the project that is open keeps what was just changed in it.
+    #[gpui_kit::test]
+    fn a_change_is_saved_before_the_project_opens_again(cx: &mut gpui_kit::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("bot");
+        super::new_project(&root).unwrap();
+        cx.update(gpui_kit::init);
+        let (workspace, cx) =
+            cx.add_window_view(|window, cx| super::Workspace::new(Some(root.clone()), window, cx));
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.choosing = true;
+            let (state, _) = workspace.open.clone().unwrap();
+            state.update(cx, |state, cx| {
+                state.edit(true, cx, |file, _| {
+                    for place in file.layout.nodes.values_mut() {
+                        *place = [1234.0, 0.0];
+                    }
+                });
+            });
+            workspace.open_project(&root, window, cx);
+            assert!(!workspace.choosing);
+            let (state, _) = workspace.open.as_ref().unwrap();
+            let places = &state.read(cx).project.graphs[0].layout.nodes;
+            assert!(places.values().all(|place| place[0] > 1233.0));
+        });
     }
 
     /// A project opened once is listed on the welcome screen and opens with a click

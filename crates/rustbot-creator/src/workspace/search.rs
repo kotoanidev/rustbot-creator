@@ -394,7 +394,7 @@ impl Workspace {
     fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<'_, Self>) {
         match action {
             Action::OpenProject => return Self::pick_folder(window, cx),
-            Action::CloseProject => return self.close_project(cx),
+            Action::CloseProject => return self.close_project(window, cx),
             Action::NewProject => return self.choose_template(cx),
             Action::Market => return self.open_market(window, cx),
             Action::Settings => return self.open_settings(window, cx),

@@ -2829,6 +2829,31 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-076 — What the second review changed in the interface (D-234)
+- **Date:** 2026-12-22
+- **Choice:**
+  - **Leaving a project saves everything first,** the code tabs too: opening another one,
+    closing this one and closing the window. When something cannot be saved, the app asks
+    before it is lost.
+  - **A wire is taken off by its end at an input.** Dropped on another input it joins
+    there, and on the empty canvas it is gone. Problems says so.
+  - **A node moves only after 4 px,** so a click is no undo step. Holding an arrow key is
+    one undo step.
+  - **"Variable" adds to the end** of a field the user has not been in yet.
+  - **A token stays typed until it is stored,** in the guide, the bot settings and the
+    Cloudflare step. Only a token Discord refused is cleared. The bot settings show what
+    the guide stored.
+  - **GitHub sign-in goes on after a failed poll,** and a repository that is gone, renamed
+    or out of reach is named as that. No request follows a redirect with the token.
+  - **The keyboard:** Enter opens the row the arrows are at in the project tree, and Tab
+    and Enter open a problem.
+  - **A new language reaches the open project's panels at once.** Their lists are known by
+    their words, so they are made again.
+  - **Only one installation of Rust runs at a time** (D-017). Another one, also from a
+    second window of the app, waits for it and deletes nothing.
+  - **Cargo runs in the disk's root folder** (D-062), so `~/.cargo/config.toml` does not
+    change a bot's build either.
+
 ### C-075 — Discord's markdown in the preview, and clearing the build cache (D-234)
 - **Date:** 2026-12-22
 - **Choice:**

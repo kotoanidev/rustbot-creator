@@ -44,9 +44,19 @@ const STEPS: [Step; 3] = [Step::Appearance, Step::Toolchain, Step::Project];
 /// What the toolchain step knows.
 enum Setup {
     Checking,
-    Found { gcc: bool, rust: bool },
-    Installing { step: String, lines: Vec<String> },
-    Failed(String),
+    Found {
+        gcc: bool,
+        rust: bool,
+    },
+    Installing {
+        step: String,
+        lines: Vec<String>,
+    },
+    /// What went wrong, and the last lines of the installer's output, which say why.
+    Failed {
+        error: String,
+        lines: Vec<String>,
+    },
 }
 
 /// How many lines of the installer's output the step shows.
@@ -102,7 +112,10 @@ impl Wizard {
     /// Installs what is missing, asking first, and shows the progress in the step.
     fn install(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Ok(toolchain) = rustbot_toolchain::Toolchain::locate() else {
-            self.setup = Setup::Failed(t("error-no-home"));
+            self.setup = Setup::Failed {
+                error: t("error-no-home"),
+                lines: Vec::new(),
+            };
             return;
         };
         self.setup = Setup::Installing {
@@ -130,13 +143,20 @@ impl Wizard {
                 let result = install::install(cx, &toolchain, &report).await;
                 let _ = this.update(cx, |this, cx| match result {
                     Ok(()) => this.check(cx),
-                    Err(error) => {
-                        this.setup = Setup::Failed(error);
-                        cx.notify();
-                    }
+                    Err(error) => this.failed(error, cx),
                 });
             })
             .detach();
+        cx.notify();
+    }
+
+    /// The installation failed: the output shown so far stays above `error`.
+    fn failed(&mut self, error: String, cx: &mut Context<'_, Self>) {
+        let lines = match &mut self.setup {
+            Setup::Installing { lines, .. } => std::mem::take(lines),
+            _ => Vec::new(),
+        };
+        self.setup = Setup::Failed { error, lines };
         cx.notify();
     }
 
@@ -154,6 +174,19 @@ impl Wizard {
         let install = Button::new("wizard-install")
             .label(t("wizard-install"))
             .on_click(cx.listener(|this, _, window, cx| this.install(window, cx)));
+        let output = |lines: &[String]| {
+            v_flex()
+                .p(px(10.))
+                .h(px(180.))
+                .overflow_hidden()
+                .justify_end()
+                .rounded(px(6.))
+                .bg(crate::panels::canvas_color(theme))
+                .font_family(theme.mono_font_family.clone())
+                .text_size(SMALL)
+                .text_color(theme.muted_foreground)
+                .children(lines.iter().cloned())
+        };
         match &self.setup {
             Setup::Checking => v_flex().child(hint(t("wizard-checking"), cx)),
             Setup::Found { gcc, rust } => {
@@ -192,21 +225,10 @@ impl Wizard {
                         .child(Spinner::new().small())
                         .child(step.clone()),
                 )
-                .child(
-                    v_flex()
-                        .p(px(10.))
-                        .h(px(180.))
-                        .overflow_hidden()
-                        .justify_end()
-                        .rounded(px(6.))
-                        .bg(crate::panels::canvas_color(theme))
-                        .font_family(theme.mono_font_family.clone())
-                        .text_size(SMALL)
-                        .text_color(theme.muted_foreground)
-                        .children(lines.iter().cloned()),
-                ),
-            Setup::Failed(error) => v_flex()
+                .child(output(lines)),
+            Setup::Failed { error, lines } => v_flex()
                 .gap(px(12.))
+                .children((!lines.is_empty()).then(|| output(lines)))
                 .child(div().text_color(theme.danger).child(error.clone()))
                 .child(h_flex().child(install)),
         }
@@ -316,6 +338,16 @@ impl Wizard {
         buttons
     }
 
+    /// What the last step says of the tools, once they were looked for: the step that
+    /// installs them can be skipped.
+    fn outcome(&self) -> Option<&'static str> {
+        match self.setup {
+            Setup::Checking => None,
+            _ if self.ready() => Some("wizard-ready"),
+            _ => Some("wizard-not-ready"),
+        }
+    }
+
     /// Whether the toolchain step has nothing left to install.
     fn ready(&self) -> bool {
         matches!(
@@ -341,12 +373,16 @@ impl Render for Wizard {
                 self.toolchain_step(cx),
             ),
             Step::Project => {
-                let about = if self.has_project {
+                let about = t(if self.has_project {
                     "wizard-project-open"
                 } else {
                     "wizard-project-about"
+                });
+                let about = match self.outcome() {
+                    Some(outcome) => format!("{} {about}", t(outcome)),
+                    None => about,
                 };
-                (t(about), v_flex())
+                (about, v_flex())
             }
         };
         let rail = self.rail(number, cx);
@@ -406,5 +442,42 @@ impl Render for Wizard {
                     .child(rail)
                     .child(content),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Setup, Wizard};
+
+    /// The last step says that everything is ready only when it is, and a failed
+    /// installation keeps the output that says why.
+    #[gpui_kit::test]
+    fn the_wizard_says_what_became_of_the_tools(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (wizard, cx) = cx.add_window_view(|window, cx| Wizard::new(false, window, cx));
+        cx.run_until_parked();
+        wizard.update(cx, |wizard, cx| {
+            wizard.setup = Setup::Checking;
+            assert_eq!(wizard.outcome(), None);
+            wizard.setup = Setup::Found {
+                gcc: true,
+                rust: false,
+            };
+            assert_eq!(wizard.outcome(), Some("wizard-not-ready"));
+            wizard.setup = Setup::Found {
+                gcc: true,
+                rust: true,
+            };
+            assert_eq!(wizard.outcome(), Some("wizard-ready"));
+            wizard.setup = Setup::Installing {
+                step: String::new(),
+                lines: vec!["access denied".to_owned()],
+            };
+            wizard.failed("The lines above say why.".to_owned(), cx);
+            assert!(
+                matches!(&wizard.setup, Setup::Failed { lines, .. } if lines == &["access denied"])
+            );
+            assert_eq!(wizard.outcome(), Some("wizard-not-ready"));
+        });
     }
 }

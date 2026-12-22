@@ -90,6 +90,9 @@ impl Render for Problems {
                     .px(px(8.))
                     .py(px(3.))
                     .rounded(px(4.))
+                    // Tab goes from row to row, and Enter opens one.
+                    .tab_index(0)
+                    .focus_visible(|line| line.bg(theme.list_active))
                     .hover(|line| line.bg(theme.list_hover))
                     .on_click(move |_, _, cx| {
                         let node = node.clone();
@@ -305,6 +308,22 @@ mod tests {
             let state = state.read(cx);
             assert_eq!(state.selected_node, Some(NodeId("n2".to_owned())));
             assert_eq!((state.open_graph, state.reveal), (Some(0), 1));
+        });
+        // The same from the keyboard.
+        state.update(cx, |state, _| state.selected_node = None);
+        cx.update(|window, _| window.activate_window());
+        cx.update(|window, cx| {
+            window.focus_next(cx);
+            window.render_frame(cx);
+        });
+        cx.simulate_keystrokes("enter");
+        cx.simulate_event(gpui_kit::KeyUpEvent {
+            keystroke: gpui_kit::Keystroke::parse("enter").unwrap(),
+        });
+        cx.read(|cx| {
+            let state = state.read(cx);
+            assert_eq!(state.selected_node, Some(NodeId("n2".to_owned())));
+            assert_eq!(state.reveal, 2);
         });
     }
 }

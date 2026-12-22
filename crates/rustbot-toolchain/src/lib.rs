@@ -78,6 +78,19 @@ fn locked(path: &Path) -> bool {
     matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock))
 }
 
+/// Whether the program at `path` runs. The system opens a running one for no writing.
+fn runs(path: &Path) -> bool {
+    /// Windows' `ERROR_SHARING_VIOLATION`.
+    const IN_USE: i32 = 32;
+    match fs::File::options().write(true).open(path) {
+        Ok(_) => false,
+        Err(e) => {
+            e.kind() == io::ErrorKind::ExecutableFileBusy
+                || (cfg!(windows) && e.raw_os_error() == Some(IN_USE))
+        }
+    }
+}
+
 fn io_error(path: &Path, source: io::Error) -> Error {
     Error::Io {
         path: path.to_owned(),
@@ -291,6 +304,13 @@ impl Toolchain {
             .env("RUSTC", self.bin("rustc"))
             .env("CARGO_TARGET_DIR", self.analyzer_target_dir());
         without_build_settings(&mut command);
+        // The cargo it runs reads the user's `~/.cargo/config.toml`, since the copy it works
+        // on is in their home folder, and only the environment outranks that file.
+        command
+            .env("CARGO_BUILD_TARGET", host())
+            .env("CARGO_ENCODED_RUSTFLAGS", "")
+            .env("RUSTC_WRAPPER", "")
+            .env("RUSTC_WORKSPACE_WRAPPER", "");
         hide_console(&mut command);
         command
     }
@@ -310,11 +330,16 @@ impl Toolchain {
     }
 
     /// Installs rustup if needed, then Rust [`RUST_VERSION`] with the minimal profile.
-    /// Needs the network (D-060). `log` receives progress lines.
+    /// Needs the network (D-060). `log` receives progress lines. While another
+    /// installation runs, it waits for that one instead.
     ///
     /// # Errors
     /// A failed download or checksum, a failed rustup, or an I/O error.
     pub fn install(&self, log: &mut dyn FnMut(&str)) -> Result<(), Error> {
+        if self.is_installed() {
+            return Ok(());
+        }
+        let _lock = self.wait_for_others(log)?;
         if self.is_installed() {
             return Ok(());
         }
@@ -342,10 +367,7 @@ impl Toolchain {
             return Err(Error::Checksum { url });
         }
 
-        fs::create_dir_all(&self.data).map_err(|e| io_error(&self.data, e))?;
-        let path = self
-            .data
-            .join(format!("rustup-init{}", std::env::consts::EXE_SUFFIX));
+        let path = self.rustup_init();
         fs::write(&path, &installer).map_err(|e| io_error(&path, e))?;
         make_executable(&path)?;
         log(&format!("Installing rustup and Rust {RUST_VERSION}…"));
@@ -365,6 +387,43 @@ impl Toolchain {
         let result = run(init, log);
         let _ = fs::remove_file(&path);
         result
+    }
+
+    /// Waits until no installation runs: one started by this app, or a rustup that went on
+    /// after its app was closed. Others then wait until the returned file is closed.
+    fn wait_for_others(&self, log: &mut dyn FnMut(&str)) -> Result<fs::File, Error> {
+        const AGAIN: Duration = Duration::from_millis(500);
+        fs::create_dir_all(&self.data).map_err(|e| io_error(&self.data, e))?;
+        let path = self.data.join("install.lock");
+        let lock = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|e| io_error(&path, e))?;
+        let programs = [self.rustup_init(), self.bin("rustup")];
+        let mut told = false;
+        let mut wait = || {
+            if !told {
+                log("Another installation of Rust is running. Waiting for it to finish…");
+                told = true;
+            }
+            std::thread::sleep(AGAIN);
+        };
+        // A disk without locks holds nobody back.
+        while matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)) {
+            wait();
+        }
+        while programs.iter().any(|program| runs(program)) {
+            wait();
+        }
+        Ok(lock)
+    }
+
+    /// Where rustup's installer is kept while it runs.
+    fn rustup_init(&self) -> PathBuf {
+        self.data
+            .join(format!("rustup-init{}", std::env::consts::EXE_SUFFIX))
     }
 
     /// Builds the project's `generated/` bot (written by `rustbot-codegen`) in debug, then
@@ -411,10 +470,14 @@ impl Toolchain {
         }
 
         // Cargo reads `.cargo/config.toml` from its working folder and every folder above it,
-        // so it runs in the app's cache folder: a project (or the repository around it)
-        // cannot slip in a `rustc-wrapper`, a linker or another registry that way.
+        // so it runs in the disk's root folder: neither a project (or the repository around
+        // it) nor the user's settings for their own projects, in their home folder, slip in a
+        // target, a `rustc-wrapper`, a linker or another registry that way.
         fs::create_dir_all(&self.cache).map_err(|e| io_error(&self.cache, e))?;
+        let cache = std::path::absolute(&self.cache).map_err(|e| io_error(&self.cache, e))?;
+        let root = cache.ancestors().last().unwrap_or(&cache);
         let manifest = project.root.join("generated").join("Cargo.toml");
+        let manifest = std::path::absolute(&manifest).map_err(|e| io_error(&manifest, e))?;
         let mut cargo = self.command("cargo");
         cargo.args(["build", "--color", "never"]);
         if release {
@@ -423,7 +486,7 @@ impl Toolchain {
         cargo
             .arg("--manifest-path")
             .arg(&manifest)
-            .current_dir(&self.cache)
+            .current_dir(root)
             .env("CARGO_TARGET_DIR", self.target_dir());
         run(cargo, log)?;
         let profile = if release { "release" } else { "debug" };
@@ -621,6 +684,9 @@ pub fn install_c_compiler_command() -> Option<Command> {
         "winget",
         "--accept-package-agreements",
         "--accept-source-agreements",
+        // Also when the Build Tools are there without the C++ tools: winget would otherwise
+        // look for a newer version, and find none.
+        "--force",
         "--override",
         "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended",
     ]);
@@ -633,20 +699,31 @@ pub fn install_c_compiler_command() -> Option<Command> {
 #[cfg(not(windows))]
 #[must_use]
 pub fn install_c_compiler_command() -> Option<Command> {
-    let path = std::env::var_os("PATH")?;
-    let (manager, args) = [
-        ("dnf", &["install", "-y", "gcc"][..]),
-        ("apt-get", &["install", "-y", "build-essential"][..]),
+    install_command_on(&std::env::var_os("PATH")?)
+}
+
+/// [`install_c_compiler_command`] for the package manager on `path`.
+#[cfg(not(windows))]
+fn install_command_on(path: &std::ffi::OsStr) -> Option<Command> {
+    // apt knows no packages, or old ones, until it reads the lists again. Another source's
+    // list that cannot be read does not stop the installation.
+    let apt = "apt-get update; apt-get install -y build-essential";
+    let arguments = [
+        ("dnf", &["dnf", "install", "-y", "gcc"][..]),
+        ("apt-get", &["sh", "-c", apt][..]),
         (
             "pacman",
-            &["-S", "--needed", "--noconfirm", "base-devel"][..],
+            &["pacman", "-S", "--needed", "--noconfirm", "base-devel"][..],
         ),
-        ("zypper", &["--non-interactive", "install", "gcc"][..]),
+        (
+            "zypper",
+            &["zypper", "--non-interactive", "install", "gcc"][..],
+        ),
     ]
     .into_iter()
-    .find_map(|(name, args)| find_program(&path, &[name]).map(|p| (p, args)))?;
+    .find_map(|(manager, arguments)| find_program(path, &[manager]).map(|_| arguments))?;
     let mut command = Command::new("pkexec");
-    command.arg(manager).args(args);
+    command.args(arguments);
     Some(command)
 }
 
@@ -679,6 +756,78 @@ mod tests {
         assert!(matches_checksum(b"abc", file));
         assert!(!matches_checksum(b"abd", file));
         assert!(!matches_checksum(b"abc", b""));
+    }
+
+    /// An installation waits for one that runs already, also for a rustup that outlived
+    /// its app, and deletes nothing of it. Once that one is done, there is nothing to do.
+    #[test]
+    fn an_installation_waits_for_the_one_that_runs() {
+        use std::process::Command;
+        let dir = tempfile::tempdir().unwrap();
+        let toolchain = Toolchain::in_folders(dir.path().join("data"), dir.path().join("cache"));
+        let write = |path: std::path::PathBuf| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        };
+        let manifest = "lib/rustlib/multirust-channel-manifest.toml";
+        let manifest = toolchain.toolchain_dir().join(manifest);
+        let partial = toolchain.toolchain_dir().join("lib/half.rlib");
+        write(partial.clone());
+        write(toolchain.bin("cargo"));
+
+        // A shell in the place of rustup's installer: it runs until its input closes.
+        let shell = if cfg!(windows) {
+            std::path::PathBuf::from(std::env::var_os("ComSpec").unwrap())
+        } else {
+            std::path::PathBuf::from("/bin/sh")
+        };
+        std::fs::copy(shell, toolchain.rustup_init()).unwrap();
+        assert!(!super::runs(&toolchain.rustup_init()));
+        let mut installer = Command::new(toolchain.rustup_init());
+        let mut installer = super::hide_console(&mut installer)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(super::runs(&toolchain.rustup_init()));
+
+        let (told, waits) = std::sync::mpsc::channel();
+        let second = {
+            let toolchain = toolchain.clone();
+            std::thread::spawn(move || {
+                toolchain.install(&mut |line| {
+                    let _ = told.send(line.to_owned());
+                })
+            })
+        };
+        let line = waits.recv().unwrap();
+        assert!(line.starts_with("Another installation"), "{line}");
+        assert!(partial.exists());
+        write(manifest);
+        drop(installer.stdin.take());
+        installer.wait().unwrap();
+        second.join().unwrap().unwrap();
+        assert!(partial.exists());
+        assert_eq!(waits.iter().count(), 0);
+    }
+
+    /// Ubuntu and Debian read their package lists before gcc is installed.
+    #[cfg(not(windows))]
+    #[test]
+    fn apt_reads_its_lists_first() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("apt-get"), "").unwrap();
+        let command = super::install_command_on(dir.path().as_os_str()).unwrap();
+        let arguments: Vec<_> = command.get_args().collect();
+        assert_eq!(
+            arguments,
+            [
+                "sh",
+                "-c",
+                "apt-get update; apt-get install -y build-essential"
+            ]
+        );
     }
 
     #[cfg(not(windows))]

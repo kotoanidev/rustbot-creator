@@ -4,7 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{
     InlineToken, InlineTokenContext, Input, InputContent, InputEvent, InputState, InputToken,
-    Textarea, TextareaState,
+    Position, Textarea, TextareaState,
 };
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
@@ -23,6 +23,9 @@ pub(super) struct Field {
     pub(super) prop: String,
     pub(super) templates: bool,
     pub(super) input: Editor,
+    /// The user has been in the field since its text was last set, so its cursor is where
+    /// they put it.
+    pub(super) placed: bool,
     _changes: Subscription,
 }
 
@@ -67,10 +70,24 @@ impl Editor {
         }
     }
 
-    pub(super) fn insert(&self, text: String, window: &mut Window, cx: &mut App) {
+    /// Inserts `text` at the cursor, or with `at_end` after everything else.
+    pub(super) fn insert(&self, text: String, at_end: bool, window: &mut Window, cx: &mut App) {
+        let value = self.value(cx);
+        let line = value.matches('\n').count().try_into().unwrap_or(u32::MAX);
+        let end = at_end.then(|| Position::new(line, u32::MAX));
         match self {
-            Self::Line(input) => input.update(cx, |input, cx| input.insert(text, window, cx)),
-            Self::Area(area) => area.update(cx, |area, cx| area.insert(text, window, cx)),
+            Self::Line(input) => input.update(cx, |input, cx| {
+                if let Some(end) = end {
+                    input.set_cursor_position(end, window, cx);
+                }
+                input.insert(text, window, cx);
+            }),
+            Self::Area(area) => area.update(cx, |area, cx| {
+                if let Some(end) = end {
+                    area.set_cursor_position(end, window, cx);
+                }
+                area.insert(text, window, cx);
+            }),
         }
     }
 
@@ -109,7 +126,7 @@ impl Properties {
             });
             let changes =
                 cx.subscribe_in(&area, window, move |this, area, event, _, cx| match event {
-                    InputEvent::Focus => this.fresh = true,
+                    InputEvent::Focus => this.entered(&name),
                     InputEvent::Change => {
                         let value = area.read(cx).value().to_string();
                         this.write(&name, value, cx);
@@ -131,7 +148,7 @@ impl Properties {
                     &input,
                     window,
                     move |this, input, event, _, cx| match event {
-                        InputEvent::Focus => this.fresh = true,
+                        InputEvent::Focus => this.entered(&name),
                         InputEvent::Change => {
                             let value = input.read(cx).value().to_string();
                             this.write(&name, value, cx);
@@ -148,7 +165,16 @@ impl Properties {
             prop,
             templates,
             input,
+            placed: false,
             _changes: changes,
+        }
+    }
+
+    /// The user went into the text field of `prop`: what they type is a new undo step.
+    fn entered(&mut self, prop: &str) {
+        self.fresh = true;
+        if let Some(field) = self.fields.iter_mut().find(|field| field.prop == prop) {
+            field.placed = true;
         }
     }
 
@@ -195,8 +221,8 @@ impl Properties {
             .child(field.input.element())
     }
 
-    /// Inserts `variable`, e.g. `{user.name}`, at the cursor of text field `ix` (D-078), as
-    /// an undo step of its own.
+    /// Inserts `variable`, e.g. `{user.name}`, at the cursor of text field `ix` (D-078), or
+    /// at the end of one the user has not been in, as an undo step of its own.
     pub(super) fn insert_variable(
         &mut self,
         ix: usize,
@@ -207,9 +233,9 @@ impl Properties {
         let Some(field) = self.fields.get(ix) else {
             return;
         };
-        let input = field.input.clone();
+        let (input, at_end) = (field.input.clone(), !field.placed);
         self.fresh = true;
-        input.insert(variable.to_owned(), window, cx);
+        input.insert(variable.to_owned(), at_end, window, cx);
     }
 }
 

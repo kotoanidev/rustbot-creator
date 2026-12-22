@@ -13,7 +13,7 @@ use gpui_kit::component::tree::{TreeEntry, TreeEvent, TreeItem, TreeState, tree}
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, PromptLevel, Render, SharedString,
+    IntoElement, KeyDownEvent, ParentElement as _, PromptLevel, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use rustbot_core::registry::{Category, valid_command_name, valid_memory_name};
@@ -28,6 +28,8 @@ pub(crate) struct ProjectTree {
     focus: FocusHandle,
     state: Entity<AppState>,
     tree: Entity<TreeState>,
+    /// The item that was open when the tree was last made.
+    open: Option<String>,
     /// The name field of a command being added (D-092) or a memory variable being renamed
     /// (D-109).
     adding: Option<(Adding, Entity<InputState>, Subscription)>,
@@ -47,11 +49,11 @@ super::dock_panel!(
 );
 
 /// What a name typed in the tree is for.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum Adding {
     Command,
-    /// A new name for memory variable `ix`.
-    Rename(usize),
+    /// A new name for the memory variable called so now.
+    Rename(String),
     /// A new file of the user's code (D-177).
     File,
 }
@@ -86,16 +88,23 @@ impl ProjectTree {
         cx.observe(&state, |this, state, cx| {
             let items = items(state.read(cx), &this.expanded);
             let open = selected(state.read(cx));
+            // The row the arrow keys went to stays, until something else opens.
+            let moved = (open == this.open)
+                .then(|| this.tree.read(cx).selected_item())
+                .flatten()
+                .map(|item| item.id.to_string());
             this.tree.update(cx, |tree, cx| {
                 tree.set_items(items, cx);
-                select(tree, open.as_deref(), cx);
+                select(tree, moved.or_else(|| open.clone()).as_deref(), cx);
             });
+            this.open = open;
         })
         .detach();
         Self {
             focus: cx.focus_handle(),
             state,
             tree,
+            open,
             adding: None,
             error: None,
             expanded: BTreeMap::new(),
@@ -104,20 +113,12 @@ impl ProjectTree {
 
     /// Shows the name field for a new command or a memory variable's new name.
     fn start_adding(&mut self, what: Adding, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let (placeholder, name) = match what {
+        let (placeholder, name) = match &what {
             Adding::Command => (t("new-command-placeholder"), String::new()),
             Adding::File => (t("new-file-placeholder"), String::new()),
-            Adding::Rename(ix) => (
-                t("new-memory-placeholder"),
-                self.state
-                    .read(cx)
-                    .project
-                    .manifest
-                    .memory
-                    .get(ix)
-                    .map_or_else(String::new, |var| var.name.clone()),
-            ),
+            Adding::Rename(old) => (t("new-memory-placeholder"), old.clone()),
         };
+        let kind = what.clone();
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(placeholder)
@@ -130,9 +131,9 @@ impl ProjectTree {
             move |this, input, event, _, cx| match event {
                 InputEvent::PressEnter { .. } => {
                     let name = input.read(cx).value().trim().to_owned();
-                    match what {
+                    match &kind {
                         Adding::Command => this.add_command(&name, cx),
-                        Adding::Rename(ix) => this.rename_memory(ix, &name, cx),
+                        Adding::Rename(old) => this.rename_memory(old, &name, cx),
                         Adding::File => this.add_file(&name, cx),
                     }
                 }
@@ -206,20 +207,20 @@ impl ProjectTree {
         cx.notify();
     }
 
-    fn rename_memory(&mut self, ix: usize, name: &str, cx: &mut Context<'_, Self>) {
+    /// Renames the memory variable `old`, unless it was deleted while its name was typed.
+    fn rename_memory(&mut self, old: &str, name: &str, cx: &mut Context<'_, Self>) {
         let memory = &self.state.read(cx).project.manifest.memory;
-        let unchanged = memory.get(ix).is_some_and(|var| var.name == name);
+        let found = memory.iter().position(|var| var.name == old);
         let taken = memory.iter().any(|var| var.name == name);
-        self.error = if unchanged {
-            None
-        } else if !valid_memory_name(name) {
-            Some(t("new-memory-invalid"))
-        } else if taken {
-            Some(t("new-memory-taken"))
-        } else {
-            self.state
-                .update(cx, |state, cx| state.rename_memory(ix, name, cx));
-            None
+        self.error = match found.filter(|_| old != name) {
+            None => None,
+            Some(_) if !valid_memory_name(name) => Some(t("new-memory-invalid")),
+            Some(_) if taken => Some(t("new-memory-taken")),
+            Some(ix) => {
+                self.state
+                    .update(cx, |state, cx| state.rename_memory(ix, name, cx));
+                None
+            }
         };
         if self.error.is_none() {
             self.adding = None;
@@ -429,12 +430,11 @@ fn item_menu(
     let Some(var) = memory_ix(&item.id) else {
         return menu;
     };
-    let this = this.clone();
+    let (this, old) = (this.clone(), name.clone());
     menu.item(
         PopupMenuItem::new(t("rename")).on_click(move |_, window, cx| {
-            let _ = this.update(cx, |this, cx| {
-                this.start_adding(Adding::Rename(var), window, cx);
-            });
+            let old = Adding::Rename(old.clone());
+            let _ = this.update(cx, |this, cx| this.start_adding(old, window, cx));
         }),
     )
     .item(
@@ -512,6 +512,32 @@ fn add_button(id: &'static str, tip: &str, cx: &App) -> Button {
         .tooltip(t(tip))
 }
 
+/// Whether a click on the item `id`, or Enter on it, opens something.
+fn opens(id: &str) -> bool {
+    id == BOT || id.parse::<usize>().is_ok() || id.starts_with(FILE) || memory_use(id).is_some()
+}
+
+/// Opens what the item `id` stands for: a graph, the bot's settings, a file, or a node
+/// that uses a memory variable.
+fn open(state: &Entity<AppState>, id: &str, cx: &mut App) {
+    state.update(cx, |state, cx| {
+        if let Ok(graph) = id.parse::<usize>() {
+            state.open_graph = Some(graph);
+            state.selected_node = None;
+            state.bot_selected = false;
+        } else if id == BOT {
+            state.selected_node = None;
+            state.bot_selected = true;
+        } else if let Some(path) = id.strip_prefix(FILE) {
+            let path = std::path::PathBuf::from(path);
+            cx.emit(crate::state::OpenCode { path, line: None });
+        } else if let Some((graph, node)) = memory_use(id) {
+            state.show_node(graph, Some(node), cx);
+        }
+        cx.notify();
+    });
+}
+
 /// A row of the tree, 26 px high (D-222): a section with its fold arrow, icon and count,
 /// or an item under it. A long name ends in "…". With what clicking it does and its "+".
 fn tree_row(
@@ -560,33 +586,9 @@ fn tree_row(
         .pl(px(indent))
         .pr(px(6.))
         .child(content);
-    if let Ok(graph) = item.id.parse::<usize>() {
-        let state = state.clone();
-        row = row.on_click(move |_, _, cx| {
-            state.update(cx, |state, cx| {
-                state.open_graph = Some(graph);
-                state.selected_node = None;
-                state.bot_selected = false;
-                cx.notify();
-            });
-        });
-    } else if item.id.as_ref() == BOT {
-        let state = state.clone();
-        row = row.on_click(move |_, _, cx| {
-            state.update(cx, |state, cx| {
-                state.selected_node = None;
-                state.bot_selected = true;
-                cx.notify();
-            });
-        });
-    } else if let Some(path) = item.id.strip_prefix(FILE) {
-        let (state, path) = (state.clone(), std::path::PathBuf::from(path));
-        row = row.on_click(move |_, _, cx| {
-            let path = path.clone();
-            state.update(cx, |_, cx| {
-                cx.emit(crate::state::OpenCode { path, line: None });
-            });
-        });
+    if opens(&item.id) {
+        let (state, id) = (state.clone(), item.id.clone());
+        row = row.on_click(move |_, _, cx| open(&state, &id, cx));
     } else if item.id.as_ref() == CODE {
         let this = this.clone();
         row = row.suffix(move |_, cx| {
@@ -596,12 +598,6 @@ fn tree_row(
                     this.start_adding(Adding::File, window, cx);
                 });
             })
-        });
-    } else if let Some((graph, node)) = memory_use(&item.id) {
-        let state = state.clone();
-        row = row.on_click(move |_, _, cx| {
-            let node = node.clone();
-            state.update(cx, |state, cx| state.show_node(graph, Some(node), cx));
         });
     } else if item.id.as_ref() == GraphKind::Command.dir() {
         let this = this.clone();
@@ -653,7 +649,24 @@ impl Render for ProjectTree {
             .size_full()
             .child(crate::ui::panel_header(&t("panel-project"), cx))
             .children(adding)
-            .child(div().flex_1().min_h_0().child(tree))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    // The tree itself takes only the arrow keys.
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                        let key = &event.keystroke;
+                        if key.key != "enter" || key.modifiers.modified() {
+                            return;
+                        }
+                        let item = this.tree.read(cx).selected_item();
+                        if let Some(id) = item.map(|item| item.id.clone()).filter(|id| opens(id)) {
+                            open(&this.state, &id, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(tree),
+            )
     }
 }
 
@@ -792,9 +805,10 @@ mod tests {
         );
 
         // Escape gives up a new name.
+        let warnings = || Adding::Rename("warnings".to_owned());
         cx.update(|window, cx| {
             tree.update(cx, |tree, cx| {
-                tree.start_adding(Adding::Rename(0), window, cx);
+                tree.start_adding(warnings(), window, cx);
             });
             window.render_frame(cx);
         });
@@ -804,7 +818,7 @@ mod tests {
         for (name, error) in [("other", true), ("Strikes", true), ("strikes", false)] {
             cx.update(|window, cx| {
                 tree.update(cx, |tree, cx| {
-                    tree.start_adding(Adding::Rename(0), window, cx);
+                    tree.start_adding(warnings(), window, cx);
                 });
                 let input = tree.read(cx).adding.as_ref().unwrap().1.clone();
                 input.update(cx, |input, cx| input.set_value(name, window, cx));
@@ -826,7 +840,55 @@ mod tests {
         let toml = std::fs::read_to_string(root.join("project.toml")).unwrap();
         assert!(toml.contains("name = \"strikes\""), "{toml}");
 
-        cx.update(|_, cx| state.update(cx, |state, cx| state.delete_memory(0, cx)));
+        // A variable deleted while its new name is typed gives it to no other.
+        cx.update(|window, cx| {
+            tree.update(cx, |tree, cx| {
+                tree.start_adding(Adding::Rename("strikes".to_owned()), window, cx);
+            });
+            state.update(cx, |state, cx| state.delete_memory(0, cx));
+            let input = tree.read(cx).adding.as_ref().unwrap().1.clone();
+            input.update(cx, |input, cx| input.set_value("points", window, cx));
+            window.press("enter", cx);
+        });
         assert_eq!(ids(cx), [("memory:0".to_owned(), 1)]);
+        cx.read(|cx| {
+            assert_eq!(state.read(cx).project.manifest.memory[0].name, "other");
+            assert!(tree.read(cx).adding.is_none());
+        });
+    }
+
+    /// The arrow keys go from row to row, also while the bot's output comes, and Enter
+    /// opens the one they are at.
+    #[gpui_kit::test]
+    fn enter_opens_a_row(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
+        cx.update(gpui_kit::init);
+        let mut state = None;
+        let (tree, cx) = cx.add_window_view(|_, cx| {
+            let app = cx.new(|cx| AppState::new(project, cx));
+            app.update(cx, |app, cx| {
+                let command = GraphKind::Command;
+                app.add_graph(command, "ban", "core.slash_command", cx)
+                    .unwrap();
+                app.show_node(0, None, cx);
+            });
+            state = Some(app.clone());
+            ProjectTree::new(app, cx)
+        });
+        let state = state.unwrap();
+        cx.update(|window, cx| {
+            let focus = gpui_kit::Focusable::focus_handle(tree.read(cx).tree.read(cx), cx);
+            focus.focus(window, cx);
+            window.render_frame(cx);
+        });
+        cx.simulate_keystrokes("down");
+        state.update(cx, |state, cx| {
+            state.log("the bot said something".to_owned());
+            cx.notify();
+        });
+        cx.read(|cx| assert_eq!(state.read(cx).open_graph, Some(0)));
+        cx.simulate_keystrokes("enter");
+        cx.read(|cx| assert_eq!(state.read(cx).open_graph, Some(1)));
     }
 }

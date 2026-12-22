@@ -32,7 +32,18 @@ impl GitHubSection {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         crate::github::load(&state, cx);
-        cx.observe(&state, |_, _, cx| cx.notify()).detach();
+        cx.observe_in(&state, window, |this, state, window, cx| {
+            // The Cloudflare token stays typed until GitHub has it.
+            let set_up = |link: &crate::github::Link| link.cloudflare;
+            if state.read(cx).github.link.as_ref().is_some_and(set_up)
+                && !this.cloudflare.read(cx).value().is_empty()
+            {
+                this.cloudflare
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+            }
+            cx.notify();
+        })
+        .detach();
         let package = state.read(cx).project.manifest.bot.package.clone();
         let name = cx.new(|cx| InputState::new(window, cx).default_value(package));
         let message =
@@ -193,8 +204,6 @@ impl GitHubSection {
                         .on_click(cx.listener(|this, _, window, cx| {
                             let token = this.cloudflare.read(cx).value().to_string();
                             crate::github::set_up_cloudflare(&this.state, token, window, cx);
-                            this.cloudflare
-                                .update(cx, |input, cx| input.set_value("", window, cx));
                         })),
                 );
         }

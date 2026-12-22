@@ -42,6 +42,8 @@ use text::{Field, variables};
 pub(crate) struct Properties {
     focus: FocusHandle,
     state: Entity<AppState>,
+    /// The language the fields were made in: a list's choices are known by their words.
+    language: &'static str,
     /// The node the fields belong to: `(graph index, node id)`.
     shown: Option<(usize, NodeId)>,
     fields: Vec<Field>,
@@ -116,9 +118,16 @@ impl Properties {
     ) -> Self {
         cx.observe_in(&state, window, |this, _, window, cx| this.sync(window, cx))
             .detach();
+        cx.subscribe_in(
+            &state,
+            window,
+            |this, _, _: &crate::state::BotKept, window, cx| this.refresh_bot(window, cx),
+        )
+        .detach();
         let mut this = Self {
             focus: cx.focus_handle(),
             state,
+            language: crate::i18n::language(),
             shown: None,
             fields: Vec::new(),
             pickers: Vec::new(),
@@ -142,9 +151,15 @@ impl Properties {
         this
     }
 
-    /// Rebuilds the fields when another node is selected, and refreshes their text after
-    /// an undo.
+    /// Rebuilds the fields when another node is selected or the language changed, and
+    /// refreshes their text after an undo.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let language = crate::i18n::language();
+        if std::mem::replace(&mut self.language, language) != language {
+            self.shown = None;
+            self.bot = None;
+            self.memory = None;
+        }
         let state = self.state.read(cx);
         let target = state
             .open_graph
@@ -166,9 +181,10 @@ impl Properties {
                 .iter()
                 .map(|field| prop_text(file, node, &field.prop))
                 .collect();
-            for (field, value) in self.fields.iter().zip(values) {
+            for (field, value) in self.fields.iter_mut().zip(values) {
                 if field.input.value(cx) != value.as_str() {
                     field.input.set_value(value, field.templates, window, cx);
+                    field.placed = false;
                 }
             }
             if !self.sync_pickers(window, cx) {

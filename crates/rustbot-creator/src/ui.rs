@@ -7,11 +7,13 @@
 use std::borrow::Cow;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AssetSource, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Rems, SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems,
+    App, AssetSource, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Rems, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px, rems,
 };
 
 /// Secondary text: hints, paths, counts and the status bar.
@@ -20,6 +22,21 @@ pub(crate) const SMALL: Rems = rems(12. / 13.);
 pub(crate) const CAPS: Rems = rems(11. / 13.);
 /// A title over a form, such as the selected node's name.
 pub(crate) const TITLE: Rems = rems(14. / 13.);
+
+/// Empties the field of a secret that is kept elsewhere now, unless another was typed
+/// since.
+pub(crate) fn clear_kept(
+    field: &Entity<InputState>,
+    kept: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    field.update(cx, |field, cx| {
+        if field.value().trim() == kept {
+            field.set_value("", window, cx);
+        }
+    });
+}
 
 /// The header of a side panel: its name in capitals (D-222). The dock's own title bar is
 /// left out, since it adds a menu with nothing in it.

@@ -70,6 +70,16 @@ fn theme_labels(themes: &[SharedString]) -> Vec<SharedString> {
     labels
 }
 
+/// Gives `list` its choices in other words. The list knows the chosen one by its words,
+/// so it is chosen again by its place.
+fn relabel(list: &Choice, labels: Vec<SharedString>, window: &mut Window, cx: &mut gpui_kit::App) {
+    list.update(cx, |list, cx| {
+        let chosen = list.selected_index(cx);
+        list.set_items(labels, window, cx);
+        list.set_selected_index(chosen, window, cx);
+    });
+}
+
 impl SettingsPanel {
     /// The language, theme and font size alone, for the first-run wizard (D-128).
     pub(crate) fn appearance(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
@@ -104,12 +114,8 @@ impl SettingsPanel {
                     LANGUAGES[ix].clone_into(&mut settings.language);
                 });
                 // The lists' own words follow the new language.
-                let themes = this.themes.clone();
-                this.language
-                    .update(cx, |list, cx| list.set_items(language_labels(), window, cx));
-                this.theme.update(cx, |list, cx| {
-                    list.set_items(theme_labels(&themes), window, cx);
-                });
+                relabel(&this.language, language_labels(), window, cx);
+                relabel(&this.theme, theme_labels(&this.themes), window, cx);
             }),
             cx.subscribe_in(&theme, window, |this, select, event, _, cx| {
                 let SelectEvent::Confirm(Some(_)) = event else {
@@ -595,6 +601,28 @@ impl gpui_kit::Focusable for SettingsPanel {
 
 #[cfg(test)]
 mod tests {
+    /// The theme list keeps its choice when its words change with the language, also the
+    /// first one, which is not a theme's name.
+    #[gpui_kit::test]
+    fn a_choice_outlives_its_words(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::component::IndexPath;
+        cx.update(gpui_kit::init);
+        let (list, cx) = cx.add_window_view(|window, cx| {
+            let labels = vec!["Like the system".into(), "Dark".into()];
+            super::SelectState::new(labels, Some(IndexPath::new(0)), window, cx)
+        });
+        cx.update(|window, cx| {
+            let labels = vec!["Jak w systemie".into(), "Dark".into()];
+            super::relabel(&list, labels, window, cx);
+        });
+        cx.read(|cx| {
+            let list = list.read(cx);
+            assert_eq!(list.selected_index(cx), Some(IndexPath::new(0)));
+            let value = list.selected_value().map(ToString::to_string);
+            assert_eq!(value.as_deref(), Some("Jak w systemie"));
+        });
+    }
+
     #[test]
     fn a_plugin_s_name_stays_one_short_line() {
         assert_eq!(

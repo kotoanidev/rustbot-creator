@@ -39,7 +39,7 @@ pub(crate) struct Editor {
     /// How large the graph is drawn: a graph point `p` is at origin + `pan` + `p * zoom`.
     zoom: f32,
     /// The graph the view was last set up for, so a newly opened one is fitted (D-215).
-    fitted: Option<usize>,
+    fitted: Opened,
     /// The last of `AppState::reveal` handled.
     revealed: u64,
     /// Where the canvas is in the window, from the last frame.
@@ -53,7 +53,7 @@ pub(crate) struct Editor {
     selection: BTreeSet<NodeId>,
     /// The open graph and selected node last seen in the state, to follow changes made
     /// elsewhere.
-    seen: (Option<usize>, Option<NodeId>),
+    seen: (Opened, Option<NodeId>),
     /// Where the pointer last was in the window, for pasting there.
     pointer: Option<Point<Pixels>>,
     /// Alt was held at the last pointer move, so dragged nodes do not snap (D-220).
@@ -65,6 +65,14 @@ pub(crate) struct Editor {
     picker: Option<Picker>,
     /// The open graph's problem marks, made again only when they can change.
     marked: std::cell::RefCell<Option<Marked>>,
+}
+
+/// The open graph by its kind and file name: its index goes to another graph when one is
+/// deleted.
+type Opened = Option<(rustbot_core::GraphKind, String)>;
+
+fn opened(state: &AppState) -> Opened {
+    state.open_file().map(|file| (file.kind, file.name.clone()))
 }
 
 /// The nodes Ctrl+C copied, for Ctrl+V in any graph (D-220).
@@ -109,8 +117,11 @@ impl Editor {
             cx.notify();
         })
         .detach();
+        let seen = (opened(state.read(cx)), state.read(cx).selected_node.clone());
         Self {
             focus: cx.focus_handle(),
+            selection: seen.1.iter().cloned().collect(),
+            seen,
             state,
             pan: Point::default(),
             zoom: 1.,
@@ -121,8 +132,6 @@ impl Editor {
             drag: Drag::None,
             button: MouseButton::Left,
             space: false,
-            selection: BTreeSet::new(),
-            seen: (None, None),
             pointer: None,
             alt: false,
             glide: None,
@@ -132,9 +141,14 @@ impl Editor {
     }
 
     /// Follows a node selected elsewhere, e.g. from Problems or the tree, and drops nodes
-    /// that are gone, e.g. after an undo (D-220).
+    /// that are gone, e.g. after an undo (D-220). What was started in another graph, a
+    /// drag or the node list, ends.
     fn follow(&mut self, state: &AppState) {
-        let now = (state.open_graph, state.selected_node.clone());
+        let now = (opened(state), state.selected_node.clone());
+        if now.0 != self.seen.0 {
+            self.picker = None;
+            self.drag = Drag::None;
+        }
         if now != self.seen {
             self.selection = now.1.iter().cloned().collect();
             self.seen = now;

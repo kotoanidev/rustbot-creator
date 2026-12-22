@@ -322,9 +322,34 @@ pub(crate) fn remove_node(file: &mut GraphFile, id: &NodeId) {
         .retain(|edge| &edge.from.node != id && &edge.to.node != id);
 }
 
+/// The wire into the input `to`, with the output pin it comes from.
+pub(crate) fn wire_into(file: &GraphFile, registry: &Registry, to: &PinRef) -> Option<(Edge, Pin)> {
+    let edge = file.graph.edges.iter().find(|edge| edge.to == *to)?;
+    let pins = registry.pins(file.graph.nodes.get(&edge.from.node)?);
+    let pin = pins.into_iter().find(|pin| pin.name == edge.from.pin)?;
+    Some((edge.clone(), pin))
+}
+
+/// Whether `point` is still at the pin `pin`: a wire's end let go there goes back.
+pub(crate) fn at_pin(file: &GraphFile, registry: &Registry, pin: &PinRef, point: [f32; 2]) -> bool {
+    pin_position(file, registry, pin)
+        .is_some_and(|[x, y]| (point[0] - x).hypot(point[1] - y) <= 2. * PIN_REACH)
+}
+
+/// Takes out the wire `edge`.
+pub(crate) fn disconnect(file: &mut GraphFile, edge: &Edge) {
+    file.graph.edges.retain(|other| other != edge);
+}
+
 /// Wires two pins, whichever way round they were dragged. An input keeps one wire, so
-/// the new one replaces the old.
+/// the new one replaces the old. A node that is gone by now gets none.
 pub(crate) fn connect(file: &mut GraphFile, (a, a_pin): (&PinRef, &Pin), b: &PinRef) {
+    if ![a, b]
+        .iter()
+        .all(|pin| file.graph.nodes.contains_key(&pin.node))
+    {
+        return;
+    }
     let (from, to) = if a_pin.direction == Direction::Out {
         (a.clone(), b.clone())
     } else {

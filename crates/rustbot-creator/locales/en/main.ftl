@@ -72,6 +72,9 @@ hosting-export = Export the bot…
 hosting-host = Host on this computer…
 hosting-publish = Publish to RustBot Cloud…
 close-project = Close project
+leave-title = Leave without saving?
+leave-detail = Some changes could not be saved: Logs and the code tabs say why. If you leave now, they are lost.
+leave-yes = Leave without saving
 
 ## Problems in a graph.
 problem-no-trigger = The graph has no trigger, such as a slash command.
@@ -81,7 +84,7 @@ problem-unknown-pin = The wire at { $pin } leads nowhere.
 problem-wrong-direction = The wire at { $pin } goes the wrong way.
 problem-kind-mismatch = { $from } and { $to } cannot be wired together.
 problem-several-sources = { $pin } has more than one wire.
-problem-loop = The wires lead back to this node, so the bot would never finish. Remove one of them.
+problem-loop = The wires lead back to this node, so the bot would never finish. Remove one of them: drag its end off a node and drop it on an empty spot.
 problem-command-name = The command's name needs 1–32 lower-case letters, digits, - or _.
 problem-too-long = The field “{ $prop }” is too long: Discord takes at most { $max } characters.
 problem-bad-url = The field “{ $prop }” must be an address starting with https://, or a variable.
@@ -128,7 +131,7 @@ problem-no-event-message = “The event's message” works only in “New messag
 problem-unknown-memory = No memory variable “{ $name }”: add it under Memory in the project tree.
 problem-memory-needs-server = This variable is kept per server, and nothing here comes from a server.
 problem-memory-needs-user = This variable is kept per user, and no user is known here: choose one.
-problem-memory-not-number = “Change by” works only on a number variable.
+problem-memory-not-number = This node works only with a number variable.
 problem-not-a-number = The field “{ $prop }” must be a number, or a variable.
 
 ## The graph canvas.
@@ -395,7 +398,10 @@ run-has-problems = The project has problems. Fix them first; they are listed und
 run-no-lib = A "Custom code" node calls your code, but there is no src/lib.rs. Select the node and click "Create function".
 run-cancelled = Cancelled.
 trust-title = Build a project from elsewhere?
-trust-detail = Building it runs code on this computer: the crates it depends on, and { $files } files of its own code in src/. Build it only if you trust where it came from.
+trust-detail = Building it runs code on this computer: the crates it depends on, and { $count ->
+        [one] { $count } file
+       *[other] { $count } files
+    } of its own code in src/. Build it only if you trust where it came from.
 trust-build = Trust and build
 gcc-title = Install a C compiler?
 gcc-detail = Bots are built with gcc, which this system does not have. Your system's package manager installs it and asks for your password.
@@ -413,7 +419,7 @@ run-starting = Starting the bot…
 run-started = The bot is running.
 run-stopping = Stopping the bot…
 run-exited = The bot stopped ({ $status }).
-run-no-token = The bot has no token yet. Click an empty spot on the canvas and add it in the bot settings under Properties.
+run-no-token = The bot has no token yet. Select Bot in the project tree and add it under Properties.
 error-no-home = The home folder is unknown, so the app has nowhere to install Rust.
 error-trust = The project could not be marked as trusted: { $error }
 error-install = Rust could not be installed: { $error }
@@ -504,8 +510,10 @@ wizard-rust-found = Rust { $version } is installed.
 wizard-rust-missing = Rust { $version } is not installed yet.
 wizard-install = Install
 wizard-project = Your first bot
-wizard-project-about = Everything is ready. Start from a template: a bot with ready commands that you can change as you like.
-wizard-project-open = Everything is ready. Your project is still open.
+wizard-ready = Everything is ready.
+wizard-not-ready = What is missing is installed at the first Run, after asking.
+wizard-project-about = Start from a template: a bot with ready commands that you can change as you like.
+wizard-project-open = Your project is still open.
 wizard-template = Choose a template
 wizard-later = Later
 wizard-finish = Finish
@@ -849,6 +857,7 @@ github-linked = The project is linked to { $repository }.
 github-sent = Sent to { $repository }.
 github-unchanged = { $repository } has the project as it is already.
 github-changed = The repository has commits that were not sent from here, so nothing was sent. Bring them into the project, or unlink and link it again to replace its files.
+github-missing = The repository or its branch is not there any more: it was renamed or deleted, or this account can no longer open it. Unlink it and link the project again.
 github-signed-out = GitHub no longer accepts this sign-in. Connect again.
 github-denied = The GitHub connection was declined.
 github-expired = The GitHub code expired. Connect again.

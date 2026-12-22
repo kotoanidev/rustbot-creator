@@ -169,10 +169,11 @@ impl Editor {
     pub(super) fn fit_new_graph(&mut self, cx: &Context<'_, Self>) {
         let size = self.view.get().size;
         let state = self.state.read(cx);
-        if self.fitted == state.open_graph || size.width <= px(0.) {
+        let opened = super::opened(state);
+        if self.fitted == opened || size.width <= px(0.) {
             return;
         }
-        self.fitted = state.open_graph;
+        self.fitted = opened;
         let fits = state.open_file().is_some_and(|file| {
             bounds(file, &state.registry).is_none_or(|[_, _, right, bottom]| {
                 right <= f32::from(size.width) && bottom <= f32::from(size.height)
