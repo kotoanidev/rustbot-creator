@@ -269,8 +269,42 @@ jobs:
           $launcher = Start-Process -FilePath "$folder\rustbot-creator.exe" -Wait -PassThru `
             -ArgumentList '--host', 'not-a-uuid', 'bot'
           if ($launcher.ExitCode -ne 78) { throw "The launcher exited with $($launcher.ExitCode)." }
+          # A hosted bot runs through an update, and ends with the app. Its launcher keeps
+          # running because its "bot", ping without arguments, fails and is tried again.
+          $id = '00000000-0000-4000-8000-000000000002'
+          $hosted = "$env:LOCALAPPDATA\rustbot-creator\bots\$id\hosted"
+          New-Item -ItemType Directory -Force $hosted | Out-Null
+          Copy-Item "$env:SystemRoot\System32\PING.EXE" "$hosted\my-bot.exe"
+          cmdkey "/generic:$id/discord-token.io.github.kotoanidev.RustBotCreator" `
+            "/user:$id/discord-token" '/pass:not.a.token' | Out-Null
+          $task = @{ TaskPath = '\RustBot Creator\'; TaskName = "rustbot-$id" }
+          $action = New-ScheduledTaskAction -Execute "$folder\rustbot-creator.exe" `
+            -Argument "--host $id my-bot"
+          Register-ScheduledTask @task -Action $action | Out-Null
+          Start-ScheduledTask @task
+          function Assert-Running($when) {
+            Start-Sleep 5
+            $state = (Get-ScheduledTask @task).State
+            if ($state -ne 'Running') {
+              Get-Content "$hosted\bot.log" -ErrorAction SilentlyContinue
+              throw "The hosted bot is $state $when."
+            }
+          }
+          Assert-Running 'before the update'
+          $before = (Get-Process rustbot-creator).Id
+          $update = Start-Process -FilePath $setup.FullName -Wait -PassThru `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($update.ExitCode -ne 0) { throw "The update exited with $($update.ExitCode)." }
+          Assert-Running 'after the update'
+          if ((Get-Process rustbot-creator).Id -eq $before) { throw 'The old launcher still runs.' }
+          # The uninstaller goes on in a copy of itself, which -Wait does wait for.
           Start-Process -FilePath "$folder\unins000.exe" -Wait `
             -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES'
+          if (Get-Process rustbot-creator -ErrorAction SilentlyContinue) {
+            throw 'The hosted bot outlived the app.'
+          }
+          if (Test-Path "$folder\rustbot-creator.exe") { throw 'The app was not removed.' }
+          if (Get-ScheduledTask @task -ErrorAction SilentlyContinue) { throw 'The task is left.' }
       - uses: actions/upload-artifact@v7
         with:
           name: windows

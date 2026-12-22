@@ -53,9 +53,11 @@ Note for each step: passed, or what happened instead (a screenshot helps). Probl
    Logs, once opened, show it.
 5. Run in the app: the hosted bot pauses ("Hosted: paused for Run"), and only the test
    bot is online. Stop: the hosted bot runs again.
-6. The open question of D-206: after "Stop hosting" or a pause, no bot process is left in
-   Task Manager (`schtasks /End` must end the bot too, not only the launcher).
+6. After "Stop" or a pause, no bot process is left in Task Manager a second or two later.
+   (D-206; checked with a stand-in bot on Windows 11 on 2026-12-22, C-071.)
 7. Remove… → Stop hosting. The task is gone from Task Scheduler.
+8. With a bot hosted and running, install a newer version of the app over this one. Setup
+   finishes without errors, and the bot is online again afterwards.
 
 ## 5. The rest of the app
 

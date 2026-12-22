@@ -1807,6 +1807,8 @@ alternatives that were considered, and why.
   ends the child with the launcher is added, with `windows-sys` as a Windows-only direct
   dependency.
 - **Alternatives:** add the job object now, without checking.
+- **Outcome (2026-12-22):** checked on a real Windows 11. It does leave the bot running,
+  so the job object is in (C-071).
 
 ### D-207 — `sys-locale` reads the system language
 - **Date:** 2026-11-30 · **Decided by:** Owner
@@ -2058,6 +2060,14 @@ alternatives that were considered, and why.
   a step-by-step checklist for the live tests on a real Windows.
 - **Alternatives:** the same with a guide to a Windows 11 virtual machine on Fedora; CI
   only, without the checklist.
+
+### D-234 — An autonomous round: a full review, a rebuild, the newest gpui-kit
+- **Date:** 2026-12-22 · **Decided by:** Owner
+- **Decision:** Claude works alone on a full review of the code, the rebuilding it shows
+  is needed, an upgrade of gpui-kit to its newest stable version, and improvements to the
+  interface, the features and the rest. Claude's choices in it are logged as `C-NNN` for
+  the owner to review. Whatever cannot be undone or is critical waits for the owner:
+  releases, tags, publishing, repository settings.
 
 ## Defaults chosen by Claude (reviewable)
 
@@ -2752,13 +2762,13 @@ alternatives that were considered, and why.
     - **Logs:** the bot's output and the launcher's notes go to `hosted\bot.log`. It is
       rotated at 1 MB, keeping one old file, and the app follows it in place of the
       journal.
-    - **State:** read with PowerShell's `Get-ScheduledTask`, whose states are not
-      translated, unlike `schtasks /Query`. "Ready" with a result other than success,
-      "never ran" or "ended by the user" counts as failed.
+    - **State:** read from "Last Result" of `schtasks /Query`, a number in every
+      language (C-071). A result other than success, "running", "queued", "never ran" or
+      "ended by the user" counts as failed.
     - **Update:** the hosted bot stops before its snapshot is replaced on every system,
       since Windows cannot replace a running program.
-    - **A known risk:** `schtasks /End` is expected to end the bot with the launcher.
-      The owner's live test checks that.
+    - **Stopping:** `schtasks /End` ends only the launcher. A job object ends the bot
+      with it (D-206, C-071).
   - **Tests:** CI on Windows also runs the keyring round trip against Credential Manager
     and a real Task Scheduler round trip. Tests compare generated paths with `/` on every
     system. `.gitattributes` keeps LF line endings.
@@ -2818,6 +2828,24 @@ alternatives that were considered, and why.
   - **A deploy without a `Cargo.lock`** gets one from the fetch step, which resolves it
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
+
+### C-071 — Hosted bots on Windows really stop (D-206)
+- **Date:** 2026-12-22
+- **Checked:** on Windows 11, `schtasks /End` ended only the launcher, in 3 rounds of 3.
+  The bot stayed online after Stop, a pause for Run and Remove, and Update could not
+  replace its running program.
+- **Choice:**
+  - **The job:** `--host` puts itself in a job object with "kill on close" before it
+    starts the bot. The handle is never closed, so the bot ends with the launcher however
+    that ends. `windows-sys` 0.61 is the version gpui already builds. Its `unsafe` calls
+    are only in `rustbot_runner::job`.
+  - **Waiting:** Windows takes about a second to end the launcher. So Stop, a pause,
+    Update and Remove wait, for up to 10 s, until nothing uses the hosted files.
+  - **The state:** it comes from `schtasks /Query … /FO CSV /V`, at about 20 ms of CPU
+    time. PowerShell took over 2 s of it every 5 s while a project was open.
+  - **The installer:** an update stops the hosted bots that run, since their launcher is
+    the program it replaces, and starts the same ones afterwards. Uninstalling stops them
+    before it removes their tasks. The release workflow tests both with a stand-in bot.
 
 ### C-070 — How emoji are drawn as SVG images (D-229)
 - **Date:** 2026-12-10
@@ -3467,7 +3495,6 @@ alternatives that were considered, and why.
 
 ## Open questions (to ask the owner when relevant)
 
-
 - **Polish for gpui-kit's own strings (D-037):** gpui-component compiles its rust-i18n
   YAML into itself, so the app cannot add a Polish one at runtime. A few component
   strings, such as an input's context menu or "Search...", stay English. Contribute a
@@ -3476,11 +3503,6 @@ alternatives that were considered, and why.
   template, installs on an older app and then shows unknown nodes. Should the index get
   an optional `app` field (the lowest version) that older apps show as "needs a newer
   app"? It matters once there are releases.
-- **Windows: does ending the task end the bot? (C-051, D-206)** The launcher starts the bot as
-  its child, and `schtasks /End` may end only the launcher. Then the pause while Run
-  tests, Stop and Update would leave the hosted bot online. Check it on a real PC. If it
-  holds, a job object that ends the child with the launcher needs `windows-sys` as a
-  direct dependency (it is already in the tree through gpui).
 
 The agenda for detailed planning. Each one becomes a `D-NNN` once the owner answers it.
 

@@ -13,11 +13,13 @@ use crate::{Error, LogLine, hide_console, io_error};
 /// The folder of the app's tasks in Task Scheduler.
 const FOLDER: &str = "RustBot Creator";
 
-/// Task Scheduler's results that mean the task did not fail: it never ran, or the user
-/// (or Run, D-141) ended it.
-const NEVER_RAN: i64 = 0x0004_1303;
-const ENDED: i64 = 0x0004_1306;
-const ENDED_BY_CTRL_C: i64 = 0xC000_013A;
+/// Task Scheduler's results that are not the launcher's exit code: the task runs or waits
+/// to run, it never ran, or the user (or Run, D-141) ended it.
+const RUNNING: u32 = 0x0004_1301;
+const QUEUED: u32 = 0x0004_1325;
+const NEVER_RAN: u32 = 0x0004_1303;
+const ENDED: u32 = 0x0004_1306;
+const ENDED_BY_CTRL_C: u32 = 0xC000_013A;
 
 impl Service {
     /// The task's name, e.g. `rustbot-<id>`, in the folder "RustBot Creator".
@@ -116,7 +118,9 @@ impl Service {
         schtasks(&["/Run", "/TN", &self.path()])
     }
 
-    /// Ends the task, and with it the bot, until it is started again or the next login.
+    /// Ends the task, and with it the launcher and its bot
+    /// ([`crate::job::end_children_with_this_process`]), until it is started again or the
+    /// next login. Windows takes about a second to end them, and this does not wait.
     ///
     /// # Errors
     /// [`Error::Service`].
@@ -133,24 +137,19 @@ impl Service {
         schtasks(&["/Delete", "/TN", &self.path(), "/F"])
     }
 
-    /// What the task is doing. PowerShell's task states, unlike `schtasks /Query`, are not
-    /// translated into the system's language. An unknown answer counts as stopped.
+    /// What the task is doing. An unknown answer counts as stopped. The app asks every few
+    /// seconds, so this does not start PowerShell, which takes over 2 s of CPU time.
     #[must_use]
     pub fn state(&self) -> State {
-        let script = format!(
-            "$t = Get-ScheduledTask -TaskPath '\\{FOLDER}\\' -TaskName '{}' \
-             -ErrorAction SilentlyContinue; \
-             if ($t) {{ \"$($t.State) $(($t | Get-ScheduledTaskInfo).LastTaskResult)\" }} \
-             else {{ 'Missing' }}",
-            self.name()
-        );
-        let mut command = Command::new("powershell");
+        let mut command = Command::new("schtasks");
         command
-            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null());
+            .args(["/Query", "/TN", &self.path(), "/FO", "CSV", "/V", "/NH"])
+            .stdin(Stdio::null());
         match hide_console(&mut command).output() {
-            Ok(output) => parse_state(&String::from_utf8_lossy(&output.stdout)),
+            Ok(output) if output.status.success() => {
+                parse_state(&String::from_utf8_lossy(&output.stdout))
+            }
+            Ok(_) => State::Missing,
             Err(_) => State::Stopped,
         }
     }
@@ -172,20 +171,21 @@ impl Service {
     }
 }
 
-/// The state from PowerShell's "<state> <last result>", or "Missing".
-fn parse_state(answer: &str) -> State {
-    let mut words = answer.split_whitespace();
-    let state = words.next().unwrap_or("");
-    let result = words
-        .next()
-        .and_then(|r| r.parse::<i64>().ok())
-        .unwrap_or(0);
-    match state {
-        "Missing" => State::Missing,
-        "Running" => State::Running,
-        "Queued" => State::Starting,
-        "Ready" if ![0, NEVER_RAN, ENDED, ENDED_BY_CTRL_C].contains(&result) => State::Failed,
-        _ => State::Stopped,
+/// The state from the task's line of `schtasks /Query /FO CSV /V`. The words in it, such as
+/// the status, are in the system's language. "Last Result", the seventh field, is a number
+/// everywhere, and also tells a task that runs. The fields before it hold no quotes.
+fn parse_state(line: &str) -> State {
+    let result = line
+        .split("\",\"")
+        .nth(6)
+        .and_then(|field| field.parse::<i64>().ok())
+        // Codes from 0x80000000 up are printed as negative numbers.
+        .and_then(|code| u32::try_from(code & 0xFFFF_FFFF).ok());
+    match result {
+        Some(RUNNING) => State::Running,
+        Some(QUEUED) => State::Starting,
+        None | Some(0 | NEVER_RAN | ENDED | ENDED_BY_CTRL_C) => State::Stopped,
+        Some(_) => State::Failed,
     }
 }
 
@@ -223,13 +223,24 @@ mod tests {
 
     #[test]
     fn task_states_are_read() {
-        assert_eq!(parse_state("Missing\r\n"), State::Missing);
-        assert_eq!(parse_state("Running 267009\r\n"), State::Running);
-        assert_eq!(parse_state("Queued 0"), State::Starting);
-        assert_eq!(parse_state("Ready 0"), State::Stopped);
-        assert_eq!(parse_state("Ready 267014"), State::Stopped);
-        assert_eq!(parse_state("Ready 78"), State::Failed);
-        assert_eq!(parse_state("Disabled 0"), State::Stopped);
+        // As another language's Windows answers: only the numbers are the same everywhere.
+        let line = |result: &str| {
+            format!(
+                r#""PC","\RustBot Creator\rustbot-1","N/D","Bereit","Nur interaktiv","22.12.2026 01:51:43","{result}","N/D","C:\app.exe --host 1 my-bot","N/D","Discord bot x (RustBot Creator). Rewritten by its "Update".""#
+            )
+        };
+        for (result, state) in [
+            ("267009", State::Running),
+            ("267045", State::Starting),
+            ("0", State::Stopped),
+            ("267011", State::Stopped),
+            ("267014", State::Stopped),
+            ("-1073741510", State::Stopped),
+            ("78", State::Failed),
+            ("-1073741819", State::Failed),
+        ] {
+            assert_eq!(parse_state(&line(result)), state, "{result}");
+        }
         assert_eq!(parse_state(""), State::Stopped);
     }
 

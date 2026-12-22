@@ -54,6 +54,43 @@ Name: "{autodesktop}\RustBot Creator"; Filename: "{app}\rustbot-creator.exe"; Ic
 Filename: "{app}\rustbot-creator.exe"; Description: "{cm:LaunchProgram,RustBot Creator}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-; The hosted bots' tasks would start a program that is gone. Their data and the private
-; Rust stay in %LOCALAPPDATA%\rustbot-creator.
-Filename: "powershell.exe"; Parameters: "-NoProfile -NonInteractive -Command ""Get-ScheduledTask -TaskPath '\RustBot Creator\' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false"""; Flags: runhidden; RunOnceId: "RemoveHostedBots"
+; The hosted bots stop, and their tasks go: they would start a program that is gone.
+; Windows takes about a second to end a launcher, and does not delete one that runs. The
+; bots' data and the private Rust stay in %LOCALAPPDATA%\rustbot-creator.
+Filename: "powershell.exe"; Parameters: "-NoProfile -NonInteractive -Command ""Get-ScheduledTask -TaskPath '\RustBot Creator\' -ErrorAction SilentlyContinue | Stop-ScheduledTask; Get-ScheduledTask -TaskPath '\RustBot Creator\' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false; Start-Sleep 2"""; Flags: runhidden; RunOnceId: "RemoveHostedBots"
+
+[Code]
+{ A hosted bot's launcher is this app's program without a window, which Windows does not
+  replace while it runs and Setup cannot ask to close. So an update stops the hosted bots
+  that run, and starts the same ones again afterwards. }
+
+procedure RunPowerShell(Command: String);
+var
+  ExitCode: Integer;
+begin
+  Exec('powershell.exe', '-NoProfile -NonInteractive -Command "' + Command + '"', '',
+    SW_HIDE, ewWaitUntilTerminated, ExitCode);
+end;
+
+function StoppedBots: String;
+begin
+  Result := ExpandConstant('''{tmp}\stopped-bots.txt''');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if FileExists(ExpandConstant('{app}\rustbot-creator.exe')) then
+    RunPowerShell('$t = @(Get-ScheduledTask -TaskPath ''\RustBot Creator\'' ' +
+      '-ErrorAction SilentlyContinue | Where-Object State -eq Running); ' +
+      '$t | Stop-ScheduledTask; $t.TaskName | Set-Content -LiteralPath ' + StoppedBots +
+      '; Start-Sleep 2');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    RunPowerShell('Get-Content -LiteralPath ' + StoppedBots +
+      ' -ErrorAction SilentlyContinue | ForEach-Object { Start-ScheduledTask ' +
+      '-TaskPath ''\RustBot Creator\'' -TaskName $_ }');
+end;

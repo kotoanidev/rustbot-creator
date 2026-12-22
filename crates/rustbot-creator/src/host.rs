@@ -110,6 +110,14 @@ pub(crate) fn launch(id: &str, package: &str) -> ExitCode {
     #[cfg(not(unix))]
     {
         let log_file = dir.join(HOSTED).join(service::LOG_FILE);
+        // Ending the task ends only this launcher, and the bot must not outlive it (D-206).
+        #[cfg(windows)]
+        if let Err(e) = rustbot_runner::job::end_children_with_this_process() {
+            append_log(
+                &log_file,
+                &format!("The bot may keep running after its task ends: {e}"),
+            );
+        }
         loop {
             let mut note = |line: &str| append_log(&log_file, line);
             match start_bot(project, &dir, &program, &mut note) {
@@ -207,6 +215,33 @@ fn append_log(path: &std::path::Path, line: &str) {
     if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(file, "{line}");
     }
+}
+
+/// Stops the service and waits until its bot has ended, so that what comes next never runs
+/// beside it, and may replace its files in `hosted`.
+fn stop(service: &Service, hosted: &std::path::Path) -> Result<(), rustbot_runner::Error> {
+    service.stop()?;
+    // systemd stops a service before it answers. Task Scheduler answers about a second
+    // before the launcher and the bot are gone, and Windows lets nobody write to a program
+    // that runs.
+    #[cfg(windows)]
+    {
+        let in_use = || {
+            fs::read_dir(hosted).is_ok_and(|files| {
+                files.flatten().any(|file| {
+                    let file = fs::OpenOptions::new().write(true).open(file.path());
+                    file.is_err()
+                })
+            })
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while in_use() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = hosted;
+    Ok(())
 }
 
 fn service_of(state: &AppState) -> Option<Service> {
@@ -358,7 +393,7 @@ async fn snapshot(state: &Entity<AppState>, cx: &mut AsyncWindowContext) -> Resu
         fs::create_dir_all(&dir).map_err(io)?;
         // Windows cannot replace a running program, so the old snapshot stops first; it
         // has not started yet the first time, and the error then means nothing.
-        let _ = service.stop();
+        let _ = stop(&service, &dir);
         let tmp = dir.join(format!(".{package}.tmp"));
         fs::copy(&program, &tmp).map_err(io)?;
         fs::rename(&tmp, dir.join(rustbot_toolchain::program_name(&package))).map_err(io)?;
@@ -382,14 +417,18 @@ pub(crate) fn switch(state: &Entity<AppState>, on: bool, cx: &mut App) {
         });
         return;
     }
-    let Some(service) = service_of(state.read(cx)) else {
+    let Some((service, dir)) = service_of(state.read(cx)).zip(hosted_dir(state.read(cx))) else {
         return;
     };
     let state = state.clone();
     cx.spawn(async move |cx| {
         let (result, seen) = cx
             .background_spawn(async move {
-                let result = if on { service.start() } else { service.stop() };
+                let result = if on {
+                    service.start()
+                } else {
+                    stop(&service, &dir)
+                };
                 (result, service.state())
             })
             .await;
@@ -440,6 +479,8 @@ pub(crate) async fn unhost(
     };
     let result = cx
         .background_spawn(async move {
+            // `remove` stops it too, but does not wait, and the files could be in use still.
+            let _ = stop(&service, &dir);
             service.remove().map_err(|e| e.to_string())?;
             match fs::remove_dir_all(&dir) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
@@ -459,14 +500,16 @@ pub(crate) async fn unhost(
 
 /// Stops the hosted bot while Run tests this one (D-141).
 pub(crate) async fn pause(state: &Entity<AppState>, cx: &mut AsyncWindowContext) {
-    let Some(service) = state.read_with(cx, |state, _| service_of(state)) else {
+    let Some((service, dir)) = state.read_with(cx, |state, _| {
+        Some((service_of(state)?, hosted_dir(state)?))
+    }) else {
         return;
     };
     // Asked now, not from the last look: the service may have just started at login.
     let stopped = cx
         .background_spawn(async move {
             match service.state() {
-                State::Running | State::Starting => service.stop().map(|()| true),
+                State::Running | State::Starting => stop(&service, &dir).map(|()| true),
                 _ => Ok(false),
             }
         })

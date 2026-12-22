@@ -10,6 +10,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
+#[cfg(windows)]
+pub mod job;
 pub mod service;
 
 /// Why a bot could not be started, stopped or set up.

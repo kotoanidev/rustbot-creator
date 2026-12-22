@@ -28,6 +28,9 @@ check on a test server is pending.
 **Phase 18 — Redesign: ✅ done in code 2026-12-10** (D-221–D-230, C-057–C-070).
 **Phase 19 — More Linux packages, and the start on Windows: ✅ done in code 2026-12-11**
 (D-231–D-233); the owner's one-time setup and Windows tests are pending.
+**Phase 20 — The autonomous round (D-234): in progress, on Windows 11.** Its order:
+hosting on Windows (✅ done 2026-12-22, C-071), the newest stable gpui-kit, the full review
+and rebuild, then the interface and features. Details are at the end of this file.
 **Phase 10 — Public Linux release: packaging ready 2026-11-24; publishing waits for the
 owner's live tests and one-time setup (D-150).** The phase order changed after phase 3 to
 follow the incubation timeline (D-123–D-125): 5 → 6 → 7 → a public Linux release →
@@ -570,10 +573,11 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
   - Windows log lines were split.
 
   Open for the owner (in "Open questions"):
-  - `schtasks /End` and the child bot, on a real Windows PC;
+  - `schtasks /End` and the child bot, on a real Windows PC (answered, C-071);
   - the Windows system language, which needs `sys-locale` as a direct dependency.
 - **The review round (D-205) is ✅ done in code.** The owner answered:
-  - D-206: check `schtasks /End` on a real PC first;
+  - D-206: check `schtasks /End` on a real PC first (done 2026-12-22: it leaves the bot
+    running, so a job object ends it, C-071);
   - D-207: `sys-locale` reads the system language (done);
   - D-208: Cloud takes text only for the pilot;
   - D-209: new bot templates come next.
