@@ -4,8 +4,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    App, ClickEvent, Context, ElementId, FontWeight, IntoElement, ParentElement as _, Styled as _,
-    Window, div, px, rems,
+    App, ClickEvent, Context, Div, ElementId, FontWeight, IntoElement, ParentElement as _,
+    Styled as _, Window, div, px, rems,
 };
 
 use crate::i18n::{t, t_or, t_with};
@@ -180,13 +180,14 @@ pub(super) fn about(node: &rustbot_core::Node) -> Option<String> {
 }
 
 /// A field's name over it (D-222), quieter than what is typed in.
-pub(super) fn label(text: String, cx: &App) -> impl IntoElement {
+pub(super) fn label(text: String, cx: &App) -> Div {
     div()
-        .h(px(22.))
+        .min_h(px(22.))
         .flex()
         .items_center()
         .text_size(SMALL)
         .font_weight(FontWeight::MEDIUM)
         .text_color(cx.theme().muted_foreground)
-        .child(text)
+        // A long one wraps.
+        .child(div().min_w_0().child(text))
 }

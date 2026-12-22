@@ -10,7 +10,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Subscription, Window, px,
+    Styled as _, Subscription, Window, div, px,
 };
 use rustbot_core::{GraphFile, NodeId, Registry};
 
@@ -215,8 +215,9 @@ impl Properties {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(label(name, cx))
-                    .children(picker),
+                    // A long name wraps, and leaves the button its room.
+                    .child(label(name, cx).flex_1().min_w_0())
+                    .children(picker.map(|picker| div().flex_shrink_0().child(picker))),
             )
             .child(field.input.element())
     }
