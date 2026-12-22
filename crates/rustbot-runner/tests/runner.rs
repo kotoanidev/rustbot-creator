@@ -32,10 +32,21 @@ fn wait_for(logs: &mpsc::Receiver<LogLine>, lines: &[(Stream, &str)]) {
     }
 }
 
-/// One test, so no other test thread forks while a script is being written (ETXTBSY).
+/// Held by a test that writes programs and starts them. A process that another test thread
+/// forks meanwhile has the file open for writing until its own exec, and Linux does not
+/// start such a file (ETXTBSY).
+#[cfg(unix)]
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static PROGRAMS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    PROGRAMS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[cfg(unix)]
 #[test]
 fn start_log_and_stop() {
+    let _alone = one_at_a_time();
     let dir = tempfile::tempdir().unwrap();
     let (tx, logs) = mpsc::channel();
 
@@ -105,6 +116,7 @@ while :; do sleep 0.05; done"#,
 #[cfg(target_os = "linux")]
 #[test]
 fn a_leftover_bot_is_stopped() {
+    let _alone = one_at_a_time();
     let dir = tempfile::tempdir().unwrap();
     let dir = std::fs::canonicalize(dir.path()).unwrap();
     // A shell that waits for a line, until its input closes.
