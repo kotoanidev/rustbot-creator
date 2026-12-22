@@ -2,7 +2,25 @@
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// The files of the user's code, `src/…`, each with its name inside `src/`. A link
+/// anywhere in `src/` hides them all; building refuses the project then too.
+pub(crate) fn files(project: &rustbot_core::Project) -> Vec<(String, PathBuf)> {
+    let files = project.files_under(Path::new("src"), &[]);
+    let named = |path: PathBuf| (file_label(&path), path);
+    files.unwrap_or_default().into_iter().map(named).collect()
+}
+
+/// `path` without its first folder, `src` or `generated`, with `/` on every system.
+pub(crate) fn file_label(path: &Path) -> String {
+    let parts: Vec<_> = path
+        .iter()
+        .skip(1)
+        .map(|part| part.to_string_lossy())
+        .collect();
+    parts.join("/")
+}
 
 /// The first lines of a new `src/lib.rs`.
 const HEADER: &str = "//! The bot's own Rust code (D-015). \"Custom code\" nodes call the functions \
@@ -56,7 +74,7 @@ pub(crate) fn function_line(code: &str, name: &str) -> Option<u32> {
 
 /// `relative` inside the project when it is a path under `src/` of plain names, through
 /// no link, so a project from elsewhere cannot point the editor at another file.
-fn checked(root: &Path, relative: &Path) -> io::Result<std::path::PathBuf> {
+fn checked(root: &Path, relative: &Path) -> io::Result<PathBuf> {
     let refused = || {
         let path = relative.display().to_string();
         io::Error::other(crate::i18n::t_with("code-not-in-src", &[("path", &path)]))
@@ -100,7 +118,7 @@ pub(crate) fn valid_file_name(name: &str) -> bool {
 
 /// Makes `src/<name>`, a new module file, with a note on how to use it. The path, or
 /// `AlreadyExists`.
-pub(crate) fn create_file(root: &Path, name: &str) -> io::Result<std::path::PathBuf> {
+pub(crate) fn create_file(root: &Path, name: &str) -> io::Result<PathBuf> {
     let relative = Path::new("src").join(name);
     let path = checked(root, &relative)?;
     let src = root.join("src");

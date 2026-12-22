@@ -1,7 +1,7 @@
 //! Settings (D-130): an editor tab with the language, the theme (D-127), the font size and
 //! the private toolchain's state.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
@@ -34,7 +34,7 @@ pub(crate) struct SettingsPanel {
     /// The themes the theme list shows after "Follow the system", to notice new ones.
     themes: Vec<SharedString>,
     /// The toolchain's state and the build cache's bytes, once they are measured.
-    toolchain: Option<String>,
+    toolchain: Option<Installed>,
     cache: Option<u64>,
     /// The build cache is being cleared, and why it was not the last time.
     clearing: bool,
@@ -474,24 +474,32 @@ fn one_line(text: &str, most: usize) -> String {
     }
 }
 
-/// Whether the private Rust is installed (D-017), where, and the room it takes.
-fn toolchain_state() -> String {
-    let Ok(toolchain) = rustbot_toolchain::Toolchain::locate() else {
-        return t("settings-toolchain-missing");
-    };
-    if !toolchain.is_installed() {
-        return t("settings-toolchain-missing");
+/// Where the private Rust is (D-017) and the bytes it takes, or `None` without one.
+type Installed = Option<(PathBuf, u64)>;
+
+fn toolchain_state() -> Installed {
+    let toolchain = rustbot_toolchain::Toolchain::locate().ok()?;
+    toolchain.is_installed().then(|| {
+        let data = toolchain.data_dir();
+        let bytes = dir_size(&data.join("rustup")) + dir_size(&data.join("cargo"));
+        (data.to_owned(), bytes)
+    })
+}
+
+/// What Settings say about the private Rust, `None` while it is measured.
+fn toolchain_text(toolchain: Option<&Installed>) -> String {
+    match toolchain {
+        None => t("settings-toolchain-measuring"),
+        Some(None) => t("settings-toolchain-missing"),
+        Some(Some((path, bytes))) => t_with(
+            "settings-toolchain-installed",
+            &[
+                ("version", rustbot_core::RUST_VERSION),
+                ("path", &path.display().to_string()),
+                ("size", &size(*bytes)),
+            ],
+        ),
     }
-    let data = toolchain.data_dir();
-    let size = size(dir_size(&data.join("rustup")) + dir_size(&data.join("cargo")));
-    t_with(
-        "settings-toolchain-installed",
-        &[
-            ("version", rustbot_core::RUST_VERSION),
-            ("path", &data.display().to_string()),
-            ("size", &size),
-        ],
-    )
 }
 
 /// The bytes the build cache takes.
@@ -557,10 +565,7 @@ impl Render for SettingsPanel {
         if self.compact {
             return appearance.into_any_element();
         }
-        let toolchain = self
-            .toolchain
-            .clone()
-            .unwrap_or_else(|| t("settings-toolchain-measuring"));
+        let toolchain = toolchain_text(self.toolchain.as_ref());
         let toolchain = row(hint(toolchain, cx), None).child(
             Button::new("settings-wizard")
                 .outline()

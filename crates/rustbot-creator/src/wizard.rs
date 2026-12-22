@@ -239,10 +239,13 @@ impl Wizard {
         let theme = cx.theme();
         let steps = STEPS.iter().enumerate().map(|(ix, &step)| {
             let current = step == self.step;
+            // A step skipped with something left to install is not done.
+            let skipped = step == Step::Toolchain && !self.ready();
+            let done = ix + 1 < number && !skipped;
             h_flex()
                 .min_h(px(32.))
                 .gap(px(10.))
-                .child(step_mark(ix + 1, ix + 1 < number, current, cx))
+                .child(step_mark(ix + 1, done, current, cx))
                 .child(
                     div()
                         .flex_1()

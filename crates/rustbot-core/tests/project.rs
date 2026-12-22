@@ -42,6 +42,20 @@ fn create_save_open_round_trip() {
     );
 }
 
+/// Notepad and PowerShell may save a file with a byte order mark.
+#[test]
+fn files_with_a_byte_order_mark_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = Project::create(dir.path(), Manifest::new("Bot")).unwrap();
+    project.save_graph(&ping()).unwrap();
+    for file in ["project.toml", "graphs/commands/ping.json"] {
+        let path = dir.path().join(file);
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, format!("\u{feff}{text}")).unwrap();
+    }
+    assert_eq!(Project::open(dir.path()).unwrap().graphs, [ping()]);
+}
+
 #[test]
 fn graph_files_are_deterministic() {
     let dir = tempfile::tempdir().unwrap();

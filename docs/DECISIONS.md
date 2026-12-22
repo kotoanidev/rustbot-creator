@@ -2829,6 +2829,21 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-080 — What driving the app on Windows found (D-234)
+- **Date:** 2026-12-22
+- **Choice:**
+  - **rust-analyzer that stops on its own** starts again when it ran for at least a minute;
+    otherwise Logs say so, and the next code tab opened starts it. The same after a start
+    that failed. Open code tabs move to the new one.
+  - **Properties drawn before they hear of a change** no longer crash when their node is
+    gone. The driver draws in that order after an undo.
+  - **Ctrl+K finds the user's code files** by their path in `src/`.
+  - **A language switch** also reaches the state of the private Rust in Settings, and a
+    wizard step skipped with something left to install is not marked as done.
+  - **Project files with a byte order mark**, as Notepad and PowerShell may save them, open.
+  - **Checked for real on Windows**, in folders of their own: installing the private Rust
+    (31 s), a first bot build (70 s) and a rebuild (6 s), and rust-analyzer's help.
+
 ### C-079 — Logs draw the end of a long log, and Windows is measured (D-234)
 - **Date:** 2026-12-22
 - **Choice:**

@@ -35,6 +35,7 @@ On Windows 11 (i5-10400F, 16 GB RAM, GeForce GTX 1650), at 1.1.0 of gpui-kit:
 | 2026-12-22 | Memory (working set), one project: 2 nodes / 501 nodes | ≤ 200 MB | 70 MB / 79 MB | `Get-Process` after 8 s |
 | 2026-12-22 | Code generation, 501 nodes | ≤ 100 ms | 43 ms per run | the `budget` test, as above |
 | 2026-12-22 | Validation and warnings, 501 nodes | within a frame | 3.0 ms per run, kept until the graph changes (2.7 ms before the warning of C-078) | same test |
+| 2026-12-22 | Installing the private Rust / a first bot build / a rebuild after a small change | — | 31 s / 70 s / 6.4 s | `cargo test -p rustbot-toolchain -- --ignored install` |
 | 2026-12-22 | A new line in Logs with 100 / 1000 / 5000 lines, debug build | — | 9 / 73 / 336 ms, so only the last 500 are drawn (C-079) | a temporary test |
 
 ## Notes

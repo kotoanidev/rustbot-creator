@@ -541,9 +541,16 @@ impl Render for Properties {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let mut preview = None;
-        let body = match (&self.shown, state.open_file()) {
-            (Some((_, node)), Some(file)) => {
-                let kind = &file.graph.nodes[node].kind;
+        // Drawn before `sync` runs, the form may still be of a node that is gone.
+        let shown = self.shown.as_ref().and_then(|(graph, node)| {
+            let file = state
+                .open_file()
+                .filter(|_| state.open_graph == Some(*graph))?;
+            Some((node, file, file.graph.nodes.get(node)?))
+        });
+        let body = match shown {
+            Some((node, file, shown)) => {
+                let kind = &shown.kind;
                 let node_id = kind.replace('.', "-");
                 let variables = variables(file, &state.registry, node);
                 let this = cx.entity().downgrade();
@@ -571,7 +578,6 @@ impl Render for Properties {
                         )
                 })
                 .collect();
-                let shown = &file.graph.nodes[node];
                 let node_type = state.registry.get(kind);
                 let category = node_type.map(|node_type| node_type.category);
                 let header = form_header(
@@ -593,7 +599,7 @@ impl Render for Properties {
                     )
                     .into_any_element()
             }
-            _ => match self.bot.as_ref().filter(|_| state.bot_selected) {
+            None => match self.bot.as_ref().filter(|_| state.bot_selected) {
                 Some(bot) => {
                     let app = self.state.read(cx);
                     let header = form_header(

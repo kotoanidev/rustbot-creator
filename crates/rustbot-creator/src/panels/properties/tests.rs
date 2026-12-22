@@ -733,3 +733,61 @@ fn the_guide_s_test_server_stays(cx: &mut TestAppContext) {
     leave_field(cx);
     assert_eq!(kept(), None);
 }
+
+/// The form can be drawn after a change and before it hears of it: its node may be gone,
+/// or have fewer options and buttons, or no memory variable any longer.
+#[gpui_kit::test]
+fn a_form_drawn_before_it_hears_of_a_change(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
+    project.manifest.memory.push(rustbot_core::MemoryVar {
+        name: "xp".to_owned(),
+        ty: rustbot_core::MemoryType::Number,
+        scope: rustbot_core::MemoryScope::Member,
+        initial: String::new(),
+    });
+    let id = |id: &str| NodeId(id.to_owned());
+    let nodes = &mut project.graphs[0].graph.nodes;
+    let set = |node: &mut rustbot_core::Node, prop: &str, value: serde_json::Value| {
+        node.props.insert(prop.to_owned(), value);
+    };
+    let option = serde_json::json!([{ "name": "who", "type": "text", "description": "Who" }]);
+    set(nodes.get_mut(&id("n1")).unwrap(), "options", option);
+    let button = serde_json::json!([{ "id": "b1", "label": "Go" }]);
+    set(nodes.get_mut(&id("n2")).unwrap(), "buttons", button);
+    let memory = serde_json::json!({ "type": "core.memory_set", "props": { "variable": "xp" } });
+    nodes.insert(id("n3"), serde_json::from_value(memory).unwrap());
+
+    cx.update(gpui_kit::init);
+    let mut state = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let app = cx.new(|cx| AppState::new(project, cx));
+        state = Some(app.clone());
+        Properties::new(app, window, cx)
+    });
+    let state = state.unwrap();
+    let draw = |window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+        window.refresh();
+        window.render_frame(cx);
+    };
+    for node in ["n1", "n2", "n3"] {
+        for gone in [false, true] {
+            state.update(cx, |state, cx| state.show_node(0, Some(id(node)), cx));
+            cx.update(draw);
+            cx.update(|window, cx| {
+                state.update(cx, |state, cx| {
+                    state.project.manifest.memory.clear();
+                    state.edit(true, cx, |file, _| {
+                        if gone {
+                            file.graph.nodes.remove(&id(node));
+                        } else {
+                            file.graph.nodes.get_mut(&id(node)).unwrap().props.clear();
+                        }
+                    });
+                });
+                draw(window, cx);
+            });
+            cx.update(draw);
+        }
+    }
+}

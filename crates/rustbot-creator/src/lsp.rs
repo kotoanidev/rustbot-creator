@@ -20,7 +20,9 @@ use std::time::Duration;
 use gpui_kit::component::input::{
     CompletionProvider, DefinitionProvider, HoverProvider, Rope, RopeExt as _,
 };
-use gpui_kit::{App, AppContext as _, BackgroundExecutor, Entity, PromptLevel, Task, Window};
+use gpui_kit::{
+    App, AppContext as _, BackgroundExecutor, Context, Entity, PromptLevel, Task, Window,
+};
 use lsp_types::{
     CompletionContext, CompletionResponse, GotoDefinitionResponse, Hover, Location, LocationLink,
 };
@@ -39,6 +41,9 @@ const START_TIMEOUT: Duration = Duration::from_secs(60);
 /// How often an answer and new diagnostics are looked for.
 const POLL: Duration = Duration::from_millis(20);
 const DIAGNOSTICS_POLL: Duration = Duration::from_millis(300);
+/// rust-analyzer that stops on its own starts again after running at least this long, so
+/// one that cannot run does not start over and over.
+const STEADY: Duration = Duration::from_secs(60);
 
 type Answer = Result<Value, String>;
 
@@ -61,6 +66,8 @@ pub(crate) struct Server {
     diagnostics: Arc<Mutex<HashMap<PathBuf, Vec<lsp_types::Diagnostic>>>>,
     /// New diagnostics came since the last look.
     fresh: Arc<AtomicBool>,
+    /// rust-analyzer stopped, so it answers nothing any longer.
+    stopped: Arc<AtomicBool>,
     /// The copy rust-analyzer works on.
     copy: PathBuf,
     /// What the copy holds, as last written.
@@ -73,6 +80,17 @@ impl Server {
     /// Writes `files` to a fresh copy at `copy`, starts `command` (rust-analyzer) on it
     /// and waits until it answers.
     pub(crate) fn start(
+        command: Command,
+        copy: &Path,
+        files: BTreeMap<PathBuf, Vec<u8>>,
+    ) -> Result<Arc<Self>, String> {
+        let server = Self::launch(command, copy, files)?;
+        server.initialize()?;
+        Ok(server)
+    }
+
+    /// Writes the copy, starts `command` on it and listens to it.
+    fn launch(
         mut command: Command,
         copy: &Path,
         files: BTreeMap<PathBuf, Vec<u8>>,
@@ -108,13 +126,19 @@ impl Server {
             pending: Arc::default(),
             diagnostics: Arc::default(),
             fresh: Arc::default(),
+            stopped: Arc::default(),
             copy,
             written: Mutex::new(files),
             open: Mutex::default(),
         });
         server.listen(stdout);
-        let root = file_uri(&server.copy);
-        let started = server.request(
+        Ok(server)
+    }
+
+    /// Tells rust-analyzer what the app can show, and waits until it answers.
+    fn initialize(&self) -> Result<(), String> {
+        let root = file_uri(&self.copy);
+        let started = self.request(
             "initialize",
             &json!({
                 "processId": std::process::id(),
@@ -135,7 +159,7 @@ impl Server {
                     "files": { "watcher": "server" },
                     // Only the copy's own manifest: rust-analyzer would otherwise load any
                     // `Cargo.toml` it finds one folder down, and run its build script.
-                    "linkedProjects": [server.copy.join("Cargo.toml")],
+                    "linkedProjects": [self.copy.join("Cargo.toml")],
                 },
             }),
         );
@@ -144,8 +168,8 @@ impl Server {
             Ok(Err(e)) => return Err(e),
             Err(_) => return Err(crate::i18n::t("help-not-started")),
         }
-        server.notify("initialized", &json!({}));
-        Ok(server)
+        self.notify("initialized", &json!({}));
+        Ok(())
     }
 
     /// Reads what rust-analyzer sends: answers, diagnostics, and requests, which get an
@@ -153,7 +177,7 @@ impl Server {
     fn listen(&self, stdout: ChildStdout) {
         let (stdin, pending) = (self.stdin.clone(), self.pending.clone());
         let (diagnostics, fresh) = (self.diagnostics.clone(), self.fresh.clone());
-        let copy = self.copy.clone();
+        let (copy, stopped) = (self.copy.clone(), self.stopped.clone());
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             while let Ok(Some(message)) = read_message(&mut reader) {
@@ -196,6 +220,7 @@ impl Server {
                 }
             }
             // rust-analyzer stopped, so nothing waits for an answer any longer.
+            stopped.store(true, Ordering::Relaxed);
             lock(&pending).clear();
         });
     }
@@ -465,10 +490,10 @@ async fn wait(
 /// The files of the copy: the project laid out as its source export, or `None` while
 /// the graphs have problems and make no code.
 fn copy_files(state: &AppState) -> Option<BTreeMap<PathBuf, Vec<u8>>> {
-    let output = state.generate().ok()?;
+    let output = state.generated()?;
     Some(for_analyzer(crate::export::source_files(
         &state.project,
-        output,
+        (*output).clone(),
     )))
 }
 
@@ -575,34 +600,64 @@ fn start(state: &Entity<AppState>, cx: &mut App) {
             .await;
         state.update(cx, |state, cx| {
             match server {
-                Ok(server) => {
-                    let poll = cx.spawn(async move |this, cx: &mut gpui_kit::AsyncApp| {
-                        loop {
-                            cx.background_executor().timer(DIAGNOSTICS_POLL).await;
-                            let alive = this.update(cx, |state, cx| {
-                                let fresh = state.analyzer.server.as_ref();
-                                if fresh.is_some_and(|server| server.take_fresh()) {
-                                    cx.emit(CodeHelp);
-                                }
-                            });
-                            if alive.is_err() {
-                                break;
-                            }
-                        }
-                    });
-                    state.analyzer = Analyzer {
-                        server: Some(server),
-                        asked: true,
-                        _poll: Some(poll),
-                    };
-                    cx.emit(CodeHelp);
+                Ok(server) => watch(state, server, cx),
+                Err(error) => {
+                    // The next code tab opened tries again.
+                    state.analyzer.asked = false;
+                    state.log_error(t_with("help-failed", &[("error", &error)]));
                 }
-                Err(error) => state.log_error(t_with("help-failed", &[("error", &error)])),
             }
             cx.notify();
         });
     })
     .detach();
+}
+
+/// Uses `server` for code help: shows its diagnostics as they come, and notices when it
+/// stops on its own.
+fn watch(state: &mut AppState, server: Arc<Server>, cx: &mut Context<'_, AppState>) {
+    let watched = server.clone();
+    let poll = cx.spawn(async move |this, cx: &mut gpui_kit::AsyncApp| {
+        let started = cx.background_executor().now();
+        loop {
+            cx.background_executor().timer(DIAGNOSTICS_POLL).await;
+            if watched.stopped.load(Ordering::Relaxed) {
+                break;
+            }
+            if watched.take_fresh() && this.update(cx, |_, cx| cx.emit(CodeHelp)).is_err() {
+                return;
+            }
+        }
+        let again = cx.background_executor().now() - started >= STEADY;
+        let Some(state) = this.upgrade() else { return };
+        cx.update(|cx| stopped(&state, again, cx));
+    });
+    state.analyzer = Analyzer {
+        server: Some(server),
+        asked: true,
+        _poll: Some(poll),
+    };
+    cx.emit(CodeHelp);
+}
+
+/// rust-analyzer stopped on its own: it starts `again`, or when the next code tab opens.
+fn stopped(state: &Entity<AppState>, again: bool, cx: &mut App) {
+    state.update(cx, |state, cx| {
+        state.analyzer = Analyzer {
+            asked: again,
+            ..Analyzer::default()
+        };
+        state.log(t(if again {
+            "help-restarts"
+        } else {
+            "help-stopped"
+        }));
+        cx.emit(CodeHelp);
+        cx.notify();
+    });
+    if again {
+        start(state, cx);
+    }
 }
 
 /// Code help for one file in the editor, through its provider hooks.
@@ -755,6 +810,47 @@ mod tests {
         assert_eq!(super::read_message(&mut input).unwrap(), None);
         let mut too_long = BufReader::new(&b"Content-Length: 99999999999\r\n\r\n"[..]);
         assert!(super::read_message(&mut too_long).is_err());
+    }
+
+    /// A program that ends at once, as rust-analyzer does when it crashes.
+    fn ends_at_once() -> std::process::Command {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command.args(["--list", "no_such_test"]);
+        command
+    }
+
+    /// rust-analyzer that stopped is noticed, and the next code tab may start it.
+    #[gpui_kit::test]
+    fn a_stopped_rust_analyzer_is_noticed(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
+        cx.update(gpui_kit::init);
+        let state = cx.new(|cx| crate::state::AppState::new(project, cx));
+        let copy = dir.path().join("copy");
+        let server = super::Server::launch(ends_at_once(), &copy, [].into()).unwrap();
+        state.update(cx, |state, cx| super::watch(state, server.clone(), cx));
+        assert!(state.read_with(cx, |state, _| state.analyzer.server.is_some()));
+
+        let started = std::time::Instant::now();
+        while !server.stopped.load(std::sync::atomic::Ordering::Relaxed) {
+            assert!(started.elapsed().as_secs() < 60, "still running");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        cx.executor().advance_clock(super::DIAGNOSTICS_POLL);
+        cx.run_until_parked();
+        state.read_with(cx, |state, _| {
+            assert!(state.analyzer.server.is_none());
+            assert!(!state.analyzer.asked);
+            assert_eq!(
+                state.logs.last().unwrap().text,
+                crate::i18n::t("help-stopped")
+            );
+        });
+        // Nothing waits for its answers.
+        assert!(server.request("x", &json!({})).recv().is_err());
+        assert!(super::Server::start(ends_at_once(), &copy, [].into()).is_err());
     }
 
     #[test]

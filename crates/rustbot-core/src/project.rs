@@ -346,7 +346,12 @@ fn to_json(value: &impl Serialize) -> String {
 
 fn read(path: &Path) -> Result<String, Error> {
     reject_symlink(path)?;
-    fs::read_to_string(path).map_err(|source| io_error(path, source))
+    let mut text = fs::read_to_string(path).map_err(|source| io_error(path, source))?;
+    // Some Windows programs start a file with a byte order mark.
+    if text.starts_with('\u{feff}') {
+        text.remove(0);
+    }
+    Ok(text)
 }
 
 fn reject_symlink(path: &Path) -> Result<(), Error> {

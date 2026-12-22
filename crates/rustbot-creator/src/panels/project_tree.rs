@@ -277,22 +277,14 @@ fn items(state: &AppState, expanded: &BTreeMap<SharedString, bool>) -> Vec<TreeI
     let mut items = vec![TreeItem::new(BOT, t("tree-bot"))];
     items.extend(graph_items(state, &open));
     let file = |path: &std::path::Path| {
-        let label = path
-            .iter()
-            .skip(1)
-            .map(|part| part.to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
+        let label = crate::code::file_label(path);
         TreeItem::new(format!("{FILE}{}", path.display()), label)
     };
-    // A link anywhere in src/ hides the list; building refuses the project then too.
-    let own = project
-        .files_under(std::path::Path::new("src"), &[])
-        .unwrap_or_default();
+    let own = crate::code::files(project);
     items.push(
         TreeItem::new(CODE, t("tree-code"))
             .expanded(open(CODE, true))
-            .children(own.iter().map(|path| file(path))),
+            .children(own.iter().map(|(_, path)| file(path))),
     );
     let generated: Vec<std::path::PathBuf> = state
         .generated()

@@ -1,5 +1,5 @@
 //! The search of Ctrl+K (D-224): one field that finds commands, events, nodes by what they
-//! show, recent projects, templates and the app's own actions.
+//! show, the user's code files, recent projects, templates and the app's own actions.
 
 use std::path::PathBuf;
 
@@ -18,7 +18,7 @@ use super::{Hosting, Workspace, hosting_actions};
 use crate::i18n::t;
 use crate::panels::{category_color, node_title};
 use crate::run::Run;
-use crate::state::AppState;
+use crate::state::{AppState, OpenCode};
 use crate::summary::{Line, summary};
 use crate::ui::{SMALL, hint};
 
@@ -40,15 +40,17 @@ pub(super) struct Search {
 enum Section {
     Graphs,
     Nodes,
+    Code,
     Projects,
     Templates,
     Actions,
 }
 
 impl Section {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Graphs,
         Self::Nodes,
+        Self::Code,
         Self::Projects,
         Self::Templates,
         Self::Actions,
@@ -58,6 +60,7 @@ impl Section {
         t(match self {
             Self::Graphs => "search-graphs",
             Self::Nodes => "search-nodes",
+            Self::Code => "tree-code",
             Self::Projects => "welcome-recent",
             Self::Templates => "start-templates",
             Self::Actions => "search-actions",
@@ -84,6 +87,7 @@ struct Entry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Goal {
     Show(usize, Option<NodeId>),
+    Code(PathBuf),
     Open(PathBuf),
     Template(usize),
     Do(Action),
@@ -219,6 +223,22 @@ fn project_entries(app: &AppState, cx: &App) -> Vec<Entry> {
     entries
 }
 
+/// The files of the user's code, as the project tree names them.
+fn code_entries(app: &AppState) -> impl Iterator<Item = Entry> {
+    crate::code::files(&app.project)
+        .into_iter()
+        .map(|(name, path)| Entry {
+            section: Section::Code,
+            icon: IconName::FileCode,
+            color: None,
+            name,
+            about: String::new(),
+            place: String::new(),
+            text: String::new(),
+            goal: Goal::Code(path),
+        })
+}
+
 /// The first line of a node's summary as plain text.
 fn first(lines: Vec<Line>) -> String {
     match lines.into_iter().next() {
@@ -314,6 +334,7 @@ impl Workspace {
         if let Some((state, _)) = &self.open {
             let app = state.read(cx);
             entries.extend(project_entries(app, cx));
+            entries.extend(code_entries(app));
             entries.extend(actions(app).into_iter().map(Action::entry));
         } else {
             entries.extend(self.start_entries());
@@ -382,6 +403,11 @@ impl Workspace {
             Some(Goal::Show(graph, node)) => {
                 if let Some((state, _)) = &self.open {
                     state.update(cx, |state, cx| state.show_node(graph, node, cx));
+                }
+            }
+            Some(Goal::Code(path)) => {
+                if let Some((state, _)) = &self.open {
+                    state.update(cx, |_, cx| cx.emit(OpenCode { path, line: None }));
                 }
             }
             Some(Goal::Open(root)) => self.open_project(&root, window, cx),
@@ -560,6 +586,40 @@ mod tests {
         // Without a query the nodes wait, and the commands are there.
         let all = find(&entries, "");
         assert_eq!(all, [(Section::Graphs, vec![4])]);
+    }
+
+    /// A file of the user's code is found by its name, and opens in a tab.
+    #[gpui_kit::test]
+    fn ctrl_k_opens_a_code_file(cx: &mut gpui_kit::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("bot");
+        crate::workspace::new_project(&root).unwrap();
+        std::fs::create_dir_all(root.join("src/shop")).unwrap();
+        std::fs::write(root.join("src/shop/prices.rs"), "pub fn prices() {}\n").unwrap();
+        cx.update(gpui_kit::init);
+        let (workspace, cx) =
+            cx.add_window_view(|window, cx| super::Workspace::new(Some(root), window, cx));
+        // Nothing here may start the real rust-analyzer.
+        workspace.update(cx, |workspace, cx| {
+            let (state, _) = workspace.open.as_ref().unwrap();
+            state.update(cx, |state, _| state.toolchain = None);
+        });
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.press("ctrl-k", cx);
+            window.render_frame(cx);
+        });
+        cx.simulate_input("shop/pri");
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.press("enter", cx);
+        });
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let open: Vec<_> = workspace.read(cx).code.keys().cloned().collect();
+            assert_eq!(open, [std::path::PathBuf::from("src/shop/prices.rs")]);
+        });
     }
 
     /// A node's text is searched to a limit, since a project may hold any text.

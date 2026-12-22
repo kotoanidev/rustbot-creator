@@ -837,6 +837,8 @@ help-install = Install
 help-later = Not now
 help-installing = Installing rust-analyzer…
 help-failed = Code help could not start: { $error }
+help-restarts = Code help stopped on its own and is starting again.
+help-stopped = Code help stopped on its own. Open a code file again to start it.
 help-waits = Code help starts once the graphs have no problems. Open a code file again then.
 
 ## GitHub (D-179–D-182)

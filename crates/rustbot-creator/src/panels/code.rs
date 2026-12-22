@@ -3,6 +3,7 @@
 //! which follows them.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use gpui_kit::component::button::Button;
@@ -14,6 +15,7 @@ use gpui_kit::{
 };
 
 use crate::i18n::{t, t_with};
+use crate::lsp::Server;
 use crate::state::{AppState, CodeHelp, SaveCode};
 use crate::ui::SMALL;
 
@@ -35,6 +37,8 @@ pub(crate) struct CodePanel {
     /// The file changed elsewhere, so the tab stopped saving until it is reloaded.
     stopped: bool,
     message: Option<String>,
+    /// The rust-analyzer that has the file open.
+    server: Weak<Server>,
     save: Option<Task<()>>,
     _changes: Vec<Subscription>,
 }
@@ -116,6 +120,7 @@ impl CodePanel {
             dirty: false,
             stopped: false,
             message,
+            server: Weak::new(),
             save: None,
             _changes: changes,
         };
@@ -129,10 +134,12 @@ impl CodePanel {
         let Some(server) = self.state.read(cx).analyzer.server.clone() else {
             return;
         };
-        // rust-analyzer knows the file once the editor has its providers.
-        if self.editor.read(cx).lsp().hover_provider.is_some() {
+        // Another one runs after a crash, and does not know the file.
+        let now = Arc::downgrade(&server);
+        if self.server.ptr_eq(&now) {
             return;
         }
+        self.server = now;
         server.open(&self.path, &self.editor.read(cx).value());
         let help = crate::lsp::Help::new(server.clone(), self.path.clone());
         let (state, path, read_only) = (self.state.clone(), self.path.clone(), self.read_only);
@@ -152,10 +159,8 @@ impl CodePanel {
     }
 
     fn show_diagnostics(&self, cx: &mut Context<'_, Self>) {
-        let Some(server) = self.state.read(cx).analyzer.server.clone() else {
-            return;
-        };
-        let diagnostics = server.diagnostics(&self.path);
+        let server = self.state.read(cx).analyzer.server.as_ref();
+        let diagnostics = server.map_or_else(Vec::new, |server| server.diagnostics(&self.path));
         self.editor.update(cx, |editor, cx| {
             if let Some(set) = editor.diagnostics_mut() {
                 set.clear();

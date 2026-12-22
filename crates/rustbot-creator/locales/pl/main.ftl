@@ -837,6 +837,8 @@ help-install = Zainstaluj
 help-later = Nie teraz
 help-installing = Instaluję rust-analyzer…
 help-failed = Nie udało się uruchomić pomocy w kodzie: { $error }
+help-restarts = Pomoc w kodzie sama się zatrzymała i uruchamia się ponownie.
+help-stopped = Pomoc w kodzie sama się zatrzymała. Otwórz plik z kodem ponownie, aby ją uruchomić.
 help-waits = Pomoc w kodzie ruszy, gdy grafy nie będą miały problemów. Wtedy otwórz plik z kodem ponownie.
 
 ## GitHub (D-179–D-182)
