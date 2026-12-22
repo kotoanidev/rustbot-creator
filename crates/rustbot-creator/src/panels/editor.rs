@@ -1,6 +1,7 @@
 //! The centre: the open graph on a canvas (D-042). Nodes are dragged, wired pin to pin,
-//! and added from a searchable list (D-067); Delete removes the selected node, Ctrl+Z and
-//! Ctrl+Shift+Z undo and redo, and every change is autosaved (D-068).
+//! and added from a searchable list (D-067, `editor/picker.rs`); Delete removes the
+//! selected node, Ctrl+Z and Ctrl+Shift+Z undo and redo, and every change is autosaved
+//! (D-068).
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,17 +12,14 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::list::ListItem;
 use gpui_kit::component::v_flex;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Bounds, Context, CursorStyle, Entity, FocusHandle, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, PathBuilder, PinchEvent,
-    Pixels, Point, Render, ScrollDelta, ScrollEvent, ScrollSource, StatefulInteractiveElement as _,
-    Styled, Subscription, Window, canvas, div, point, px,
+    AnyElement, Bounds, Context, CursorStyle, Entity, FocusHandle, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, PathBuilder, PinchEvent, Pixels, Point,
+    Render, ScrollDelta, ScrollEvent, ScrollSource, Styled, Window, canvas, div, point, px,
 };
 use rustbot_core::registry::{Category, DataType, Direction, NodeType, Pin, PinKind};
 use rustbot_core::template::Segment;
@@ -31,7 +29,10 @@ use crate::canvas::{self, Hit};
 use crate::i18n::{t, t_or};
 use crate::state::AppState;
 use crate::summary::Line;
-use crate::ui::SMALL;
+
+mod picker;
+
+use picker::Picker;
 
 pub(crate) struct Editor {
     focus: FocusHandle,
@@ -174,15 +175,6 @@ enum Drag {
         pin: Pin,
         to: [f32; 2],
     },
-}
-
-/// The searchable node list (D-067). With `wire`, it lists only nodes that fit that pin
-/// and wires the new node to it.
-struct Picker {
-    at: [f32; 2],
-    query: Entity<InputState>,
-    wire: Option<(PinRef, Pin)>,
-    _changes: Subscription,
 }
 
 impl Editor {
@@ -488,6 +480,21 @@ impl Editor {
         }
     }
 
+    /// Removes `nodes` with their wires, as one step of undo.
+    fn remove(&mut self, nodes: &BTreeSet<NodeId>, cx: &mut Context<'_, Self>) {
+        if nodes.is_empty() {
+            return;
+        }
+        self.select_one(None, cx);
+        self.state.update(cx, |state, cx| {
+            state.edit(true, cx, |file, _| {
+                for node in nodes {
+                    canvas::remove_node(file, node);
+                }
+            });
+        });
+    }
+
     /// Adds `fragment` with its corner at `at`, or 40 px below and right of where it was
     /// copied, and selects what was added (D-220).
     fn paste(
@@ -725,119 +732,6 @@ impl Editor {
         cx.notify();
     }
 
-    fn open_picker(
-        &mut self,
-        at: [f32; 2],
-        wire: Option<(PinRef, Pin)>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder(t("picker-search")));
-        let changes = cx.subscribe_in(&query, window, |this, _, event, window, cx| {
-            if let InputEvent::PressEnter { .. } = event
-                && let Some((kind, _)) = this.matches(cx).into_iter().next()
-            {
-                this.pick(&kind, cx);
-            }
-            let _ = window;
-            cx.notify();
-        });
-        query.update(cx, |query, cx| query.focus(window, cx));
-        self.picker = Some(Picker {
-            at,
-            query,
-            wire,
-            _changes: changes,
-        });
-        cx.notify();
-    }
-
-    /// The node types the picker lists: `(id, name)`, sorted by name.
-    fn matches(&self, cx: &Context<'_, Self>) -> Vec<(String, String)> {
-        let Some(picker) = &self.picker else {
-            return Vec::new();
-        };
-        let query = picker.query.read(cx).value().to_lowercase();
-        let state = self.state.read(cx);
-        // The graph's trigger: a graph has one, and some nodes work under some only (D-094).
-        let trigger = state.open_file().and_then(|file| {
-            file.graph.nodes.values().find_map(|node| {
-                let kind = state.registry.get(&node.kind)?;
-                (kind.category == Category::Trigger).then_some(kind.id.as_str())
-            })
-        });
-        // With buttons or a menu, nodes that work after a click are offered too (D-097).
-        let clicks = state.open_file().is_some_and(|file| {
-            file.graph
-                .nodes
-                .values()
-                .any(|node| !rustbot_core::registry::click_items(node).is_empty())
-        });
-        let mut found: Vec<(String, String)> = state
-            .registry
-            .iter()
-            .filter(|node| {
-                node.category != Category::Trigger
-                    && trigger.is_none_or(|trigger| {
-                        node.triggers.is_empty()
-                            || node
-                                .triggers
-                                .iter()
-                                .any(|t| t == trigger || (clicks && t == "core.click"))
-                    })
-            })
-            .filter(|node| {
-                picker
-                    .wire
-                    .as_ref()
-                    .is_none_or(|(_, pin)| canvas::fitting_pin(node, pin).is_some())
-            })
-            .map(|node| (node.id.clone(), node_name(&node.id)))
-            .filter(|(id, name)| {
-                name.to_lowercase().contains(&query) || id.to_lowercase().contains(&query)
-            })
-            .collect();
-        found.sort_by(|a, b| a.1.cmp(&b.1));
-        found
-    }
-
-    /// Adds a node from the picker, wired to the pin the picker was opened from.
-    fn pick(&mut self, kind: &str, cx: &mut Context<'_, Self>) {
-        let Some(picker) = self.picker.take() else {
-            return;
-        };
-        let mut added = None;
-        self.state.update(cx, |state, cx| {
-            state.edit(true, cx, |file, registry| {
-                // The new node's title, where its run and a lone output are, sits under the
-                // pointer, on the wire's side.
-                let left = match &picker.wire {
-                    Some((_, pin)) if pin.direction == Direction::In => canvas::WIDTH,
-                    _ => 0.,
-                };
-                let at = [
-                    snap(picker.at[0] - left),
-                    snap(picker.at[1] - canvas::HEADER / 2.),
-                ];
-                let id = canvas::add_node(file, registry, kind, at);
-                if let Some((from, pin)) = &picker.wire {
-                    let target = registry
-                        .get(kind)
-                        .and_then(|node| canvas::fitting_pin(node, pin));
-                    if let Some(target) = target {
-                        let to = PinRef {
-                            node: id.clone(),
-                            pin: target.name.clone(),
-                        };
-                        canvas::connect(file, (from, pin), &to);
-                    }
-                }
-                added = Some(id);
-            });
-        });
-        self.select_one(added, cx);
-    }
-
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
@@ -856,20 +750,7 @@ impl Editor {
                 self.space = true;
                 cx.notify();
             }
-            "delete" | "backspace" => {
-                let nodes = self.selected(cx);
-                if nodes.is_empty() {
-                    return;
-                }
-                self.select_one(None, cx);
-                state.update(cx, |state, cx| {
-                    state.edit(true, cx, |file, _| {
-                        for node in &nodes {
-                            canvas::remove_node(file, node);
-                        }
-                    });
-                });
-            }
+            "delete" | "backspace" => self.remove(&self.selected(cx), cx),
             "a" if modifiers.control => {
                 let nodes: BTreeSet<NodeId> = state
                     .read(cx)
@@ -881,6 +762,15 @@ impl Editor {
                 self.select(nodes, primary, cx);
             }
             "c" if modifiers.control => self.copy(cx),
+            "x" if modifiers.control => {
+                self.copy(cx);
+                // Triggers are not copied (D-220), so cutting leaves them too.
+                let app = state.read(cx);
+                let copied = app.open_file().map_or_else(BTreeSet::new, |file| {
+                    canvas::copy(file, &app.registry, &self.selected(cx)).ids()
+                });
+                self.remove(&copied, cx);
+            }
             "v" if modifiers.control => {
                 let Some(Copied(fragment)) = cx.try_global::<Copied>() else {
                     return;
@@ -1332,7 +1222,6 @@ impl Editor {
             )
     }
 
-    /// The nodes on screen, marked with their problems and warnings.
     /// [`marks`] for the open graph. Checking 500 nodes takes about 5 ms, too long for
     /// every frame, while comparing the graph with the one last checked takes far less.
     fn marks(&self, state: &AppState, graph: &Graph) -> BTreeMap<NodeId, bool> {
@@ -1434,6 +1323,7 @@ impl Editor {
         std::iter::once(shapes).chain(titles).collect()
     }
 
+    /// The nodes on screen, marked with their problems and warnings.
     fn render_nodes(&self, cx: &Context<'_, Self>) -> Vec<gpui_kit::AnyElement> {
         let state = self.state.read(cx);
         let (Some(file), Some(visible)) = (state.open_file(), self.visible()) else {
@@ -1481,76 +1371,6 @@ impl Editor {
             .border_1()
             .border_color(ring)
             .bg(ring.opacity(0.08))
-    }
-
-    fn render_picker(
-        &self,
-        picker: &Picker,
-        cx: &mut Context<'_, Self>,
-    ) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let matches = self.matches(cx);
-        let empty = matches.is_empty();
-        let rows = matches
-            .into_iter()
-            .take(12)
-            .enumerate()
-            .map(|(ix, (kind, name))| {
-                ListItem::new(ix)
-                    .child(name)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.pick(&kind, cx);
-                    }))
-            });
-        // It opens away from the nearer edge of the canvas, stays inside it, and scrolls
-        // when the room is short. Before the canvas is first painted its size is unknown.
-        let size = self.view.get().size;
-        let at = self.pan + point(self.scaled(picker.at[0]), self.scaled(picker.at[1]));
-        let up = size.height > px(0.) && at.y > size.height / 2.;
-        let room = if up { at.y } else { size.height - at.y } - px(8.);
-        let left = if size.width > px(0.) {
-            at.x.min(size.width - px(248.)).max(px(8.))
-        } else {
-            at.x
-        };
-        v_flex()
-            .absolute()
-            .left(left)
-            .map(|this| {
-                if up {
-                    this.bottom(size.height - at.y)
-                } else {
-                    this.top(at.y)
-                }
-            })
-            .when(size.height > px(0.), |this| this.max_h(room.max(px(120.))))
-            .w(px(240.))
-            .p(px(4.))
-            .gap(px(4.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.popover)
-            .shadow_md()
-            // Clicks in the list are not clicks on the canvas.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_up(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .child(Input::new(&picker.query))
-            .child(
-                v_flex()
-                    .id("picker-rows")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .children(rows)
-                    .children(empty.then(|| {
-                        div()
-                            .p(px(6.))
-                            .text_size(SMALL)
-                            .text_color(theme.muted_foreground)
-                            .child(t("picker-empty"))
-                    })),
-            )
     }
 }
 
@@ -1692,8 +1512,6 @@ fn snap(value: f32) -> f32 {
     (value / GRID).round() * GRID
 }
 
-/// The dot grid under the wires, moving with the view (D-220). Zoomed out, every second
-/// or fourth dot is left out, so dots stay at least `MIN_DOTS` apart.
 /// The canvas: darker than the panels around it, so nodes stand above it (D-222). The
 /// app's themes give the active tab the same colour (`themes/rustbot.json`).
 pub(crate) fn canvas_color(theme: &gpui_kit::component::Theme) -> Hsla {
@@ -1702,6 +1520,8 @@ pub(crate) fn canvas_color(theme: &gpui_kit::component::Theme) -> Hsla {
     color
 }
 
+/// The dot grid under the wires, moving with the view (D-220). Zoomed out, every second
+/// or fourth dot is left out, so dots stay at least `MIN_DOTS` apart.
 fn paint_grid(
     window: &mut Window,
     bounds: Bounds<Pixels>,
@@ -1833,10 +1653,10 @@ fn paint_far(
     }
 }
 
-/// The smallest and largest zoom (D-215).
 /// How strongly a node's header and the line under it take its category's colour (D-230).
 const HEADER_TINT: f32 = 0.3;
 const HEADER_LINE: f32 = 0.6;
+/// The smallest and largest zoom (D-215).
 const MIN_ZOOM: f32 = 0.3;
 /// Below this zoom, 12 px text is under 6 px: nodes draw bars instead (D-227).
 const FAR_ZOOM: f32 = 0.5;
@@ -2598,5 +2418,50 @@ mod tests {
             assert_eq!(file.graph.nodes[&id("n3")].kind, "core.compare");
             assert_eq!(file.graph.edges.len(), 1);
         });
+    }
+
+    /// Escape closes the list at once, and the keyboard is the canvas's again. The down
+    /// arrow goes to the next node, and a deleted trigger can be added again.
+    #[gpui_kit::test]
+    fn the_list_is_used_by_keyboard(cx: &mut TestAppContext) {
+        let (editor, state, cx, _dir) = editor_view(cx);
+        let open = |cx: &mut VisualTestContext| {
+            let at = point(px(600.), px(450.));
+            cx.update(|window, cx| {
+                window.pointer_down(at, MouseButton::Right, cx);
+                window.pointer_up(at, MouseButton::Right, cx);
+                window.render_frame(cx);
+            });
+        };
+        let kinds = |cx: &mut VisualTestContext| -> Vec<String> {
+            cx.read(|cx| {
+                let file = state.read(cx).open_file().unwrap();
+                let nodes = file.graph.nodes.values();
+                nodes.map(|node| node.kind.clone()).collect()
+            })
+        };
+        open(cx);
+        cx.update(|window, cx| window.input("compare", cx));
+        cx.update(|window, cx| window.press("escape", cx));
+        editor.read_with(cx, |editor, _| assert!(editor.picker.is_none()));
+        cx.update(|window, cx| window.press("ctrl-a", cx));
+        cx.update(|window, cx| window.press("ctrl-x", cx));
+        assert_eq!(kinds(cx), ["core.slash_command"], "the trigger stays");
+        cx.update(|window, cx| window.press("ctrl-a", cx));
+        cx.update(|window, cx| window.press("delete", cx));
+        assert_eq!(kinds(cx), [""; 0]);
+
+        // The first group is then the triggers, of which a command has one.
+        open(cx);
+        cx.update(|window, cx| window.press("enter", cx));
+        assert_eq!(kinds(cx), ["core.slash_command"]);
+        open(cx);
+        cx.update(|window, cx| {
+            window.press("down", cx);
+            window.press("enter", cx);
+        });
+        let added = kinds(cx);
+        assert_eq!(added.len(), 2);
+        assert_ne!(added[1], "core.slash_command");
     }
 }

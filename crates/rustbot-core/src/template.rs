@@ -99,9 +99,29 @@ pub fn uses_memory(template: &str, name: &str) -> bool {
 /// does not read `old` or does not parse. The rest of the text stays as it was.
 #[must_use]
 pub fn rename_memory(template: &str, old: &str, new: &str) -> Option<String> {
-    if !uses_memory(template, old) {
-        return None;
-    }
+    rename(template, new, |path| {
+        (path.len() >= 2 && path[0] == "memory" && path[1] == old).then_some(1)
+    })
+}
+
+/// The template with `{<group>.<old>…}`, e.g. `{option.target.mention}`, reading
+/// `{<group>.<new>…}`, also where it says whose memory is read:
+/// `{memory.warnings.option.target}`. `None` when it does not read it or does not parse.
+#[must_use]
+pub fn rename_variable(template: &str, group: &str, old: &str, new: &str) -> Option<String> {
+    rename(template, new, |path| {
+        let start = if path[0] == "memory" { 2 } else { 0 };
+        (path.len() >= start + 2 && path[start] == group && path[start + 1] == old)
+            .then_some(start + 1)
+    })
+}
+
+/// The template with a part of some of its variables replaced by `new`: the one whose
+/// index `find` gives for a variable's path. `None` when there is none, or when the
+/// template does not parse.
+fn rename(template: &str, new: &str, find: impl Fn(&[&str]) -> Option<usize>) -> Option<String> {
+    parse(template).ok()?;
+    let mut found = false;
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
     while let Some(start) = rest.find('{') {
@@ -114,14 +134,12 @@ pub fn rename_memory(template: &str, old: &str, new: &str) -> Option<String> {
         }
         // It parsed, so the placeholder is closed.
         let end = at.find('}')?;
-        let parts: Vec<&str> = at[1..end].split('.').map(str::trim).collect();
-        if parts.len() >= 2 && parts[0] == "memory" && parts[1] == old {
-            out.push_str("{memory.");
-            out.push_str(new);
-            for part in &parts[2..] {
-                out.push('.');
-                out.push_str(part);
-            }
+        let mut parts: Vec<&str> = at[1..end].split('.').map(str::trim).collect();
+        if let Some(ix) = find(&parts) {
+            found = true;
+            parts[ix] = new;
+            out.push('{');
+            out.push_str(&parts.join("."));
             out.push('}');
         } else {
             out.push_str(&at[..=end]);
@@ -129,12 +147,29 @@ pub fn rename_memory(template: &str, old: &str, new: &str) -> Option<String> {
         rest = &at[end + 1..];
     }
     out.push_str(rest);
-    Some(out)
+    found.then_some(out)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Segment, TemplateError, parse, rename_memory, uses_memory};
+    use super::{Segment, TemplateError, parse, rename_memory, rename_variable, uses_memory};
+
+    /// An option is renamed where it is read, and where it says whose memory is read, but
+    /// not where a memory variable or another group has its name.
+    #[test]
+    fn options_are_renamed() {
+        let text = "{option.who} { option . who . mention } {memory.xp.option.who} \
+                    {memory.option.who} {field.who} {{option.who}} {option.whom}";
+        assert_eq!(
+            rename_variable(text, "option", "who", "target").as_deref(),
+            Some(
+                "{option.target} {option.target.mention} {memory.xp.option.target} \
+                 {memory.option.who} {field.who} {{option.who}} {option.whom}"
+            )
+        );
+        assert_eq!(rename_variable(text, "option", "target", "who"), None);
+        assert_eq!(rename_variable("{option.who", "option", "who", "x"), None);
+    }
 
     #[test]
     fn memory_variables_are_found_and_renamed() {

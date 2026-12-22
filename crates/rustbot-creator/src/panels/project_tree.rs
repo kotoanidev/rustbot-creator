@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
@@ -147,6 +147,14 @@ impl ProjectTree {
         );
         self.adding = Some((what, input, changes));
         self.error = None;
+        cx.notify();
+    }
+
+    /// Escape in the name field gives up.
+    fn cancel_adding(&mut self, _: &Escape, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.adding = None;
+        self.error = None;
+        self.focus.focus(window, cx);
         cx.notify();
     }
 
@@ -632,6 +640,7 @@ impl Render for ProjectTree {
             v_flex()
                 .p(px(6.))
                 .gap(px(4.))
+                .on_action(cx.listener(Self::cancel_adding))
                 .child(Input::new(input).small())
                 .children(self.error.clone().map(|error| {
                     div()
@@ -781,6 +790,16 @@ mod tests {
             super::memory_use("use:0:0:n3"),
             Some((0, NodeId("n3".to_owned())))
         );
+
+        // Escape gives up a new name.
+        cx.update(|window, cx| {
+            tree.update(cx, |tree, cx| {
+                tree.start_adding(Adding::Rename(0), window, cx);
+            });
+            window.render_frame(cx);
+        });
+        cx.update(|window, cx| window.press("escape", cx));
+        assert!(cx.read(|cx| tree.read(cx).adding.is_none()));
 
         for (name, error) in [("other", true), ("Strikes", true), ("strikes", false)] {
             cx.update(|window, cx| {

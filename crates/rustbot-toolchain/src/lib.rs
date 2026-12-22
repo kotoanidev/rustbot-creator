@@ -227,6 +227,7 @@ impl Toolchain {
             .env("CARGO", self.bin("cargo"))
             .env("RUSTC", self.bin("rustc"))
             .env("CARGO_TARGET_DIR", self.analyzer_target_dir());
+        without_build_settings(&mut command);
         hide_console(&mut command);
         command
     }
@@ -377,7 +378,25 @@ impl Toolchain {
             .env("RUSTUP_HOME", self.rustup_home())
             .env("CARGO_HOME", self.cargo_home())
             .env("RUSTUP_TOOLCHAIN", RUST_VERSION);
+        without_build_settings(&mut command);
         command
+    }
+}
+
+/// Leaves out the user's own settings for their Rust projects, such as another target or
+/// a compiler wrapper: with them a bot builds elsewhere or not at all.
+fn without_build_settings(command: &mut Command) {
+    for name in [
+        "CARGO_BUILD_TARGET",
+        "CARGO_BUILD_RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_BUILD_RUSTC",
+        "CARGO_BUILD_RUSTC_WRAPPER",
+        "RUSTFLAGS",
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+    ] {
+        command.env_remove(name);
     }
 }
 

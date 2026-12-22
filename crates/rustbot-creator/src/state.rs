@@ -303,7 +303,8 @@ impl AppState {
     }
 
     /// Changes the open graph with `change`, which `undoable` lets Ctrl+Z take back. A drag
-    /// is one undoable step followed by plain ones. It is saved after a short pause.
+    /// is one undoable step followed by plain ones. After an undo, any change is a step of
+    /// its own, or a redo would lose it. It is saved after a short pause.
     pub(crate) fn edit(
         &mut self,
         undoable: bool,
@@ -314,7 +315,7 @@ impl AppState {
         let Some(file) = self.project.graphs.get_mut(ix) else {
             return;
         };
-        if undoable {
+        if undoable || !self.redo.is_empty() {
             self.undo.push((ix, file.clone()));
             if self.undo.len() > UNDO_LIMIT {
                 self.undo.remove(0);

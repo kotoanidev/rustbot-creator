@@ -34,6 +34,9 @@ pub(crate) struct Guide {
     state: Entity<AppState>,
     token: Entity<InputState>,
     bot: Check<Bot>,
+    /// How many times the bot was asked for: only the last answer counts, so a slow one
+    /// about the saved token does not replace that of a token typed since.
+    asked: u64,
     servers: Check<Vec<Server>>,
     /// The test server's name, once one is picked here.
     picked: Option<String>,
@@ -87,6 +90,7 @@ impl Guide {
             state,
             token,
             bot: Check::Idle,
+            asked: 0,
             servers: Check::Idle,
             picked: None,
             needed,
@@ -113,6 +117,8 @@ impl Guide {
     /// saved only when Discord knows it.
     fn check(&mut self, typed: Option<String>, cx: &mut Context<'_, Self>) {
         self.bot = Check::Busy;
+        self.asked += 1;
+        let asked = self.asked;
         let project = self.state.read(cx).project.manifest.id;
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -136,6 +142,9 @@ impl Guide {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if this.asked != asked {
+                    return;
+                }
                 this.bot = match result {
                     None => Check::Idle,
                     Some(Ok(bot)) => Check::Done(bot),

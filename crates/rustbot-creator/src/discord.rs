@@ -91,7 +91,13 @@ pub(crate) fn servers(token: &str) -> Result<Vec<Server>, Error> {
 }
 
 fn get<T: serde::de::DeserializeOwned>(token: &str, path: &str) -> Result<T, Error> {
-    let response = ureq::get(format!("{API}{path}"))
+    // Without a limit, a connection that stalls would leave the guide checking forever.
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(30)))
+        .build()
+        .into();
+    let response = agent
+        .get(format!("{API}{path}"))
         .header("Authorization", format!("Bot {token}"))
         // Discord asks API clients to name themselves like this.
         .header(

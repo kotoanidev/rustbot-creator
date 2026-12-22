@@ -2829,6 +2829,32 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-074 — The node list, and what else the full review changed (D-234)
+- **Date:** 2026-12-22
+- **Choice:**
+  - **The node list (D-067) is gpui-kit's `Command`.** It shows every node, not the first
+    12, in the groups Triggers, Actions, Logic and Data, with their icons and colours. A
+    line under the list says what the highlighted node does. The arrows, Enter and Escape
+    work, and the search also reads the descriptions; the group with the best answer comes
+    first. Triggers are offered only when the graph has none.
+  - **Renaming a command's option or a form's field** changes it in the nodes that use it,
+    as renaming memory does (D-109), in the same undo step. A name that is half typed, or
+    taken by another option, waits. When another form in the graph has a field of the same
+    name, its uses are left alone.
+  - **Any change after an undo is a step of its own.** Typing on in the same field used to
+    leave the redo in place, and it then lost what was typed.
+  - **Ctrl+X** cuts the selected nodes. A trigger stays, as with Delete.
+  - **Logs** follow new lines only while the end is in view, and a button leads back to it.
+    "Copy everything" is in the panel's toolbar.
+  - **Escape** gives up a name being typed in the project tree or for a new variable.
+  - **Removing a plugin** asks first, since bots with its nodes stop building.
+  - **Settings measures Rust again** when it is opened again and after the wizard.
+  - **The user's own build settings** (`RUSTFLAGS`, `CARGO_BUILD_TARGET`, a compiler
+    wrapper) do not reach cargo and rust-analyzer: they moved the built bot elsewhere, or
+    broke the build.
+  - **The Discord checks** of the guide end after 30 s, and an older answer cannot replace
+    a newer one.
+
 ### C-073 — What the full review fixed first (D-234)
 - **Date:** 2026-12-22
 - **Choice:**

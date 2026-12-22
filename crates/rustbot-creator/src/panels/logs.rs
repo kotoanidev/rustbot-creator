@@ -6,9 +6,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::link::Link;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme};
 use gpui_kit::{
-    AnyElement, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
-    TextStyleRefinement, Window, div, px,
+    AnyElement, ClipboardItem, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, TextStyleRefinement, Window, div, px,
 };
 
 use crate::i18n::t;
@@ -19,8 +19,8 @@ pub(crate) struct Logs {
     focus: FocusHandle,
     state: Entity<AppState>,
     scroll: ScrollHandle,
-    /// How many lines the last frame showed, to follow new ones.
-    shown: usize,
+    /// New lines are followed until the user scrolls up to read, and again from the end.
+    follow: bool,
 }
 
 super::dock_panel!(
@@ -32,8 +32,17 @@ super::dock_panel!(
         _: &mut Window,
         _: &mut Context<'_, Self>,
     ) -> Option<Vec<Button>> {
-        let state = self.state.clone();
+        let (state, copied) = (self.state.clone(), self.state.clone());
         Some(vec![
+            Button::new("logs-copy")
+                .ghost()
+                .xsmall()
+                .icon(IconName::Copy)
+                .tooltip(t("logs-copy"))
+                .on_click(move |_, _, cx| {
+                    let text = all(&copied.read(cx).logs);
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }),
             Button::new("logs-clear")
                 .ghost()
                 .xsmall()
@@ -56,39 +65,77 @@ impl Logs {
             focus: cx.focus_handle(),
             state,
             scroll: ScrollHandle::new(),
-            shown: 0,
+            follow: true,
         }
     }
+}
+
+/// Every line, for pasting elsewhere, e.g. into a question about an error.
+fn all(logs: &[Line]) -> String {
+    logs.iter().fold(String::new(), |mut text, line| {
+        text.push_str(&line.text);
+        text.push('\n');
+        text
+    })
 }
 
 impl Render for Logs {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let logs = &self.state.read(cx).logs;
         if logs.is_empty() {
-            self.shown = 0;
+            self.follow = true;
             return super::placeholder(t("logs-empty"), cx).into_any_element();
         }
-        if logs.len() != self.shown {
-            self.shown = logs.len();
+        if self.follow {
             self.scroll.scroll_to_bottom();
         }
         let theme = cx.theme();
+        let to_end = (!self.follow).then(|| {
+            Button::new("logs-end")
+                .outline()
+                .small()
+                .icon(IconName::ArrowDown)
+                .label(t("logs-end"))
+                .bg(theme.background)
+                .shadow_sm()
+                .absolute()
+                .bottom(px(10.))
+                .right(px(18.))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.follow = true;
+                    cx.notify();
+                }))
+        });
         // shortcut: every line is an element; switch to a virtual list once long runs lag.
-        div()
+        let lines = div()
             .id("logs")
             // A click focuses the panel, so Ctrl+C reaches the window's copy of the selection.
             .track_focus(&self.focus)
             .track_scroll(&self.scroll)
             .size_full()
             .overflow_y_scroll()
+            // Heard after the panel has scrolled.
+            .on_scroll(cx.listener(|this, _, _, cx| {
+                let left = this.scroll.max_offset().y + this.scroll.offset().y;
+                let follow = left < px(12.);
+                if this.follow != follow {
+                    this.follow = follow;
+                    cx.notify();
+                }
+            }))
             .p(px(8.))
-            .font_family("monospace")
+            .font_family(theme.mono_font_family.clone())
             .text_size(SMALL)
             .children(
                 logs.iter()
                     .enumerate()
                     .map(|(ix, line)| render_line(ix, line, theme)),
-            )
+            );
+        div()
+            .relative()
+            .size_full()
+            .child(lines)
+            .children(to_end)
             .into_any_element()
     }
 }
@@ -168,6 +215,54 @@ mod tests {
         cx.simulate_keystrokes("ctrl-c");
         let copied = cx.read_from_clipboard().and_then(|item| item.text());
         assert_eq!(copied.as_deref(), Some("Building the bot\nReady as bot"));
+    }
+
+    /// New lines are followed at the end, but not while the user reads earlier ones.
+    #[gpui_kit::test]
+    fn reading_earlier_lines_is_left_alone(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
+        cx.update(gpui_kit::init);
+        let mut found = None;
+        let (logs, cx) = cx.add_window_view(|_, cx| {
+            let state = cx.new(|cx| AppState::new(project, cx));
+            found = Some(state.clone());
+            Logs::new(state, cx)
+        });
+        let state = found.unwrap();
+        let add = |count: usize, cx: &mut gpui_kit::VisualTestContext| {
+            state.update(cx, |state, cx| {
+                for ix in 0..count {
+                    state.log(format!("line {ix}"));
+                }
+                cx.notify();
+            });
+            cx.run_until_parked();
+            draw(cx);
+        };
+        let left = |cx: &mut gpui_kit::VisualTestContext| {
+            logs.read_with(cx, |logs, _| {
+                logs.scroll.max_offset().y + logs.scroll.offset().y
+            })
+        };
+        let wheel = |lines: f32, cx: &mut gpui_kit::VisualTestContext| {
+            cx.simulate_event(gpui_kit::ScrollEvent {
+                position: point(px(50.), px(50.)),
+                delta: gpui_kit::ScrollDelta::Lines(point(0., lines)),
+                ..Default::default()
+            });
+            draw(cx);
+        };
+        add(300, cx);
+        assert!(left(cx) < px(1.));
+        wheel(20., cx);
+        let read = logs.read_with(cx, |logs, _| logs.scroll.offset());
+        assert!(left(cx) > px(100.));
+        add(50, cx);
+        assert_eq!(logs.read_with(cx, |logs, _| logs.scroll.offset()), read);
+        wheel(-900., cx);
+        add(50, cx);
+        assert!(left(cx) < px(1.));
     }
 
     fn draw(cx: &mut gpui_kit::VisualTestContext) {

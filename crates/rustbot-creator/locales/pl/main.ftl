@@ -52,6 +52,8 @@ properties-empty = Zaznacz węzeł na płótnie, aby go edytować, albo „Bot�
 editor-empty = Otwórz komendę albo zdarzenie z drzewa projektu.
 logs-empty = Tu pojawi się wyjście bota, gdy go uruchomisz.
 logs-clear = Wyczyść
+logs-copy = Kopiuj wszystko
+logs-end = Do najnowszej linii
 problems-empty = Brak problemów.
 
 ## Pasek stanu.
@@ -136,6 +138,10 @@ canvas-zoom-out = Oddal (Ctrl+−)
 canvas-zoom-reset = Wróć do 100% (Ctrl+0)
 picker-search = Szukaj węzłów…
 picker-empty = Żaden węzeł tu nie pasuje.
+picker-trigger = Co go uruchamia
+picker-action = Akcje
+picker-logic = Logika
+picker-data = Dane
 error-save = Nie udało się zapisać { $file }: { $error }
 
 ## Wbudowane węzły, ich piny i pola.
@@ -869,6 +875,8 @@ settings-plugin-remove = Usuń
 settings-plugin-summary = { $id } · węzły: { $nodes } · crate'y: { $crates }
 settings-plugin-broken = { $file } nie jest wtyczką: { $error }
 plugin-pick = Wybierz wtyczkę (.wasm)
+plugin-remove-title = Usunąć { $name }?
+plugin-remove-detail = Boty z jej węzłami nie zbudują się, dopóki nie zainstalujesz jej ponownie.
 plugin-install = Zainstaluj
 plugin-install-title = Zainstalować wtyczkę „{ $name }” { $version }?
 plugin-replace-title = Zastąpić wtyczkę „{ $name }” { $old } wersją { $version }?

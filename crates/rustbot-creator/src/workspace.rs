@@ -290,6 +290,10 @@ impl Workspace {
             crate::settings::change(cx, |settings| settings.first_run_done = true);
             this.wizard = None;
             this.over_welcome = None;
+            // It may have installed Rust.
+            if let Some(settings) = &this.settings {
+                settings.update(cx, SettingsPanel::measure);
+            }
             this.choosing = done.choose_template && this.open.is_none();
             Self::refresh_start(cx);
             this.guide_next = this.choosing;
@@ -373,6 +377,8 @@ impl Workspace {
     /// Opens Settings: as a tab in the dock's centre, or over the welcome screen.
     fn open_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = if let Some(panel) = &self.settings {
+            // A run may have installed Rust since.
+            panel.update(cx, SettingsPanel::measure);
             panel.clone()
         } else {
             let panel = cx.new(|cx| SettingsPanel::new(window, cx));

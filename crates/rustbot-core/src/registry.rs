@@ -1468,16 +1468,46 @@ impl Registry {
 
     /// Renames memory variable `old` to `new` in `node` (D-109). Whether it used it.
     pub fn rename_memory(&self, node: &mut Node, old: &str, new: &str) -> bool {
+        self.rewrite(node, &|kind, text| match kind {
+            Some(PropKind::Memory) => (text == old).then(|| new.to_owned()),
+            _ => template::rename_memory(text, old, new),
+        })
+    }
+
+    /// Makes every node of `graph` that uses the variable `<group>.<old>`, such as the
+    /// command option `option.target` or the form field `field.reason`, use
+    /// `<group>.<new>`. Whether any did.
+    pub fn rename_variable(&self, graph: &mut Graph, group: &str, old: &str, new: &str) -> bool {
+        let picked = format!("{group}.{old}");
+        let mut changed = false;
+        for node in graph.nodes.values_mut() {
+            changed |= self.rewrite(node, &|kind, text| match kind {
+                Some(PropKind::Memory) => None,
+                Some(PropKind::Variable(_)) => (text == picked).then(|| format!("{group}.{new}")),
+                // A "Custom code" input may be a picked variable without its braces.
+                _ => (text == picked && kind == Some(PropKind::CodeInputs))
+                    .then(|| format!("{group}.{new}"))
+                    .or_else(|| template::rename_variable(text, group, old, new)),
+            });
+        }
+        changed
+    }
+
+    /// Replaces each text of `node` that `change` gives another for, told the kind of its
+    /// field. Whether there was any.
+    fn rewrite(
+        &self,
+        node: &mut Node,
+        change: &dyn Fn(Option<PropKind>, &str) -> Option<String>,
+    ) -> bool {
+        let node_type = self.get(&node.kind);
         let mut changed = false;
         for (prop, value) in &mut node.props {
-            let picks = self.picks_memory(&node.kind, prop);
+            let kind = node_type
+                .and_then(|node_type| node_type.props.iter().find(|p| p.name == *prop))
+                .map(|prop| prop.kind);
             let mut rename = |text: &mut String| {
-                let renamed = if picks {
-                    (text == old).then(|| new.to_owned())
-                } else {
-                    template::rename_memory(text, old, new)
-                };
-                if let Some(renamed) = renamed {
+                if let Some(renamed) = change(kind, text) {
                     *text = renamed;
                     changed = true;
                 }
@@ -2116,8 +2146,10 @@ pub fn valid_memory_name(name: &str) -> bool {
     valid_option_name(name)
 }
 
-/// 1-32 lower-case letters (or letters without case), digits, `-` or `_`, as Discord asks.
-fn valid_option_name(name: &str) -> bool {
+/// Whether `name` may name a command's option or a form's field: 1-32 lower-case letters
+/// (or letters without case), digits, `-` or `_`, as Discord asks.
+#[must_use]
+pub fn valid_option_name(name: &str) -> bool {
     (1..=32).contains(&name.chars().count())
         && name.chars().all(|c| {
             c == '-' || c == '_' || c.is_numeric() || (c.is_alphabetic() && !c.is_uppercase())

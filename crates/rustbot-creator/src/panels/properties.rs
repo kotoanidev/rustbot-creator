@@ -5,8 +5,8 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{
-    InlineToken, InlineTokenContext, Input, InputContent, InputEvent, InputState, InputToken,
-    Textarea, TextareaState,
+    Escape, InlineToken, InlineTokenContext, Input, InputContent, InputEvent, InputState,
+    InputToken, Textarea, TextareaState,
 };
 use gpui_kit::component::link::Link;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -255,6 +255,8 @@ struct CodeRow {
 /// The typed parts of a form's text field (D-112); "long" and "required" are drawn from
 /// the graph.
 struct FieldRow {
+    /// The last name the graph's uses of the field had ([`Properties::uses_follow`]).
+    known: String,
     name: Entity<InputState>,
     label: Entity<InputState>,
     placeholder: Entity<InputState>,
@@ -301,6 +303,8 @@ struct Picker {
 
 /// The editable parts of one command option; its "required" box is drawn from the graph.
 struct OptionRow {
+    /// The last name the graph's uses of the option had ([`Properties::uses_follow`]).
+    known: String,
     name: Entity<InputState>,
     description: Entity<InputState>,
     ty: Entity<SelectState<Vec<SharedString>>>,
@@ -501,6 +505,12 @@ impl Properties {
         }
     }
 
+    /// Escape in the name field of "New variable…" gives up.
+    fn cancel_new_memory(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<'_, Self>) {
+        self.new_memory = None;
+        cx.notify();
+    }
+
     /// "New variable…" was picked: asks for the name.
     fn start_new_memory(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let input =
@@ -545,8 +555,7 @@ impl Properties {
             return;
         }
         let value = self.text("value", cx);
-        let value = value.trim();
-        let ty = if value.is_empty() || value.contains('{') || value.parse::<f64>().is_ok() {
+        let ty = if is_number_or_empty(&value) || !rustbot_core::template::is_literal(&value) {
             MemoryType::Number
         } else {
             MemoryType::Text
@@ -570,6 +579,7 @@ impl Properties {
         let new = self.new_memory.as_ref().map(|new| {
             v_flex()
                 .gap(px(2.))
+                .on_action(cx.listener(Self::cancel_new_memory))
                 .child(Input::new(&new.input).small())
                 .child(
                     div()
@@ -841,7 +851,14 @@ impl Properties {
                     input
                 });
                 let [name, label, placeholder, min, max] = inputs;
+                // After the field has its new name.
+                changes.push(cx.subscribe(&name, move |this, _, event, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        this.field_renamed(ix, cx);
+                    }
+                }));
                 FieldRow {
+                    known: name.read(cx).value().to_string(),
                     name,
                     label,
                     placeholder,
@@ -1019,6 +1036,79 @@ impl Properties {
             .child(hint("code-create-hint"))
     }
 
+    /// The shown form's field `ix` has a new name, which its uses follow.
+    fn field_renamed(&mut self, ix: usize, cx: &mut Context<'_, Self>) {
+        let names = |items: &[serde_json::Value]| -> Vec<String> {
+            let name = |item: &serde_json::Value| Some(item.get("name")?.as_str()?.to_owned());
+            let names = items.iter().map(name);
+            names.map(Option::unwrap_or_default).collect()
+        };
+        let mine = names(&self.current_items("fields", cx));
+        // Another form's field of that name has the uses after it, so they are left.
+        let theirs: Vec<String> = {
+            let state = self.state.read(cx);
+            let shown = self.shown.as_ref().map(|(_, node)| node);
+            let nodes = state.open_file().map(|file| file.graph.nodes.iter());
+            nodes
+                .into_iter()
+                .flatten()
+                .filter(|(id, node)| Some(*id) != shown && node.kind == "core.show_form")
+                .filter_map(|(_, node)| node.props.get("fields")?.as_array())
+                .flat_map(|items| names(items))
+                .collect()
+        };
+        let Some(known) = self.form_fields.get(ix).map(|row| row.known.clone()) else {
+            return;
+        };
+        if let Some(known) = self.uses_follow("field", &mine, &theirs, ix, &known, cx) {
+            self.form_fields[ix].known = known;
+        }
+    }
+
+    /// The shown command's option `ix` has a new name, which its uses follow.
+    fn option_renamed(&mut self, ix: usize, cx: &mut Context<'_, Self>) {
+        let options = self.current_options(cx).into_iter();
+        let names: Vec<String> = options.map(|option| option.name).collect();
+        let Some(known) = self.options.get(ix).map(|row| row.known.clone()) else {
+            return;
+        };
+        if let Some(known) = self.uses_follow("option", &names, &[], ix, &known, cx) {
+            self.options[ix].known = known;
+        }
+    }
+
+    /// Makes the graph's uses of `<group>.<known>` follow the name item `ix` has now in
+    /// `names`, in the same undo step as its typing. Names half typed, or taken by another
+    /// item, wait; what is in `elsewhere` or has two owners is left alone. Returns the
+    /// name the uses have now, unless it is `known` still.
+    fn uses_follow(
+        &self,
+        group: &str,
+        names: &[String],
+        elsewhere: &[String],
+        ix: usize,
+        known: &str,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<String> {
+        let name = names.get(ix)?;
+        let taken = |wanted: &str| {
+            let mut others = names.iter().enumerate();
+            others.any(|(other, name)| other != ix && name == wanted)
+                || elsewhere.iter().any(|name| name == wanted)
+        };
+        if name == known || taken(name) || !rustbot_core::registry::valid_option_name(name) {
+            return None;
+        }
+        if !taken(known) {
+            self.state.update(cx, |state, cx| {
+                state.edit(false, cx, |file, registry| {
+                    registry.rename_variable(&mut file.graph, group, known, name);
+                });
+            });
+        }
+        Some(name.clone())
+    }
+
     /// Adds a text field with a free name, `field3`, and a label such as "Field 3" in the
     /// app's language (D-112).
     fn add_form_field(&mut self, cx: &mut Context<'_, Self>) {
@@ -1120,7 +1210,13 @@ impl Properties {
     fn sync_items(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let fields = self.current_items("fields", cx);
         if fields.len() == self.form_fields.len() {
-            for (row, item) in self.form_fields.iter().zip(&fields) {
+            for (row, item) in self.form_fields.iter_mut().zip(&fields) {
+                // Changed elsewhere, e.g. by an undo, which takes the uses back too.
+                let name = item.get("name").and_then(serde_json::Value::as_str);
+                let name = name.unwrap_or_default();
+                if row.name.read(cx).value() != name {
+                    name.clone_into(&mut row.known);
+                }
                 let inputs = [&row.name, &row.label, &row.placeholder, &row.min, &row.max];
                 for (input, key) in inputs.into_iter().zip(FIELD_KEYS) {
                     let value = item
@@ -1566,6 +1662,7 @@ impl Properties {
             .into_iter()
             .enumerate()
             .map(|(ix, option)| {
+                let known = option.name.clone();
                 let mut text = |value: String, placeholder: &str, cx: &mut Context<'_, Self>| {
                     let placeholder = t(placeholder);
                     cx.new(|cx| {
@@ -1589,8 +1686,11 @@ impl Properties {
                                 let value = input.read(cx).value().to_string();
                                 let undoable = std::mem::take(&mut this.fresh);
                                 this.edit_options(undoable, cx, |options| {
-                                    set(&mut options[ix], value);
+                                    if let Some(option) = options.get_mut(ix) {
+                                        set(option, value);
+                                    }
                                 });
+                                this.option_renamed(ix, cx);
                             }
                             _ => {}
                         })
@@ -1609,9 +1709,14 @@ impl Properties {
                     else {
                         return;
                     };
-                    this.edit_options(true, cx, |options| options[ix].ty = ty);
+                    this.edit_options(true, cx, |options| {
+                        if let Some(option) = options.get_mut(ix) {
+                            option.ty = ty;
+                        }
+                    });
                 });
                 OptionRow {
+                    known,
                     name,
                     description,
                     ty,
@@ -1629,7 +1734,11 @@ impl Properties {
             self.build_options(window, cx);
             return;
         }
-        for (row, option) in self.options.iter().zip(options) {
+        for (row, option) in self.options.iter_mut().zip(options) {
+            // Changed elsewhere, e.g. by an undo, which takes the uses back too.
+            if row.name.read(cx).value() != option.name.as_str() {
+                row.known.clone_from(&option.name);
+            }
             for (input, value) in [
                 (&row.name, option.name),
                 (&row.description, option.description),
@@ -1924,12 +2033,16 @@ impl Properties {
                             .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                                 let checked = *checked;
                                 this.edit_options(true, cx, |options| {
-                                    options[ix].required = checked;
+                                    if let Some(option) = options.get_mut(ix) {
+                                        option.required = checked;
+                                    }
                                 });
                             }));
                         let remove = cx.listener(move |this, _, _, cx| {
                             this.edit_options(true, cx, |options| {
-                                options.remove(ix);
+                                if ix < options.len() {
+                                    options.remove(ix);
+                                }
                             });
                         });
                         card(cx)
@@ -2789,7 +2902,7 @@ fn scope_name(scope: MemoryScope) -> String {
 }
 
 fn is_number_or_empty(text: &str) -> bool {
-    text.trim().is_empty() || text.trim().parse::<f64>().is_ok_and(f64::is_finite)
+    text.trim().is_empty() || rustbot_core::template::number(text).is_some()
 }
 
 /// A variable as a picker lists it: "Command author", "Option: target" (D-078).
@@ -3112,6 +3225,52 @@ mod tests {
         });
         cx.update(|window, cx| window.input("Who to ban", cx));
         assert_eq!(options(cx)[0].description, "Who to ban");
+
+        // The reply uses the option; its uses follow the name, also through an empty one,
+        // and one undo takes both back.
+        let id = |id: &str| NodeId(id.to_owned());
+        let content = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.read(|cx| {
+                let file = state.read(cx).open_file().unwrap();
+                file.graph.nodes[&id("n2")].props["content"].clone()
+            })
+        };
+        let before = format!("Hi {{option.{name}}}");
+        // Only an active window tells its fields that they have the focus.
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| {
+                state.edit(true, cx, |file, _| {
+                    let reply = file.graph.nodes.get_mut(&id("n2")).unwrap();
+                    let content = before.clone().into();
+                    reply.props.insert("content".to_owned(), content);
+                });
+            });
+            let field = properties.read(cx).options[0].name.clone();
+            field.update(cx, |input, cx| input.focus(window, cx));
+            window.render_frame(cx);
+        });
+        cx.update(|window, cx| window.press("ctrl-a", cx));
+        cx.update(|window, cx| window.press("backspace", cx));
+        assert_eq!(
+            (options(cx)[0].name.as_str(), content(cx)),
+            ("", before.clone().into())
+        );
+        cx.update(|window, cx| window.input("who", cx));
+        assert_eq!(content(cx), "Hi {option.who}");
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| state.undo(false, cx));
+            window.render_frame(cx);
+        });
+        assert_eq!(
+            (options(cx)[0].name.clone(), content(cx)),
+            (name, before.into())
+        );
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| state.undo(false, cx));
+            window.render_frame(cx);
+        });
 
         cx.update(|window, cx| {
             state.update(cx, |state, cx| state.undo(false, cx));
@@ -3505,6 +3664,16 @@ mod tests {
         let state = state.unwrap();
         let labels = cx.read(|cx| properties.read(cx).pickers[0].labels.clone());
         assert_eq!(labels, [crate::i18n::t("memory-new")]);
+        // Escape gives up, also with a name typed in.
+        cx.update(|window, cx| {
+            properties.update(cx, |this, cx| this.pick(0, 0, window, cx));
+            window.render_frame(cx);
+        });
+        cx.update(|window, cx| {
+            window.input("gold", cx);
+            window.press("escape", cx);
+        });
+        assert!(cx.read(|cx| properties.read(cx).new_memory.is_none()));
         for (name, error) in [("XP", true), ("xp", false)] {
             cx.update(|window, cx| {
                 properties.update(cx, |this, cx| this.pick(0, 0, window, cx));

@@ -33,6 +33,7 @@ pub(crate) struct SettingsPanel {
     themes: Vec<SharedString>,
     /// The toolchain's state, once it is measured.
     toolchain: Option<String>,
+    measuring: gpui_kit::Task<()>,
     /// What went wrong when a plugin was last installed or removed.
     plugin_error: Option<String>,
     _changes: Vec<Subscription>,
@@ -124,15 +125,7 @@ impl SettingsPanel {
                 }
             }),
         ]);
-        cx.spawn(async move |this, cx| {
-            let state = cx.background_spawn(async move { toolchain_state() }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.toolchain = Some(state);
-                cx.notify();
-            });
-        })
-        .detach();
-        Self {
+        let mut panel = Self {
             focus: cx.focus_handle(),
             compact: false,
             language,
@@ -140,9 +133,23 @@ impl SettingsPanel {
             font_size,
             themes,
             toolchain: None,
+            measuring: gpui_kit::Task::ready(()),
             plugin_error: None,
             _changes: changes,
-        }
+        };
+        panel.measure(cx);
+        panel
+    }
+
+    /// Looks at the private Rust again, keeping what is shown until the answer.
+    pub(crate) fn measure(&mut self, cx: &mut Context<'_, Self>) {
+        self.measuring = cx.spawn(async move |this, cx| {
+            let state = cx.background_spawn(async move { toolchain_state() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.toolchain = Some(state);
+                cx.notify();
+            });
+        });
     }
 
     /// "Install from file…": reads the plugin, shows what it adds and warns that its code
@@ -199,6 +206,30 @@ impl SettingsPanel {
         .detach();
     }
 
+    /// "Remove" by a plugin: asks first, since bots with its nodes stop building.
+    fn remove_plugin(id: String, name: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let (yes, cancel) = (t("settings-plugin-remove"), t("cancel"));
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &t_with("plugin-remove-title", &[("name", name)]),
+            Some(&t("plugin-remove-detail")),
+            &[yes.as_str(), cancel.as_str()],
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.plugin_error = crate::plugins::remove(&id, cx)
+                    .err()
+                    .map(|e| t_with("plugin-not-removed", &[("error", &e)]));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// The installed plugins, each with "Remove", the files that are not plugins, and
     /// "Install from file…".
     fn plugins_part(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
@@ -207,7 +238,7 @@ impl SettingsPanel {
         let mut rows = Vec::new();
         for (ix, installed) in plugins.list.iter().enumerate() {
             let plugin = &installed.plugin;
-            let id = plugin.id.clone();
+            let (id, called) = (plugin.id.clone(), plugin.name.clone());
             let name = h_flex()
                 .gap(px(8.))
                 .child(icon(IconName::Package, cx.theme().muted_foreground))
@@ -219,11 +250,8 @@ impl SettingsPanel {
                         .outline()
                         .small()
                         .label(t("settings-plugin-remove"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.plugin_error = crate::plugins::remove(&id, cx)
-                                .err()
-                                .map(|e| t_with("plugin-not-removed", &[("error", &e)]));
-                            cx.notify();
+                        .on_click(cx.listener(move |_, _, window, cx| {
+                            Self::remove_plugin(id.clone(), &called, window, cx);
                         })),
                 ),
             );

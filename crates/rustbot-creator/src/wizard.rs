@@ -200,7 +200,7 @@ impl Wizard {
                         .justify_end()
                         .rounded(px(6.))
                         .bg(crate::panels::canvas_color(theme))
-                        .font_family("monospace")
+                        .font_family(theme.mono_font_family.clone())
                         .text_size(SMALL)
                         .text_color(theme.muted_foreground)
                         .children(lines.iter().cloned()),

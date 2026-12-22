@@ -1625,6 +1625,30 @@ fn texts_discord_refuses() {
     );
 }
 
+/// An option or a form's field is renamed in every field that picks or reads it.
+#[test]
+fn options_are_renamed_everywhere() {
+    let registry = Registry::with_core();
+    let json = r#"{ "schema": 1, "nodes": {
+        "n1": { "type": "core.slash_command", "props": { "name": "who", "description": "who" } },
+        "n2": { "type": "core.ban", "props": { "user": "option.who", "reason": "{option.why}" } },
+        "n3": { "type": "core.reply", "props": { "content": "{option.who.mention}: who" } },
+        "n4": { "type": "core.compare", "props": { "left": "option.who", "right": "{field.who}" } }
+    }, "edges": [] }"#;
+    let mut graph: rustbot_core::Graph = serde_json::from_str(json).unwrap();
+    assert!(registry.rename_variable(&mut graph, "option", "who", "target"));
+    let expected = json
+        .replace(r#""user": "option.who""#, r#""user": "option.target""#)
+        .replace("{option.who.mention}", "{option.target.mention}");
+    assert_eq!(graph, serde_json::from_str(&expected).unwrap());
+    assert!(!registry.rename_variable(&mut graph, "option", "who", "target"));
+    assert!(registry.rename_variable(&mut graph, "field", "who", "name"));
+    assert_eq!(
+        graph.nodes[&rustbot_core::NodeId("n4".to_owned())].props["right"],
+        "{field.name}"
+    );
+}
+
 /// Every node that picks a memory variable is found and renamed, and so are templates,
 /// the inputs of "Custom code" among them (D-109).
 #[test]

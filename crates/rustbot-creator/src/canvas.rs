@@ -220,6 +220,11 @@ impl Fragment {
         self.nodes.is_empty()
     }
 
+    /// The copied nodes' ids in the graph they came from.
+    pub(crate) fn ids(&self) -> BTreeSet<NodeId> {
+        self.nodes.iter().map(|(id, _, _)| id.clone()).collect()
+    }
+
     /// The top-left corner of the copied nodes.
     pub(crate) fn corner(&self) -> Option<[f32; 2]> {
         self.nodes

@@ -755,13 +755,12 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
 1. ✅ Hosting on Windows: Stop, a pause, Update and Remove end the bot (C-071).
 2. ✅ gpui-kit 1.1.0 on the official GPUI 0.3.0 (C-072). The real app can be driven and
    looked at on Windows (the commands are in `CLAUDE.md`).
-3. ⏳ The full review, with the rebuilding it shows is needed. Read so far, and fixed
-   (C-073): `rustbot-core`, `rustbot-codegen`, `rustbot-toolchain`, `rustbot-github`,
-   `rustbot-plugin-host`, and in the app running, exporting, hosting, publishing, the
-   settings, the search, the integrations and the graph editor. Left to read: `canvas`,
-   `discord`, `emoji`, `guide`, `i18n`, `preview`, `summary`, `wizard`, `templates`, and
-   the panels other than the editor and Problems.
-4. Then the interface, the features and the rest.
+3. ⏳ The full review: every crate is read, and what it found is fixed (C-073, C-074).
+   Next, the rebuilding it showed is needed: splitting the largest files
+   (`rustbot-core/src/registry.rs`, `panels/properties.rs`, `panels/editor.rs`,
+   `rustbot-codegen/src/command.rs`), each in a commit of its own.
+4. Then the interface, the features and the rest: Discord's bold and italics in the
+   preview, "Clear build cache" in Settings, and a look at every screen.
 
 Left for the owner, because it cannot be undone or needs their accounts: releases and
 tags, the one-time setup in `docs/RELEASING.md`, and the live tests below.

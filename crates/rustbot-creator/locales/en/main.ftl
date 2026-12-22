@@ -53,6 +53,8 @@ properties-empty = Select a node on the canvas to edit it, or Bot in the project
 editor-empty = Open a command or event from the project tree.
 logs-empty = The bot's output appears here when it runs.
 logs-clear = Clear
+logs-copy = Copy everything
+logs-end = To the newest line
 problems-empty = No problems.
 
 ## The status bar.
@@ -137,6 +139,10 @@ canvas-zoom-out = Zoom out (Ctrl+−)
 canvas-zoom-reset = Back to 100% (Ctrl+0)
 picker-search = Search nodes…
 picker-empty = No node fits here.
+picker-trigger = What starts it
+picker-action = Actions
+picker-logic = Logic
+picker-data = Data
 error-save = Could not save { $file }: { $error }
 
 ## Built-in nodes, their pins and their fields.
@@ -870,6 +876,8 @@ settings-plugin-remove = Remove
 settings-plugin-summary = { $id } · nodes: { $nodes } · crates: { $crates }
 settings-plugin-broken = { $file } is not a plugin: { $error }
 plugin-pick = Choose a plugin (.wasm)
+plugin-remove-title = Remove { $name }?
+plugin-remove-detail = Bots with its nodes will not build until you install it again.
 plugin-install = Install
 plugin-install-title = Install the plugin “{ $name }” { $version }?
 plugin-replace-title = Replace the plugin “{ $name }” { $old } with { $version }?
