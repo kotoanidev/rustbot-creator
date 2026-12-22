@@ -58,7 +58,7 @@ pub(crate) fn register(client: &Client) {
                         .text_value("reason")
                         .unwrap_or_default()
                         .to_owned();
-                    let field_contact_me = form
+                    let field_contact_2dme = form
                         .text_value("contact-me")
                         .unwrap_or_default()
                         .to_owned();
@@ -69,7 +69,7 @@ pub(crate) fn register(client: &Client) {
                                     .content(
                                         format!(
                                             "Thanks, {}: {} for {} ({})", user_name, option_0_mention,
-                                            field_reason, field_contact_me
+                                            field_reason, field_contact_2dme
                                         ),
                                     )
                                     .allowed_mentions({
@@ -89,7 +89,7 @@ pub(crate) fn register(client: &Client) {
                                     .content(
                                         format!(
                                             "Thanks, {}: {} for {} ({})", user_name, option_0_mention,
-                                            field_reason, field_contact_me
+                                            field_reason, field_contact_2dme
                                         ),
                                     )
                                     .allowed_mentions({

@@ -49,13 +49,12 @@ pub(crate) fn module(
     let options = CommandOption::list(node.props.get("options"));
     let option_builders = options.iter().map(option_builder);
     let gate = gate(&file.graph, registry);
-    // Discord takes one reply to a command; later ones are follow-ups.
-    let follow_ups = graph
-        .nodes
-        .values()
-        .filter(|n| n.kind == "core.reply")
-        .count()
-        > 1;
+    // Discord takes one reply to a command; later ones are follow-ups. Where two wires
+    // meet, one "Reply" may run twice.
+    let replies = graph.nodes.values().filter(|n| n.kind == "core.reply");
+    let mut led_to = BTreeSet::new();
+    let joined = graph.edges.iter().any(|edge| !led_to.insert(&edge.to));
+    let follow_ups = replies.count() > usize::from(!joined);
     let mut code = Body {
         follow_ups,
         file,
@@ -83,6 +82,8 @@ pub(crate) fn module(
         follow_ups && uses(&body, "replied"),
     );
     let last_sent = last_sent(&body);
+    let body = quote!(#prologue #last_sent #body);
+    let (ctx, cmd) = (param(&body, "ctx"), param(&body, "cmd"));
     let (handlers, routes_helpers) = route_handlers(file, registry, plugins, routes)?;
     helpers.add(routes_helpers);
     let helpers = helpers.code();
@@ -110,15 +111,23 @@ pub(crate) fn module(
         #helpers
 
         pub(crate) fn register(client: &Client) {
-            client.command(#name, |ctx, cmd| async move {
-                #prologue
-                #last_sent
+            client.command(#name, |#ctx, #cmd| async move {
                 #body
                 Ok(())
             });
             #(#handlers)*
         }
     })
+}
+
+/// A handler's parameter `name`, with a `_` when `body` does not use it, which would be a
+/// warning.
+pub(crate) fn param(body: &TokenStream, name: &str) -> proc_macro2::Ident {
+    if uses(body, name) {
+        format_ident!("{name}")
+    } else {
+        format_ident!("_{name}")
+    }
 }
 
 /// What a command's or a click's handler computes first: the interaction, its author, the
@@ -149,6 +158,40 @@ pub(crate) fn uses(code: &TokenStream, name: &str) -> bool {
         proc_macro2::TokenTree::Group(group) => uses(&group.stream(), name),
         _ => false,
     })
+}
+
+/// What `then` reads a value as: the local `name`, or `_` when it does not read it. A node
+/// in `then` may give a value of that name too, and be the only one read there.
+fn bound(then: &TokenStream, name: &proc_macro2::Ident) -> (Option<TokenStream>, TokenStream) {
+    let text = name.to_string();
+    if !uses(then, &text) {
+        return (None, quote!(_));
+    }
+    let allow = gives(then, &text).then(|| quote!(#[allow(unused_variables)]));
+    (allow, quote!(#name))
+}
+
+/// Whether `code` has a `let name` or an `Ok(name)` anywhere.
+fn gives(code: &TokenStream, name: &str) -> bool {
+    use proc_macro2::TokenTree::{Group, Ident};
+    let mut before = None;
+    code.clone().into_iter().any(|tree| {
+        let found = match (&before, &tree) {
+            (Some(Ident(word)), Ident(ident)) => word == "let" && ident == name,
+            (Some(Ident(word)), Group(group)) if word == "Ok" => group.stream().to_string() == name,
+            _ => false,
+        };
+        let inside = matches!(&tree, Group(group) if gives(&group.stream(), name));
+        before = Some(tree);
+        found || inside
+    })
+}
+
+/// Whether what a click does waits and never answers it, with `replied` as the flag of its
+/// answers. The click is then answered first, since Discord gives it 3 seconds (C-078).
+/// Otherwise that is done last, so Discord shows a failure on the click.
+fn waits_unanswered(code: &TokenStream, replied: &str) -> bool {
+    uses(code, "sleep") && !uses(code, replied)
 }
 
 /// The djs-rs route of a message whose clicks "always work" (D-097): `c.<graph>.<node>`
@@ -201,19 +244,30 @@ pub(crate) fn route_handlers(
         let (vars, needs, more) = body.finish();
         routes.extend(more);
         helpers.add(needs);
-        let prologue = prologue(&vars, &[], interaction, true);
         let last_sent = last_sent(&dispatch);
+        let first = waits_unanswered(&dispatch, "replied");
+        let prologue = prologue(&vars, &[], interaction, !first);
+        let answer = quote!(cmd.defer_update(&ctx).await?;);
+        let (before, after) = if first {
+            (answer, TokenStream::new())
+        } else {
+            let after = quote! {
+                // A click must be answered, or Discord says it failed.
+                if !replied.get() {
+                    #answer
+                }
+            };
+            (TokenStream::new(), after)
+        };
         handlers.push(quote! {
             client.component(#route, |ctx, cmd| async move {
                 #prologue
                 #last_sent
                 #check
+                #before
                 #item
                 #dispatch
-                // A click must be answered, or Discord says it failed.
-                if !replied.get() {
-                    cmd.defer_update(&ctx).await?;
-                }
+                #after
                 Ok(())
             });
         });
@@ -255,7 +309,7 @@ pub(crate) fn quiet_fn() -> TokenStream {
 #[allow(clippy::struct_excessive_bools)] // independent facts gathered on the way
 pub(crate) struct Body<'a> {
     file: &'a GraphFile,
-    /// More than one "Reply": each checks `replied` to reply or follow up.
+    /// More than one "Reply" may run: each checks `replied` to reply or follow up.
     follow_ups: bool,
     options: &'a [CommandOption],
     /// The template variables used, which become `let`s at the top.

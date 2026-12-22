@@ -2829,6 +2829,29 @@ alternatives that were considered, and why.
     in a copy in the unit's private `/tmp`. It runs no project code there (D-169). Then
     publishing needs no local build (D-159).
 
+### C-078 — What random graphs and a second reading changed in the generated bot (D-234)
+- **Date:** 2026-12-22
+- **Choice:**
+  - **A test makes 150 random graphs** that validation finds nothing wrong in, of every
+    built-in node, and compiles the bot of them. CI runs it with "generated bot compiles",
+    and `RUSTBOT_SEED` tries other graphs.
+  - **The bot's own reactions start nothing,** as its own messages do not (D-093): a graph
+    that answers a reaction with a reaction would run for ever.
+  - **A "Reply" that two wires lead to** may run twice, so it follows up the second time.
+  - **"Send a DM"** goes to "error" also when its user option was not given, as the other
+    actions do (D-082).
+  - **A first answer after a wait of 3 seconds or more** is a warning in Problems, next to
+    the one of D-089. Only typed waits count, not how long an action takes.
+  - **A click that waits and is never replied to** is answered at once, since Discord takes
+    that only within 3 seconds. Other clicks are still answered last, so a failure shows.
+  - **`{message}` is the text of the message** also in "Edit message", "Create thread" and
+    "Add a reaction". They read the message's ID instead.
+  - **`{{` and `}}` are single braces** also in a text without variables.
+  - **Names that Windows keeps for devices,** such as `/aux`, get the file and module
+    `aux_command`.
+  - **A form's fields `a-b` and `a_b`** are two variables, and one named `m²` works.
+  - **Broken generated code** is an error that names its file, not a crash of the app.
+
 ### C-077 — What the second review changed in running, hosting and releasing (D-234)
 - **Date:** 2026-12-22
 - **Choice:**
@@ -2882,7 +2905,7 @@ alternatives that were considered, and why.
   - **"Preview in Discord" (D-224) draws the markdown Discord does:** bold, italic,
     underline, strikethrough, spoilers, code, headings, lists, quotes and small lines. An
     embed's title has only the marks within a line, and its footer none. A heading keeps
-    the text's size, and links show as typed.
+    the text's size. Links are drawn since C-078, but not in a title or a footer.
   - **Settings shows the size of the build cache and clears it,** after asking. It empties
     the bots' shared target folder (D-063) and rust-analyzer's (D-178), which grew without
     end. Built and hosted bots are elsewhere and stay. While cargo holds its lock, nothing

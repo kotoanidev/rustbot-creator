@@ -290,7 +290,11 @@ fn with_placeholders(template: &str) -> (String, Vec<Vec<String>>) {
 /// How Discord draws `look`.
 fn highlight(look: Look, palette: &Palette) -> HighlightStyle {
     HighlightStyle {
-        color: look.muted.then_some(palette.muted),
+        color: if look.link {
+            Some(palette.command)
+        } else {
+            look.muted.then_some(palette.muted)
+        },
         font_weight: look.bold.then_some(FontWeight::BOLD),
         font_style: look.italic.then_some(FontStyle::Italic),
         background_color: if look.code {

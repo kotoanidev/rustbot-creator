@@ -34,6 +34,12 @@ pub(crate) fn register(client: &Client) {
         .on(
             Events::MessageReactionAdd,
             |ctx, event| async move {
+                if ctx
+                    .application_id()
+                    .is_some_and(|app| app.get() == event.user_id.get())
+                {
+                    return Ok(());
+                }
                 let emoji = event.emoji.name().unwrap_or_default().to_string();
                 let user_name = match event
                     .member
@@ -51,19 +57,19 @@ pub(crate) fn register(client: &Client) {
                 };
                 if emoji.to_string().to_lowercase() == "⭐".to_lowercase() {
                     let result: Result<_, Box<dyn std::error::Error + Send + Sync>> = async {
-                        let (channel, message) = (event.channel_id, event.message_id);
-                        ctx.messages(channel).pin(message, None).await?;
+                        let (channel, message_id) = (event.channel_id, event.message_id);
+                        ctx.messages(channel).pin(message_id, None).await?;
                         Ok(())
                     }
                         .await;
                     match result {
                         Ok(()) => {
-                            let (channel, message) = (
+                            let (channel, message_id) = (
                                 event.channel_id,
                                 event.message_id,
                             );
                             ctx.messages(channel)
-                                .react(message, reaction("<:star:123456789012345678>"))
+                                .react(message_id, reaction("<:star:123456789012345678>"))
                                 .await?;
                         }
                         Err(error) => {

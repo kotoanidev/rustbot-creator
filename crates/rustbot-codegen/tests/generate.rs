@@ -1600,6 +1600,174 @@ fn literal_braces_stay_literal() {
     );
 }
 
+/// A reaction the bot adds itself starts nothing, or a graph that answers a reaction with a
+/// reaction would run for ever.
+#[test]
+fn a_reaction_of_the_bot_itself_is_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    let graph = event_graph(
+        "echo",
+        serde_json::json!({
+            "schema": 1,
+            "nodes": {
+                "n1": { "type": "core.reaction_add" },
+                "n2": { "type": "core.send_message", "props": {
+                    "channel": "channel", "content": "Seen" } },
+                "n3": { "type": "core.react", "props": { "message": "last", "emoji": "👀" } }
+            },
+            "edges": [
+                { "from": "n1.then", "to": "n2.run" },
+                { "from": "n2.then", "to": "n3.run" }
+            ]
+        }),
+    );
+    let project = project(dir.path(), Manifest::new("Bot"), &[graph]);
+    let output = generate(&project, &Registry::with_core()).unwrap();
+    let code = &output.files[Path::new("generated/src/events/echo.rs")];
+    let skip = code.find("app.get() == event.user_id.get()").unwrap();
+    assert!(skip < code.find(".send(").unwrap(), "{code}");
+}
+
+/// `{message}` is the text of the message, also in the nodes that work on that message.
+#[test]
+fn the_text_of_a_message_is_not_its_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let graph = event_graph(
+        "threads",
+        serde_json::json!({
+            "schema": 1,
+            "nodes": {
+                "n1": { "type": "core.message" },
+                "n2": { "type": "core.create_thread", "props": {
+                    "name": "{message}", "message": "event" } },
+                "n3": { "type": "core.reply", "props": { "content": "…" } },
+                "n4": { "type": "core.edit_message", "props": {
+                    "message": "last", "content": "You said {message}" } },
+                "n5": { "type": "core.react", "props": {
+                    "message": "event", "emoji": "{message}" } }
+            },
+            "edges": [
+                { "from": "n1.then", "to": "n2.run" },
+                { "from": "n2.then", "to": "n3.run" },
+                { "from": "n3.then", "to": "n4.run" },
+                { "from": "n4.then", "to": "n5.run" }
+            ]
+        }),
+    );
+    let project = project(dir.path(), Manifest::new("Bot"), &[graph]);
+    let output = generate(&project, &Registry::with_core()).unwrap();
+    let code = &output.files[Path::new("generated/src/events/threads.rs")];
+    assert!(
+        code.contains("let message = event.content.to_string();"),
+        "{code}"
+    );
+    assert_eq!(code.matches("let message").count(), 1, "{code}");
+    assert!(!code.contains("(channel, message)"), "{code}");
+}
+
+/// Discord gives a click 3 seconds, so one that waits and never replies is answered first.
+#[test]
+fn a_click_that_waits_is_answered_first() {
+    for wait in ["", "5"] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut graph = command("close", "d", "Close?");
+        graph.graph = serde_json::from_value(serde_json::json!({
+            "schema": 1,
+            "nodes": {
+                "n1": { "type": "core.slash_command", "props": {
+                    "name": "close", "description": "d" } },
+                "n2": { "type": "core.reply", "props": { "content": "Close?", "wait": wait,
+                    "buttons": [{ "id": "b1", "label": "Yes", "style": "danger" }] } },
+                "n3": { "type": "core.wait", "props": { "seconds": "10" } },
+                "n4": { "type": "core.delete_channel", "props": { "channel": "channel" } }
+            },
+            "edges": [
+                { "from": "n1.then", "to": "n2.run" },
+                { "from": "n2.b1", "to": "n3.run" },
+                { "from": "n3.then", "to": "n4.run" }
+            ]
+        }))
+        .unwrap();
+        let project = project(dir.path(), Manifest::new("Bot"), &[graph]);
+        let output = generate(&project, &Registry::with_core()).unwrap();
+        let code = &output.files[Path::new("generated/src/commands/close.rs")];
+        assert_eq!(code.matches("defer_update").count(), 1, "{code}");
+        assert!(code.find("defer_update") < code.find("sleep"), "{code}");
+    }
+}
+
+/// Two wires that meet at one "Reply" run it twice, and Discord takes one first answer.
+#[test]
+fn a_reply_that_runs_twice_follows_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut graph = command("twice", "d", "Done");
+    graph.graph = serde_json::from_value(serde_json::json!({
+        "schema": 1,
+        "nodes": {
+            "n1": { "type": "core.slash_command", "props": {
+                "name": "twice", "description": "d" } },
+            "n2": { "type": "core.wait", "props": { "seconds": "1" } },
+            "n3": { "type": "core.reply", "props": { "content": "Done" } }
+        },
+        "edges": [
+            { "from": "n1.then", "to": "n2.run" },
+            { "from": "n1.then", "to": "n3.run" },
+            { "from": "n2.then", "to": "n3.run" }
+        ]
+    }))
+    .unwrap();
+    let project = project(dir.path(), Manifest::new("Bot"), &[graph]);
+    let output = generate(&project, &Registry::with_core()).unwrap();
+    let code = &output.files[Path::new("generated/src/commands/twice.rs")];
+    assert_eq!(
+        code.matches("if replied.replace(true)").count(),
+        2,
+        "{code}"
+    );
+}
+
+/// A wait typed in for buttons that are gone changes nothing, also with "error" wired.
+#[test]
+fn a_direct_message_that_waits_for_nothing_is_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    let graph = event_graph(
+        "bye",
+        serde_json::json!({
+            "schema": 1,
+            "nodes": {
+                "n1": { "type": "core.member_leave" },
+                "n2": { "type": "core.send_dm", "props": {
+                    "user": "user", "content": "Bye", "wait": "1", "buttons": [] } },
+                "n3": { "type": "core.send_message", "props": {
+                    "channel": "123456789012345678", "content": "No DM" } }
+            },
+            "edges": [
+                { "from": "n1.then", "to": "n2.run" },
+                { "from": "n2.error", "to": "n3.run" }
+            ]
+        }),
+    );
+    let project = project(dir.path(), Manifest::new("Bot"), &[graph]);
+    let output = generate(&project, &Registry::with_core()).unwrap();
+    let code = &output.files[Path::new("generated/src/events/bye.rs")];
+    assert!(code.contains("match result {"), "{code}");
+    assert!(!code.contains("component_collector"), "{code}");
+}
+
+/// `{{` is one brace also in a text without variables, which needs no `format!`.
+#[test]
+fn literal_braces_are_single_without_variables() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = project(
+        dir.path(),
+        Manifest::new("Bot"),
+        &[command("ping", "d", "Write {{user.name}}")],
+    );
+    let output = generate(&project, &Registry::with_core()).unwrap();
+    let code = &output.files[Path::new("generated/src/commands/ping.rs")];
+    assert!(code.contains(r#".content("Write {user.name}")"#), "{code}");
+}
+
 /// A message takes several lines in the form (C-062).
 #[test]
 fn a_message_over_several_lines_keeps_them() {

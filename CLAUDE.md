@@ -29,7 +29,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo test -p rustbot-core <test_name>               # a single test
 cargo run -p rustbot-creator                         # the app
-cargo test -p rustbot-codegen -- --ignored compiles  # the generated bot builds against real djs-rs (network)
+cargo test -p rustbot-codegen -- --ignored compiles  # the generated bot, and one of random graphs (RUSTBOT_SEED=<n> for others), build against real djs-rs (network)
 cargo test -p rustbot-creator -- --ignored template_bots_compile  # every bot template builds (network)
 cargo test -p rustbot-creator -- --ignored the_ready_build_runs   # a release export with the private Rust starts from its folder
 cargo test -p rustbot-runner -- --ignored a_service_installs      # a real systemd --user unit, installed and removed

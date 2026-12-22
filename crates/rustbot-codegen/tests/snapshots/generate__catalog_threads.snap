@@ -23,10 +23,10 @@ pub(crate) fn register(client: &Client) {
                     None => event.author.display_name().to_string(),
                 };
                 let _ = {
-                    let (channel, message) = (event.channel_id, event.id);
+                    let (channel, message_id) = (event.channel_id, event.id);
                     ctx.messages(channel)
                         .start_thread(
-                            message,
+                            message_id,
                             &djs_rs::model::rest::StartThreadFromMessage::new(
                                 format!("Re: {}", user_name),
                             ),

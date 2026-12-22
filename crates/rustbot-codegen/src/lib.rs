@@ -129,6 +129,14 @@ pub enum Error {
         /// What the plugin said, or what is wrong with its code.
         message: String,
     },
+    /// The code of a file is not Rust: a bug in this crate, not in the project.
+    #[error("the code made for {file} is broken, which is a bug in RustBot Creator: {message}")]
+    Broken {
+        /// The file, in `generated/src/`.
+        file: String,
+        /// What is wrong with it.
+        message: String,
+    },
     /// Plugins ask for a crate in two ways, or for one the bot has already.
     #[error("plugins need the crate {0:?} in a way the bot cannot have it")]
     CrateClash(String),
@@ -248,34 +256,27 @@ pub fn generate_with(
             rustbot_core::RUST_VERSION
         ),
     );
-    output.files.insert(
-        src.join("main.rs"),
-        rust(&main_rs(
-            &intents,
-            !events.is_empty(),
-            has_memory,
-            user_mod.as_ref(),
-        )),
-    );
+    let mut put = |file: &str, code: TokenStream| {
+        let code = rust(file, code)?;
+        output.files.insert(src.join(file), code);
+        Ok(())
+    };
+    let user_mod = user_mod.as_ref();
+    put(
+        "main.rs",
+        main_rs(&intents, !events.is_empty(), has_memory, user_mod),
+    )?;
     if has_memory {
-        output
-            .files
-            .insert(src.join("memory.rs"), rust(&memory::module()));
+        put("memory.rs", memory::module())?;
     }
-    output
-        .files
-        .insert(src.join("settings.rs"), rust(&settings_rs()));
+    put("settings.rs", settings_rs())?;
     let mut modules = Vec::new();
     for (module, file) in &commands {
         let code = command::module(file, registry, plugins)?;
-        output
-            .files
-            .insert(src.join(format!("commands/{module}.rs")), rust(&code));
+        put(&format!("commands/{module}.rs"), code)?;
         modules.push(format_ident!("{module}"));
     }
-    output
-        .files
-        .insert(src.join("commands/mod.rs"), rust(&commands_mod(&modules)));
+    put("commands/mod.rs", commands_mod(&modules))?;
     for (module, file) in &events {
         // Validation leaves exactly one trigger; in a hand-edited file it may be a command.
         let trigger = file.graph.nodes.iter().find(|(_, node)| {
@@ -294,15 +295,11 @@ pub fn generate_with(
             });
         };
         let code = event::module(file, trigger, kind, registry, plugins)?;
-        output
-            .files
-            .insert(src.join(format!("events/{module}.rs")), rust(&code));
+        put(&format!("events/{module}.rs"), code)?;
     }
     if !events.is_empty() {
         let modules = events.keys().cloned().collect();
-        output
-            .files
-            .insert(src.join("events/mod.rs"), rust(&event::mod_rs(&modules)));
+        put("events/mod.rs", event::mod_rs(&modules))?;
     }
     output.crates = crates;
     Ok(output)
@@ -397,8 +394,8 @@ fn module_name(graph: &str) -> String {
     if !name.starts_with(|c: char| c.is_ascii_lowercase()) {
         name.insert_str(0, "command_");
     }
-    // Keywords (`type`, `match`, …) are not identifiers.
-    if syn::parse_str::<syn::Ident>(&name).is_err() {
+    // Keywords (`type`, `match`, …) are not identifiers, and Windows has no `aux.rs`.
+    if syn::parse_str::<syn::Ident>(&name).is_err() || rustbot_core::is_device_name(&name) {
         name.push_str("_command");
     }
     name
@@ -714,10 +711,13 @@ fn commands_mod(modules: &[proc_macro2::Ident]) -> TokenStream {
     }
 }
 
-/// Formats tokens this crate built. A parse failure is a bug in this crate.
-fn rust(tokens: &TokenStream) -> String {
-    let file = syn::parse2(tokens.clone()).expect("generated code is valid Rust");
-    prettyplease::unparse(&file)
+/// Formats the tokens this crate built for `file`.
+fn rust(file: &str, tokens: TokenStream) -> Result<String, Error> {
+    let parsed = syn::parse2(tokens).map_err(|error| Error::Broken {
+        file: file.to_owned(),
+        message: error.to_string(),
+    })?;
+    Ok(prettyplease::unparse(&parsed))
 }
 
 #[cfg(test)]
@@ -730,6 +730,7 @@ mod tests {
         assert_eq!(module_name("My Cmd!"), "my_cmd_");
         assert_eq!(module_name("8ball"), "command_8ball");
         assert_eq!(module_name("type"), "type_command");
+        assert_eq!(module_name("Aux"), "aux_command");
         assert_eq!(module_name("zażółć"), "za____");
     }
 }

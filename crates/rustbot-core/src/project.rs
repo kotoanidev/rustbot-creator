@@ -356,6 +356,18 @@ fn reject_symlink(path: &Path) -> Result<(), Error> {
     }
 }
 
+/// Whether Windows keeps `name` for a device, such as `con` or `aux`: no file there has it,
+/// whatever its extension.
+#[must_use]
+pub fn is_device_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let port = name
+        .strip_prefix("com")
+        .or_else(|| name.strip_prefix("lpt"));
+    matches!(name.as_str(), "con" | "prn" | "aux" | "nul")
+        || port.is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+}
+
 /// Writes through a temporary file and a rename, so a crash never leaves a half-written file.
 ///
 /// The temporary file is created with `create_new`, which never follows an existing path,

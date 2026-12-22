@@ -176,6 +176,7 @@ pub(crate) fn describe(problem: &Problem, kind: Option<&str>) -> String {
             &[("prop", &field(prop)), ("path", path)],
         ),
         ProblemKind::NoReply => t("problem-no-reply"),
+        ProblemKind::LateReply => t("problem-late-reply"),
         // "Reply" in an event: say what to use instead (D-094).
         ProblemKind::WrongTrigger { allowed } if allowed.iter().any(|a| a == "core.message") => {
             t("problem-reply-in-event")

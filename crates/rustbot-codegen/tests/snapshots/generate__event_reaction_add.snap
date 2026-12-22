@@ -11,6 +11,12 @@ pub(crate) fn register(client: &Client) {
         .on(
             Events::MessageReactionAdd,
             |ctx, event| async move {
+                if ctx
+                    .application_id()
+                    .is_some_and(|app| app.get() == event.user_id.get())
+                {
+                    return Ok(());
+                }
                 let emoji = event.emoji.name().unwrap_or_default().to_string();
                 if emoji.to_string().to_lowercase() == "👍".to_lowercase() {
                     {

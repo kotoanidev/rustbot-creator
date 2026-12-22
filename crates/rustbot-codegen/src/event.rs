@@ -7,7 +7,7 @@ use quote::{format_ident, quote};
 use rustbot_core::{GraphFile, NodeId};
 
 use crate::Error;
-use crate::command::{Body, uses};
+use crate::command::{Body, param};
 
 /// The events a graph can start from, by their trigger node types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,35 +197,28 @@ pub(crate) fn module(
     // shortcut: every variable is computed first, so a name used in one branch is fetched
     // for each event; compute them where they are used if a busy server hits rate limits.
     let bindings = vars.iter().map(|path| event.binding(path));
-    // The bot never answers itself, and other bots only if asked (D-093).
-    let skip = (event == Event::Message).then(|| {
-        if node.props.get("include_bots") == Some(&serde_json::Value::Bool(true)) {
-            quote! {
-                if ctx.application_id().is_some_and(|app| app.get() == event.author.id.get()) {
-                    return Ok(());
-                }
-            }
-        } else {
-            quote! {
-                if event.author.bot {
-                    return Ok(());
-                }
+    // The bot never answers itself, and other bots only if asked (D-093). A reaction it
+    // adds itself starts nothing either, or a graph that reacts could run for ever (C-078).
+    let itself = |user: TokenStream| {
+        quote! {
+            if ctx.application_id().is_some_and(|app| app.get() == #user.get()) {
+                return Ok(());
             }
         }
-    });
+    };
+    let include_bots = node.props.get("include_bots") == Some(&serde_json::Value::Bool(true));
+    let skip = match event {
+        Event::Message if !include_bots => quote! {
+            if event.author.bot {
+                return Ok(());
+            }
+        },
+        Event::Message | Event::ReactionAdd | Event::ReactionRemove => itself(event.user_id()),
+        Event::MemberJoin | Event::MemberLeave | Event::Ready => TokenStream::new(),
+    };
     let last_sent = crate::command::last_sent(&body);
     let body = quote!(#skip #(#bindings)* #last_sent #body);
-    // Parameters the code does not use would be warnings.
-    let ctx = if uses(&body, "ctx") {
-        quote!(ctx)
-    } else {
-        quote!(_ctx)
-    };
-    let payload = if uses(&body, "event") {
-        quote!(event)
-    } else {
-        quote!(_event)
-    };
+    let (ctx, payload) = (param(&body, "ctx"), param(&body, "event"));
     let helpers = helpers.code();
     let djs = event.djs();
     let doc = format!(

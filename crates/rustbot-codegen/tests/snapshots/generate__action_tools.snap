@@ -97,32 +97,32 @@ pub(crate) fn register(client: &Client) {
                     last_sent.set(Some((sent.channel_id, sent.id)));
                 }
                 {
-                    let (channel, message) = last_sent
+                    let (channel, message_id) = last_sent
                         .get()
                         .ok_or("no message was sent before this node")?;
-                    ctx.messages(channel).react(message, reaction("👍")).await?;
+                    ctx.messages(channel).react(message_id, reaction("👍")).await?;
                 }
                 {
-                    let (channel, message) = last_sent
+                    let (channel, message_id) = last_sent
                         .get()
                         .ok_or("no message was sent before this node")?;
                     let emoji = option_1.to_string();
-                    ctx.messages(channel).react(message, reaction(&emoji)).await?;
+                    ctx.messages(channel).react(message_id, reaction(&emoji)).await?;
                 }
                 {
-                    let (channel, message) = last_sent
+                    let (channel, message_id) = last_sent
                         .get()
                         .ok_or("no message was sent before this node")?;
-                    ctx.messages(channel).pin(message, None).await?;
+                    ctx.messages(channel).pin(message_id, None).await?;
                 }
                 tokio::time::sleep(std::time::Duration::from_secs_f64(2f64)).await;
                 {
-                    let (channel, message) = last_sent
+                    let (channel, message_id) = last_sent
                         .get()
                         .ok_or("no message was sent before this node")?;
                     ctx.messages(channel)
                         .edit(
-                            message,
+                            message_id,
                             &djs_rs::model::rest::EditMessage::default()
                                 .content(format!("Done, {}", user_name))
                                 .allowed_mentions(
@@ -136,29 +136,34 @@ pub(crate) fn register(client: &Client) {
                         )
                         .await?;
                 }
-                match ctx
-                    .users()
-                    .send(
-                        cmd
-                            .get_user("target")
-                            .map(|user| user.id)
-                            .ok_or("the option target was not given")?,
-                        djs_rs::model::rest::CreateMessage::default()
-                            .content(format!("Hello from {}", server_name))
-                            .allowed_mentions(
-                                djs_rs::model::message::AllowedMentions::default(),
-                            )
-                            .components([
-                                djs_rs::builders::ActionRowBuilder::new()
-                                    .component(
-                                        djs_rs::builders::ButtonBuilder::success("c.tools.n8:b1")
-                                            .label("Thanks"),
+                let result: Result<_, Box<dyn std::error::Error + Send + Sync>> = async {
+                    Ok(
+                        ctx
+                            .users()
+                            .send(
+                                cmd
+                                    .get_user("target")
+                                    .map(|user| user.id)
+                                    .ok_or("the option target was not given")?,
+                                djs_rs::model::rest::CreateMessage::default()
+                                    .content(format!("Hello from {}", server_name))
+                                    .allowed_mentions(
+                                        djs_rs::model::message::AllowedMentions::default(),
                                     )
-                                    .build()?,
-                            ]),
+                                    .components([
+                                        djs_rs::builders::ActionRowBuilder::new()
+                                            .component(
+                                                djs_rs::builders::ButtonBuilder::success("c.tools.n8:b1")
+                                                    .label("Thanks"),
+                                            )
+                                            .build()?,
+                                    ]),
+                            )
+                            .await?,
                     )
-                    .await
-                {
+                }
+                    .await;
+                match result {
                     Ok(sent) => {
                         last_sent.set(Some((sent.channel_id, sent.id)));
                         {
@@ -183,10 +188,10 @@ pub(crate) fn register(client: &Client) {
                                 .await?;
                         }
                         {
-                            let (channel, message) = last_sent
+                            let (channel, message_id) = last_sent
                                 .get()
                                 .ok_or("no message was sent before this node")?;
-                            ctx.messages(channel).unpin(message, None).await?;
+                            ctx.messages(channel).unpin(message_id, None).await?;
                         }
                         tokio::time::sleep(
                                 std::time::Duration::from_secs_f64(

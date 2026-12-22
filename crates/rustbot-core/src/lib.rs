@@ -22,7 +22,7 @@ pub mod template;
 
 pub use graph::{Edge, Graph, GraphKind, Layout, Node, NodeId, PinRef, PinRefError};
 pub use manifest::{BotSettings, DjsRs, Gateway, Manifest, MemoryScope, MemoryType, MemoryVar};
-pub use project::{Error, GraphFile, Project, write_atomic};
+pub use project::{Error, GraphFile, Project, is_device_name, write_atomic};
 pub use registry::Registry;
 
 /// The project format version this build reads and writes (D-051).

@@ -9,7 +9,7 @@ use rustbot_core::template::{self, is_literal};
 use crate::Error;
 
 use super::variables::option_path;
-use super::{Body, text, uses};
+use super::{Body, bound, text, uses};
 
 impl Body<'_> {
     /// A moderation action, then "then" or, on failure, "error" (D-082).
@@ -155,10 +155,11 @@ impl Body<'_> {
                     which => {
                         let target = self.message_target(which);
                         quote! {{
-                            let (channel, message) = #target;
+                            // Not `message`, which the name may read.
+                            let (channel, message_id) = #target;
                             ctx.messages(channel)
                                 .start_thread(
-                                    message,
+                                    message_id,
                                     &djs_rs::model::rest::StartThreadFromMessage::new(#name),
                                     #reason,
                                 )
@@ -210,15 +211,10 @@ impl Body<'_> {
         };
         let then = self.after(id, "then")?;
         let error = self.after(id, "error")?;
-        let bind = if uses(&then, var) {
-            let var = format_ident!("{var}");
-            quote!(#var)
-        } else {
-            quote!(_)
-        };
+        let (allow, bind) = bound(&then, &format_ident!("{var}"));
         if error.is_empty() {
             // A failure ends the handler, and djs-rs logs it (D-082).
-            return Ok((quote!(let #bind = #made; #then), false));
+            return Ok((quote!(#allow let #bind = #made; #then), false));
         }
         let log = self.log();
         let attempt = attempt(&quote!(Ok(#made)));
@@ -226,6 +222,7 @@ impl Body<'_> {
             quote! {
                 #attempt
                 match result {
+                    #allow
                     Ok(#bind) => { #then }
                     Err(error) => { #log #error }
                 }
@@ -480,7 +477,7 @@ impl Body<'_> {
 /// `result`, from `body` run in an `async` block so its `?` stops only the block (D-082).
 /// A future must be `Send`, and one borrowing the `last_sent` cell is not, so the block
 /// reads a copy; nothing in it sends a message.
-fn attempt(body: &TokenStream) -> TokenStream {
+pub(super) fn attempt(body: &TokenStream) -> TokenStream {
     let (copy, cell) = if uses(body, "last_sent") {
         (
             quote!(let sent_before = last_sent.get();),

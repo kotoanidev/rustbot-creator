@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::Error;
 
-use super::{Body, text, uses};
+use super::{Body, bound, text};
 
 impl Body<'_> {
     /// "Custom code" (D-176): the user's function in `src/`, called with the inputs. Its
@@ -35,10 +35,10 @@ impl Body<'_> {
             return Ok((code, true));
         }
         let then = self.after(id, "then")?;
-        let value = if gives && uses(&then, &result.to_string()) {
-            quote!(#result)
+        let (allow, value) = if gives {
+            bound(&then, &result)
         } else {
-            quote!(_)
+            (None, quote!(_))
         };
         let log = self.log();
         // The inputs are made inside, so one that fails (e.g. no server in a DM) goes to
@@ -46,6 +46,7 @@ impl Body<'_> {
         Ok((
             quote! {
                 match (async { #call }).await {
+                    #allow
                     Ok(#value) => { #then }
                     Err(error) => { #log #error }
                 }
@@ -144,15 +145,16 @@ impl Body<'_> {
             return Ok((code, true));
         }
         let then = self.after(id, "then")?;
-        let value = match &result {
-            Some(result) if uses(&then, &result.to_string()) => quote!(#result),
-            _ => quote!(_),
+        let (allow, value) = match &result {
+            Some(result) => bound(&then, result),
+            None => (None, quote!(_)),
         };
         let log = self.log();
         Ok((
             quote! {
                 #lets
                 match #call {
+                    #allow
                     Ok(#value) => { #then }
                     Err(error) => { #log #error }
                 }

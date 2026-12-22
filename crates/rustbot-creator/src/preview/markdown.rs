@@ -1,6 +1,6 @@
 //! The markdown Discord draws in a message: `**bold**`, `*italic*`, `__underline__`,
-//! `~~strike~~`, `||spoiler||`, code, headings, lists and quotes.
-// shortcut: a heading is bold at the text's own size, and links show as typed.
+//! `~~strike~~`, `||spoiler||`, code, headings, lists, quotes and links.
+// shortcut: a heading is bold at the text's own size.
 
 /// How a piece of a message is drawn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -13,6 +13,7 @@ pub(super) struct Look {
     pub(super) code: bool,
     pub(super) spoiler: bool,
     pub(super) muted: bool,
+    pub(super) link: bool,
 }
 
 impl Look {
@@ -25,6 +26,7 @@ impl Look {
             code: self.code || other.code,
             spoiler: self.spoiler || other.spoiler,
             muted: self.muted || other.muted,
+            link: self.link || other.link,
         }
     }
 }
@@ -48,6 +50,11 @@ const PLAIN: Look = Look {
     code: false,
     spoiler: false,
     muted: false,
+    link: false,
+};
+const LINK: Look = Look {
+    link: true,
+    ..PLAIN
 };
 const BOLD: Look = Look {
     bold: true,
@@ -104,7 +111,7 @@ pub(super) fn pieces(text: &str, rules: Rules) -> Vec<(String, Look)> {
     } else {
         let mut rest = text;
         while let Some((before, code, after)) = code_block(rest).filter(|_| rules == Rules::Full) {
-            inline(&lines(before), PLAIN, &mut out);
+            inline(&lines(before), PLAIN, true, &mut out);
             out.extend(code.chars().map(|c| (c, CODE)));
             rest = after;
         }
@@ -113,7 +120,8 @@ pub(super) fn pieces(text: &str, rules: Rules) -> Vec<(String, Look)> {
         } else {
             rest.chars().map(|c| (c, PLAIN)).collect()
         };
-        inline(&rest, PLAIN, &mut out);
+        // An embed's title is no place for a link.
+        inline(&rest, PLAIN, rules == Rules::Full, &mut out);
     }
     let mut pieces: Vec<(String, Look)> = Vec::new();
     for (c, look) in out {
@@ -175,8 +183,9 @@ fn starts(text: &[Char], ix: usize, mark: &str) -> bool {
         .all(|(n, c)| at(text, ix + n) == Some(c))
 }
 
-/// Draws the marks within lines, and a `\` that makes the next sign plain text.
-fn inline(text: &[Char], look: Look, out: &mut Vec<Char>) {
+/// Draws the marks within lines, links if `links`, and a `\` that makes the next sign plain
+/// text.
+fn inline(text: &[Char], look: Look, links: bool, out: &mut Vec<Char>) {
     let mut ix = 0;
     'text: while let Some(&(c, own)) = text.get(ix) {
         if c == '\\'
@@ -195,15 +204,62 @@ fn inline(text: &[Char], look: Look, out: &mut Vec<Char>) {
             ix = end + 1;
             continue;
         }
+        if links && let Some((shown, end)) = link(text, ix) {
+            // A text for the link may have marks; an address is drawn as it is.
+            if c == '[' {
+                inline(&text[shown], look.and(LINK), false, out);
+            } else {
+                let address = text[shown].iter();
+                out.extend(address.map(|&(c, own)| (c, own.and(look).and(LINK))));
+            }
+            ix = end;
+            continue;
+        }
         for (mark, adds) in MARKS {
             if let Some(end) = closed(text, ix, mark) {
-                inline(&text[ix + mark.len()..end], look.and(adds), out);
+                inline(&text[ix + mark.len()..end], look.and(adds), links, out);
                 ix = end + mark.len();
                 continue 'text;
             }
         }
         out.push((c, own.and(look)));
         ix += 1;
+    }
+}
+
+/// The link at `ix`: what of it is shown, and where it ends. It is `[text](address)`, an
+/// address, or one in `<>`, which has no preview.
+fn link(text: &[Char], ix: usize) -> Option<(std::ops::Range<usize>, usize)> {
+    let address = |ix: usize| {
+        let mark = ["https://", "http://"]
+            .into_iter()
+            .find(|mark| starts(text, ix, mark))?;
+        let start = ix + mark.len();
+        let end = (start..text.len())
+            .find(|&end| at(text, end).is_none_or(|c| c.is_whitespace() || "<>)|".contains(c)))
+            .unwrap_or(text.len());
+        (end > start).then_some(end)
+    };
+    match at(text, ix)? {
+        '[' => {
+            let close = (ix + 1..text.len()).find(|&end| starts(text, end, "]("))?;
+            let end = address(close + 2)?;
+            let named = close > ix + 1 && at(text, end) == Some(')');
+            named.then_some((ix + 1..close, end + 1))
+        }
+        '<' => {
+            let end = address(ix + 1)?;
+            (at(text, end) == Some('>')).then_some((ix + 1..end, end + 1))
+        }
+        'h' if ix == 0 || at(text, ix - 1).is_some_and(|c| !c.is_alphanumeric()) => {
+            let mut end = address(ix)?;
+            // The dot that ends the sentence is not the address's.
+            while at(text, end - 1).is_some_and(|c| ".,:;!?'\"*_~".contains(c)) {
+                end -= 1;
+            }
+            Some((ix..end, end))
+        }
+        _ => None,
     }
 }
 
@@ -285,6 +341,7 @@ mod tests {
                 (look.code, 'c'),
                 (look.spoiler, 'h'),
                 (look.muted, 'm'),
+                (look.link, 'l'),
             ]
             .into_iter()
             .filter_map(|(on, letter)| on.then_some(letter))
@@ -318,6 +375,26 @@ mod tests {
         ] {
             assert_eq!(drawn(text, Rules::Full), expected, "{text}");
         }
+    }
+
+    #[test]
+    fn links_are_drawn_where_discord_takes_them() {
+        for (text, expected) in [
+            (
+                "See [the **rules**](https://a.b/c_d_e) now",
+                vec![":See ", "l:the ", "bl:rules", ": now"],
+            ),
+            ("https://a.b/_c_. Go", vec!["l:https://a.b/_c", ":_. Go"]),
+            ("**https://a.b**", vec!["bl:https://a.b"]),
+            ("<https://a.b> x", vec!["l:https://a.b", ": x"]),
+            // Text that only looks like a link.
+            ("[a](b)", vec![":[a](b)"]),
+            ("[](https://a.b)", vec![":[](", "l:https://a.b", ":)"]),
+            ("https:// x", vec![":https:// x"]),
+        ] {
+            assert_eq!(drawn(text, Rules::Full), expected, "{text}");
+        }
+        assert_eq!(drawn("[a](https://a.b)", Rules::Inline).len(), 1);
     }
 
     #[test]

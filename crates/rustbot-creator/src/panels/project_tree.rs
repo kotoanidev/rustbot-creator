@@ -857,6 +857,23 @@ mod tests {
         });
     }
 
+    /// Windows has no file `aux.json`, so the graph of `/aux` is in another.
+    #[gpui_kit::test]
+    fn a_command_named_as_a_device_has_a_file(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let project = crate::workspace::new_project(&dir.path().join("bot")).unwrap();
+        let state = cx.new(|cx| AppState::new(project, cx));
+        state.update(cx, |app, cx| {
+            let command = GraphKind::Command;
+            app.add_graph(command, "aux", "core.slash_command", cx)
+                .unwrap();
+            let file = app.project.graphs.last().unwrap();
+            assert_eq!(file.name, "aux_command");
+            let mut nodes = file.graph.nodes.values();
+            assert!(nodes.any(|node| node.props.get("name") == Some(&"aux".into())));
+        });
+    }
+
     /// The arrow keys go from row to row, also while the bot's output comes, and Enter
     /// opens the one they are at.
     #[gpui_kit::test]

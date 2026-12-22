@@ -14,8 +14,9 @@ use serde_json::Value;
 use crate::Error;
 use crate::event::Event;
 
+use super::actions::attempt;
 use super::variables::{field_ident, option_path};
-use super::{Answer, Body, route_name, text, uses};
+use super::{Answer, Body, bound, route_name, text, uses, waits_unanswered};
 
 impl Body<'_> {
     /// "Reply", "Send to a channel" or "Send a DM", with its buttons and menu (D-097–D-100).
@@ -38,7 +39,7 @@ impl Body<'_> {
             self.routes.push(id.clone());
         }
         let keep_sent = wait || self.track_last;
-        let send = self.send(id, message, keep_sent, !fallible);
+        let send = self.send(id, message, keep_sent || fallible);
         let keep = self
             .track_last
             .then(|| quote!(last_sent.set(Some((sent.channel_id, sent.id)));));
@@ -52,9 +53,12 @@ impl Body<'_> {
             let error = self.after(id, "error")?;
             let log = self.log();
             let pattern = if keep_sent { quote!(sent) } else { quote!(_) };
+            // All of it is tried, so a user option left out goes to "error" too.
+            let attempt = attempt(&quote!(Ok(#send)));
             return Ok((
                 quote! {
-                    match #send {
+                    #attempt
+                    match result {
                         Ok(#pattern) => { #keep #waiting #then }
                         Err(error) => { #log #error }
                     }
@@ -71,22 +75,15 @@ impl Body<'_> {
     /// The call sending a message node's message: an expression giving the sent message
     /// if `want`, else a statement. A reply answers the click waited for, the message of
     /// "New message" (D-094) or the command, following up if it replied already (D-086).
-    fn send(
-        &mut self,
-        id: &NodeId,
-        mut message: TokenStream,
-        want: bool,
-        try_: bool,
-    ) -> TokenStream {
+    fn send(&mut self, id: &NodeId, mut message: TokenStream, want: bool) -> TokenStream {
         let graph = &self.file.graph;
         let end = (!want).then(|| quote!(;));
         if graph.nodes[id].kind == "core.send_dm" {
             let user = self.user_id(text(graph, id, "user"));
-            let question = try_.then(|| quote!(?));
             return quote! {
                 ctx.users()
                     .send(#user, djs_rs::model::rest::CreateMessage::default() #message)
-                    .await #question #end
+                    .await? #end
             };
         }
         if graph.nodes[id].kind == "core.send_message" {
@@ -316,6 +313,20 @@ impl Body<'_> {
             .then(|| quote!(let item = click.custom_id.strip_prefix("wait:").unwrap_or_default();));
         let timeout = self.after(id, "timeout")?;
         let timeout = (!timeout.is_empty()).then(|| quote!(else { #timeout }));
+        let answer = quote!(click.defer_update(&ctx).await?;);
+        let clicked = if waits_unanswered(&dispatch, "click_replied") {
+            quote!(#answer #item #dispatch)
+        } else {
+            quote! {
+                let click_replied = std::cell::Cell::new(false);
+                #item
+                #dispatch
+                // A click must be answered, or Discord says it failed.
+                if !click_replied.get() {
+                    #answer
+                }
+            }
+        };
         Ok(quote! {
             let mut clicks = sent.component_collector(&ctx).time(#duration).build();
             #wait_for
@@ -329,13 +340,7 @@ impl Body<'_> {
                 )
                 .await;
             if let Some(click) = click {
-                let click_replied = std::cell::Cell::new(false);
-                #item
-                #dispatch
-                // A click must be answered, or Discord says it failed.
-                if !click_replied.get() {
-                    click.defer_update(&ctx).await?;
-                }
+                #clicked
             } #timeout
         })
     }
@@ -459,8 +464,10 @@ impl Body<'_> {
         let bindings = fields.iter().filter_map(|field| {
             let var = field_ident(&field.name);
             let name = &field.name;
-            uses(&then, &var.to_string())
-                .then(|| quote!(let #var = form.text_value(#name).unwrap_or_default().to_owned();))
+            let (allow, _) = bound(&then, &var);
+            uses(&then, &var.to_string()).then(
+                || quote!(#allow let #var = form.text_value(#name).unwrap_or_default().to_owned();),
+            )
         });
         let ack = if from_click {
             quote!(form.defer_update(&ctx).await?;)
@@ -500,31 +507,32 @@ impl Body<'_> {
         let graph = &self.file.graph;
         let target = self.message_target(text(graph, id, "message"));
         let mut prepare = TokenStream::new();
+        // Not `message`, which is the text of a "New message" in the templates.
         let call = match graph.nodes[id].kind.as_str() {
             "core.react" => {
                 self.reaction = true;
                 let template = text(graph, id, "emoji");
                 let emoji = self.template(template, false);
                 if is_literal(template) {
-                    quote!(ctx.messages(channel).react(message, reaction(#emoji)))
+                    quote!(ctx.messages(channel).react(message_id, reaction(#emoji)))
                 } else {
                     prepare = quote!(let emoji = #emoji;);
-                    quote!(ctx.messages(channel).react(message, reaction(&emoji)))
+                    quote!(ctx.messages(channel).react(message_id, reaction(&emoji)))
                 }
             }
-            "core.pin" => quote!(ctx.messages(channel).pin(message, None)),
-            "core.unpin" => quote!(ctx.messages(channel).unpin(message, None)),
+            "core.pin" => quote!(ctx.messages(channel).pin(message_id, None)),
+            "core.unpin" => quote!(ctx.messages(channel).unpin(message_id, None)),
             "core.edit_message" => {
                 let edit = self.message(id);
                 quote! {
                     ctx.messages(channel)
-                        .edit(message, &djs_rs::model::rest::EditMessage::default() #edit)
+                        .edit(message_id, &djs_rs::model::rest::EditMessage::default() #edit)
                 }
             }
             other => unreachable!("{other} is not a message action"),
         };
         quote! {
-            let (channel, message) = #target;
+            let (channel, message_id) = #target;
             #prepare
             #call.await?;
         }

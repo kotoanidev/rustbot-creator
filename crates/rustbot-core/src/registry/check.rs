@@ -158,6 +158,11 @@ impl Registry {
                 kind: ProblemKind::NoReply,
             });
         }
+        let late = self.late_replies(graph, trigger);
+        warnings.extend(late.into_iter().map(|node| Problem {
+            node: Some(node),
+            kind: ProblemKind::LateReply,
+        }));
         // (node, guarded, anyone) triples, so loops and joins end. `anyone`: after a click
         // waited for that anyone may make, so `user` is not necessarily who clicked.
         let outgoing = outgoing(graph);
@@ -203,6 +208,67 @@ impl Registry {
             }
         }
         warnings
+    }
+
+    /// The nodes that answer a command, a click or a form first, but only after a wait that
+    /// is too long for Discord (C-078). Only times typed in count, not the actions' own.
+    fn late_replies(&self, graph: &Graph, trigger: &NodeId) -> BTreeSet<NodeId> {
+        // Seconds in which Discord takes the first answer.
+        const LIMIT: f64 = 3.0;
+        // Nothing to answer: an event, or what was answered already.
+        const NEVER: f64 = f64::NEG_INFINITY;
+        let outgoing = outgoing(graph);
+        let mut late = BTreeSet::new();
+        let mut known = BTreeMap::new();
+        // The longest wait each node was reached after. A node is walked again only after a
+        // longer one, up to the limit, so joins and loops end.
+        let mut longest: BTreeMap<NodeId, f64> = BTreeMap::new();
+        let command = graph.nodes[trigger].kind == "core.slash_command";
+        let mut next = vec![(trigger.clone(), if command { 0.0 } else { NEVER })];
+        while let Some((id, waited)) = next.pop() {
+            let waited = waited.min(LIMIT);
+            if longest.get(&id).is_some_and(|before| *before >= waited) {
+                continue;
+            }
+            longest.insert(id.clone(), waited);
+            let Some(node) = graph.nodes.get(&id) else {
+                continue;
+            };
+            let form = node.kind == "core.show_form";
+            let answers = form || node.kind == "core.reply";
+            if answers && waited >= LIMIT {
+                late.insert(id.clone());
+            }
+            let seconds = |prop: &str, unit: f64| {
+                let text = node.props.get(prop).and_then(serde_json::Value::as_str);
+                text.and_then(template::number).unwrap_or(0.0) * unit
+            };
+            let clicks = click_items(node);
+            let wait = match node.kind.as_str() {
+                "core.wait" => seconds("seconds", 1.0),
+                _ if !clicks.is_empty() => seconds("wait", 60.0),
+                _ => 0.0,
+            };
+            // Nodes on one pin run in turn: after one that always replies, the rest follow up.
+            let mut replied: BTreeSet<&str> = BTreeSet::new();
+            for &edge in outgoing.get(&id).into_iter().flatten() {
+                let pin = edge.from.pin.as_str();
+                let after = if clicks.contains(&edge.from.pin) || (form && pin == "then") {
+                    // The click or the form sent is a new interaction to answer.
+                    0.0
+                } else if answers {
+                    NEVER
+                } else {
+                    waited + wait
+                };
+                let after = if replied.contains(pin) { NEVER } else { after };
+                next.push((edge.to.node.clone(), after));
+                if self.always_replies(graph, &edge.to.node, &mut Vec::new(), &mut known) {
+                    replied.insert(pin);
+                }
+            }
+        }
+        late
     }
 
     /// Whether every way through the command from `id` on replies (D-089). Siblings on one

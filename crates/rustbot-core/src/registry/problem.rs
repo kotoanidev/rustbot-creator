@@ -95,6 +95,9 @@ pub enum ProblemKind {
     /// A warning: a path through the command can end without "Reply", so Discord shows
     /// "The application did not respond" (D-089).
     NoReply,
+    /// A warning: the first answer to a command, a click or a form comes after a wait that
+    /// is longer than Discord's 3 seconds, so Discord refuses it (D-089, C-078).
+    LateReply,
     /// The node does not work under this graph's trigger; it works under `allowed` (D-094).
     WrongTrigger {
         /// The trigger node types it works under.
@@ -263,6 +266,7 @@ impl fmt::Display for Problem {
                 write!(f, "{prop:?}: {{{path}}} has the wrong type")
             }
             ProblemKind::NoReply => write!(f, "the command may end without a reply"),
+            ProblemKind::LateReply => write!(f, "the reply comes after a wait of 3 seconds"),
             ProblemKind::AnyoneCanClick { permission } => write!(
                 f,
                 "anyone who clicks can make an action needing {permission} run"

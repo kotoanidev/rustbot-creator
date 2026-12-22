@@ -208,12 +208,10 @@ impl Body<'_> {
                         let number = self.number(template);
                         quote!(crate::memory::number(#number))
                     }
-                    MemoryType::Text if is_literal(template) => {
-                        quote!(serde_json::Value::String(#template.to_owned()))
-                    }
                     MemoryType::Text => {
                         let value = self.template(template, false);
-                        quote!(serde_json::Value::String(#value))
+                        let owned = is_literal(template).then(|| quote!(.to_owned()));
+                        quote!(serde_json::Value::String(#value #owned))
                     }
                 };
                 quote!(crate::memory::set(#name, #key, #value)?;)
@@ -293,10 +291,15 @@ fn template_expr(
 ) -> TokenStream {
     let segments = template::parse(text).expect("validated templates parse");
     let mut format = String::new();
+    // The text alone, with `{{` as the brace it stands for.
+    let mut plain = String::new();
     let mut args = Vec::new();
     for segment in segments {
         match segment {
-            Segment::Text(s) => format.push_str(&s.replace('{', "{{").replace('}', "}}")),
+            Segment::Text(s) => {
+                format.push_str(&s.replace('{', "{{").replace('}', "}}"));
+                plain.push_str(&s);
+            }
             Segment::Var(path) => {
                 let path = path.join(".");
                 format.push_str("{}");
@@ -324,7 +327,7 @@ fn template_expr(
         }
     }
     match args.as_slice() {
-        [] => quote!(#text),
+        [] => quote!(#plain),
         // Only a variable: its text, without a format! that clippy calls useless.
         [only] if format == "{}" => quote!(#only.to_string()),
         _ => quote!(format!(#format, #(#args),*)),

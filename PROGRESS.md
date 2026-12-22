@@ -755,13 +755,14 @@ Phase 14 (marketplace) was planned 2026-11-29 (D-196–D-204):
 1. ✅ Hosting on Windows: Stop, a pause, Update and Remove end the bot (C-071).
 2. ✅ gpui-kit 1.1.0 on the official GPUI 0.3.0 (C-072). The real app can be driven and
    looked at on Windows (the commands are in `CLAUDE.md`).
-3. ⏳ The full review: every crate is read, and what it found is fixed (C-073, C-074).
+3. ✅ The full review: every crate is read, and what it found is fixed (C-073, C-074).
    ✅ The largest files are split into modules, code moves only: the registry, Properties,
    the graph editor and the command generator. After it, the generated bots and every
    template built against djs-rs on Windows.
    ✅ A second, independent review by area ran on commit `2be0fae` and made 52 findings. All
    are fixed (C-076, C-077). The changed installer steps run only in the Release workflow.
-   ⏳ `rustbot-core` and `rustbot-codegen` had no second reviewer.
+   ✅ `rustbot-core` and `rustbot-codegen` had no second reviewer. They were read once more,
+   and a test compiles a bot of random graphs; what both found is fixed (C-078).
 4. ⏳ The interface, the features and the rest. Done: Discord's markdown in the preview and
    "Clear" for the build cache (C-075), both tested but not yet looked at in the running
    app. Next: a look at every screen in both themes and languages with the driver (the

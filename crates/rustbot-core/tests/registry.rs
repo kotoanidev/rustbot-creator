@@ -576,6 +576,47 @@ fn a_command_warns_when_a_path_ends_without_a_reply() {
     assert_eq!(reply_warnings(&nodes, &edges(&both)), none);
 }
 
+/// Discord takes the first answer within 3 seconds, so a longer wait before it is a warning
+/// (C-078); what comes after an answer is a follow-up, which has time.
+#[test]
+fn a_reply_after_a_long_wait_warns() {
+    let buttons = serde_json::json!([{ "id": "b1", "label": "Go", "style": "primary" }]);
+    let nodes = serde_json::json!({
+        "n2": { "type": "core.wait", "props": { "seconds": "2" } },
+        "n3": { "type": "core.wait", "props": { "seconds": "1.5" } },
+        "n4": { "type": "core.reply", "props": { "content": "Hi" } },
+        "n5": { "type": "core.reply", "props": { "content": "Pick", "buttons": buttons } },
+        "n6": { "type": "core.reply", "props": { "content": "Picked" } }
+    });
+    let late = |list: &[(&str, &str)]| {
+        let edges: Vec<serde_json::Value> = list
+            .iter()
+            .map(|(from, to)| serde_json::json!({ "from": from, "to": to }))
+            .collect();
+        reply_warnings(&nodes, &serde_json::Value::Array(edges))
+            .into_iter()
+            .filter(|kind| *kind == ProblemKind::LateReply)
+            .count()
+    };
+    let (start, short) = (("n1.then", "n2.run"), ("n2.then", "n4.run"));
+    assert_eq!(late(&[start, short]), 0);
+    let long = [start, ("n2.then", "n3.run"), ("n3.then", "n4.run")];
+    assert_eq!(late(&long), 1);
+    // The first of two on one wire answers in time.
+    let answered = [&[("n1.then", "n5.run")], &long[..]].concat();
+    assert_eq!(late(&answered), 0);
+    // A click is a new interaction, with 3 seconds of its own.
+    let click = [
+        ("n1.then", "n5.run"),
+        ("n5.b1", "n2.run"),
+        ("n2.then", "n3.run"),
+        ("n3.then", "n6.run"),
+    ];
+    assert_eq!(late(&click), 1);
+    let at_once = [("n1.then", "n5.run"), ("n5.b1", "n6.run")];
+    assert_eq!(late(&at_once), 0);
+}
+
 #[test]
 fn messages_need_text_or_an_embed_and_colours_are_hex() {
     let check = |props: serde_json::Value| {

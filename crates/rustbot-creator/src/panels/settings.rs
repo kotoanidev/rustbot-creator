@@ -268,7 +268,8 @@ impl SettingsPanel {
         let about = match (self.clearing, self.cache) {
             (true, _) => t("settings-cache-clearing"),
             (false, None) => t("settings-toolchain-measuring"),
-            (false, Some(bytes)) => t_with("settings-cache-size", &[("size", &gigabytes(bytes))]),
+            (false, Some(0)) => t("settings-cache-empty"),
+            (false, Some(bytes)) => t_with("settings-cache-size", &[("size", &size(bytes))]),
         };
         let danger = cx.theme().danger;
         let error = self.cache_error.clone();
@@ -482,7 +483,7 @@ fn toolchain_state() -> String {
         return t("settings-toolchain-missing");
     }
     let data = toolchain.data_dir();
-    let size = gigabytes(dir_size(&data.join("rustup")) + dir_size(&data.join("cargo")));
+    let size = size(dir_size(&data.join("rustup")) + dir_size(&data.join("cargo")));
     t_with(
         "settings-toolchain-installed",
         &[
@@ -500,9 +501,18 @@ fn cache_size() -> u64 {
     })
 }
 
+/// `bytes` as people read it: "340 MB", "1.4 GB", in Polish "1,4 GB".
 #[allow(clippy::cast_precision_loss)] // a size shown to one decimal
-fn gigabytes(bytes: u64) -> String {
-    format!("{:.1} GB", bytes as f64 / 1e9)
+fn size(bytes: u64) -> String {
+    if bytes < 1_000_000_000 {
+        return format!("{} MB", bytes.div_ceil(1_000_000));
+    }
+    let size = format!("{:.1} GB", bytes as f64 / 1e9);
+    if crate::i18n::language() == "pl" {
+        size.replace('.', ",")
+    } else {
+        size
+    }
 }
 
 /// The bytes of the files under `path`, not following symbolic links.

@@ -1,5 +1,7 @@
 //! The variables of a graph and the options of its command, as Rust names and values.
 
+use std::fmt::Write as _;
+
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use rustbot_core::registry::{CommandOption, DataType};
@@ -14,13 +16,25 @@ pub(super) fn ident(path: &str, options: &[CommandOption]) -> proc_macro2::Ident
             None => format_ident!("option_{ix}"),
         };
     }
-    format_ident!("{}", path.replace(['.', '-'], "_"))
+    if let Some(field) = path.strip_prefix("field.") {
+        return field_ident(field);
+    }
+    format_ident!("{}", path.replace('.', "_"))
 }
 
 /// A form field's value in generated code (D-114): `field_<name>`, bound where the form was
-/// sent.
+/// sent. What Discord takes in a name and Rust does not, such as `-` or `²`, is written as
+/// its number, so `a-b` and `a_b` are two names.
 pub(super) fn field_ident(name: &str) -> proc_macro2::Ident {
-    format_ident!("field_{}", name.replace('-', "_"))
+    let mut ident = "field_".to_owned();
+    for c in name.chars() {
+        if syn::parse_str::<syn::Ident>(&format!("field_{c}")).is_ok() {
+            ident.push(c);
+        } else {
+            let _ = write!(ident, "_{:x}", u32::from(c));
+        }
+    }
+    format_ident!("{ident}")
 }
 
 /// `option.<name>[.<field>]` as the option's position, the option and the field.
@@ -150,4 +164,22 @@ pub(super) fn binding(path: &str, options: &[CommandOption]) -> TokenStream {
         other => unreachable!("validation only lets known variables through, not {other}"),
     };
     quote!(let #name = #value;)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::field_ident;
+
+    #[test]
+    fn a_field_s_name_is_rust_s() {
+        for (name, ident) in [
+            ("reason", "field_reason"),
+            ("a_b", "field_a_b"),
+            ("a-b", "field_a_2db"),
+            ("powód", "field_powód"),
+            ("m²", "field_m_b2"),
+        ] {
+            assert_eq!(field_ident(name), ident);
+        }
+    }
 }

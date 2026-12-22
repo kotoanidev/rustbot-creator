@@ -390,7 +390,8 @@ impl AppState {
     }
 
     /// Adds a graph of `kind` called `name`, started by a `trigger` node, and opens it
-    /// (D-092). A command's name is also the command's.
+    /// (D-092). A command's name is also the command's. The file of `/aux` is another, since
+    /// Windows has no `aux.json`.
     pub(crate) fn add_graph(
         &mut self,
         kind: GraphKind,
@@ -398,9 +399,14 @@ impl AppState {
         trigger: &str,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), rustbot_core::Error> {
+        let file_name = if rustbot_core::is_device_name(name) {
+            self.free_name(kind, &format!("{name}_command"))
+        } else {
+            name.to_owned()
+        };
         let mut file = GraphFile {
             kind,
-            name: name.to_owned(),
+            name: file_name,
             graph: Graph::default(),
             layout: Layout::default(),
         };
