@@ -14,7 +14,8 @@ use gpui_kit::{
 use rustbot_core::registry::{Category, Direction, NodeType, Pin};
 use rustbot_core::{GraphKind, PinRef};
 
-use super::{Editor, category_color, node_name, snap};
+use super::view::snap;
+use super::{Editor, category_color, node_name};
 use crate::canvas;
 use crate::i18n::{t, t_with};
 use crate::ui::{SMALL, hint};
